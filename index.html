@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#140c0e" />
+    <meta name="description" content="A browser roguelike where time moves only when you move and your attacks are poker hands." />
+    <title>Deadhand</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #140c0e; overflow: hidden; overscroll-behavior: none; }
+      #stage, #ui { position: fixed; inset: 0; }
+      #stage canvas { display: block; touch-action: none; }
+      #ui { pointer-events: none; }
+      #fatal { position: fixed; inset: 0; display: none; place-content: center; padding: 2rem; text-align: center; color: #efe6d2; font: 18px/1.5 system-ui, sans-serif; background: #140c0e; }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="ui"></div>
+    <div id="fatal" role="alert"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

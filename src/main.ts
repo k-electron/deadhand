@@ -1,0 +1,67 @@
+import { createAudio } from './audio';
+import { createController, seedFromNumbers } from './game/controller';
+import { createRenderer } from './render';
+import { loadSettings } from './run/save';
+import { mountUi } from './ui';
+
+/** Private mode can make localStorage throw on access; the game then just forgets. */
+function safeStorage(): Storage {
+  try {
+    const s = window.localStorage;
+    s.setItem('deadhand.probe', '1');
+    s.removeItem('deadhand.probe');
+    return s;
+  } catch {
+    const m = new Map<string, string>();
+    return {
+      get length() { return m.size; },
+      clear: () => m.clear(),
+      getItem: (k) => m.get(k) ?? null,
+      key: (i) => [...m.keys()][i] ?? null,
+      removeItem: (k) => void m.delete(k),
+      setItem: (k, v) => void m.set(k, v),
+    };
+  }
+}
+
+function fatal(message: string): void {
+  const el = document.getElementById('fatal')!;
+  el.textContent = message;
+  el.style.display = 'grid';
+}
+
+async function boot(): Promise<void> {
+  const stage = document.getElementById('stage')!;
+  const storage = safeStorage();
+  const settings = loadSettings(storage);
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) settings.reducedMotion = true;
+  const renderer = await createRenderer(stage, settings);
+  const audio = createAudio(settings);
+  const game = createController({
+    stage, renderer, audio, storage,
+    randomSeed: () => seedFromNumbers(Date.now(), Math.random()),
+    today: () => new Date().toISOString().slice(0, 10),
+  });
+  if (settings.reducedMotion) game.setSettings({ reducedMotion: true });
+  mountUi(document.getElementById('ui')!, game);
+  window.addEventListener('pointerdown', () => audio.unlock());
+  window.addEventListener('keydown', () => audio.unlock());
+  window.addEventListener('resize', () => renderer.resize());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) game.setPaused(true); });
+
+  let last = performance.now();
+  const loop = (now: number): void => {
+    requestAnimationFrame(loop);
+    const dt = (now - last) / 1000;
+    last = now;
+    game.frame(dt);
+  };
+  requestAnimationFrame(loop);
+  // Playtest scripts read state through this in dev builds.
+  if (import.meta.env.DEV) Object.assign(window, { deadhand: game });
+}
+
+boot().catch((err: unknown) => {
+  console.error(err);
+  fatal('Deadhand could not start. It needs WebGL: try updating your browser or turning on hardware acceleration.');
+});
