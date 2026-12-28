@@ -10,6 +10,8 @@ import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon, SuitIcon, ViceIcon } from '../icons';
 import { HpPips } from '../widgets';
+import { device } from '../../game/input';
+import { prompt } from '../prompts';
 import { useHud, useHudEffect } from './use-hud';
 
 const PER_HEAL = TUNING.blood.perHeal;
@@ -214,7 +216,7 @@ export function Purse() {
         <span>Discards</span>
         <Cut text={discards.value} />
       </div>
-      <button type="button" class="pause-button" aria-label="Pause (Esc)" onPointerDown={(e) => e.preventDefault()} onClick={() => { game.uiSound('click'); game.setPaused(true); }}>
+      <button type="button" class="pause-button" aria-label={`Pause (${device.value === 'pad' ? prompt('pause') : 'Esc'})`} onPointerDown={(e) => e.preventDefault()} onClick={() => { game.uiSound('click'); game.setPaused(true); }}>
         <Icon name="pause" />
       </button>
     </div>

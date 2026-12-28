@@ -71,11 +71,12 @@ async function offline(seconds: number, setup: (engine: ReturnType<typeof create
 
 const renderSfx = (name: SfxName): Promise<Levels> => offline(4.5, (e) => e.play(name, 0.02, { k: name === 'explosion' ? 1 : 3 }));
 
-const renderScene = (scene: Scene, opts: { intensity?: number; lowHp?: boolean; timeScale?: number; seconds?: number } = {}): Promise<Levels> => {
+const renderScene = (scene: Scene, opts: { intensity?: number; lowHp?: boolean; timeScale?: number; seconds?: number; act?: number } = {}): Promise<Levels> => {
   const seconds = opts.seconds ?? 20;
   return offline(seconds, (e) => {
     if (opts.timeScale !== undefined) e.setTime(opts.timeScale, 0);
     e.music.setScene(scene);
+    e.music.setAct(opts.act ?? 1);
     e.music.setIntensity(opts.intensity ?? 0, opts.lowHp ?? false);
     e.music.schedule(seconds);
   });
@@ -101,6 +102,120 @@ const renderTransitions = (): Promise<Levels> => offline(24, (e) => {
     e.music.schedule((i + 1) * 3.4);
   });
 });
+
+// ---------- Can a warning be picked out of a busy mix? ----------
+
+/** Repeatable noise and melody, so the three stems below line up and a run can be compared with the last. */
+function seeded(): void {
+  let x = 0x2545f491;
+  Math.random = () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return (x >>> 0) / 4294967296;
+  };
+}
+
+/** A crowded room, second by second: guns, hits, deaths, coins, a played hand and a blast. */
+const BUSY: [SfxName, number, number][] = [
+  ['shoot', 0.11, 0.15], ['hit', 0.16, 0.1], ['killSmall', 0.3, 0.3], ['killMid', 0.55, 0.9], ['enemyShoot', 0.2, 0.19],
+  ['gold', 0.42, 0.5], ['draw', 0.37, 0.4], ['dash', 0.9, 1.7], ['flush', 1.2, 2.9], ['explosion', 2.2, 2.3], ['straight', 2.6, 3.1],
+];
+
+interface Masking { median: number; worst: number; clear: number }
+
+const SIZE = 4096;
+/** Power per third-octave band, 100 Hz to 8 kHz, of one Hann-windowed slice. */
+function bands(samples: Float32Array, from: number): number[] {
+  const re = new Float64Array(SIZE);
+  const im = new Float64Array(SIZE);
+  for (let i = 0; i < SIZE; i++) re[i] = (samples[from + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / SIZE));
+  for (let i = 1, j = 0; i < SIZE; i++) {
+    let bit = SIZE >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) [re[i], re[j]] = [re[j]!, re[i]!];
+  }
+  for (let len = 2; len <= SIZE; len <<= 1) {
+    const step = (-2 * Math.PI) / len;
+    for (let i = 0; i < SIZE; i += len) {
+      for (let k = 0; k < len / 2; k++) {
+        const c = Math.cos(step * k), s = Math.sin(step * k);
+        const a = i + k, b = a + len / 2;
+        const tr = re[b]! * c - im[b]! * s;
+        const ti = re[b]! * s + im[b]! * c;
+        re[b] = re[a]! - tr;
+        im[b] = im[a]! - ti;
+        re[a] = re[a]! + tr;
+        im[a] = im[a]! + ti;
+      }
+    }
+  }
+  return Array.from({ length: 20 }, (_, n) => {
+    const mid = 100 * 2 ** (n / 3);
+    let sum = 0;
+    for (let k = Math.ceil((mid * 2 ** (-1 / 6) * SIZE) / RATE); k <= (mid * 2 ** (1 / 6) * SIZE) / RATE; k++) sum += re[k]! ** 2 + im[k]! ** 2;
+    return sum;
+  });
+}
+
+/**
+ * Renders the music, the other effects and the warning separately, ahead of the compressor (which turns
+ * all three down alike), then asks for the best band of each warning how far it stands above the rest.
+ */
+async function renderMasking(warning: SfxName, scene: Scene): Promise<Masking> {
+  const seconds = 10;
+  const times = Array.from({ length: 8 }, (_, i) => 0.7 + i * 1.13);
+  const events: [number, SfxName][] = times.map((t) => [t, warning]);
+  for (const [name, at, every] of BUSY) for (let t = at; t < seconds - 0.3; t += every) events.push([t, name]);
+  events.sort((a, b) => a[0] - b[0]);
+  // All three stems hear the same events, so ducking and the voice limit act as they would in the game.
+  const stem = async (part: 'music' | 'bed' | 'cue'): Promise<Float32Array> => {
+    seeded();
+    const ctx = new OfflineAudioContext(2, seconds * RATE, RATE);
+    const engine = createEngine(ctx, FULL);
+    const { sfxVol, musicVol } = engine.graph;
+    sfxVol.disconnect();
+    musicVol.disconnect();
+    (part === 'music' ? musicVol : sfxVol).connect(ctx.destination);
+    if (part === 'music') {
+      engine.music.setScene(scene);
+      engine.music.setIntensity(3, true);
+      engine.music.schedule(seconds);
+    }
+    const { voices } = engine.sfx as unknown as { voices: { v: { out: GainNode } }[] };
+    for (const [t, name] of events) {
+      const before = voices[voices.length - 1];
+      engine.play(name, t);
+      const made = voices[voices.length - 1];
+      if (made && made !== before && part !== 'music' && (name === warning) !== (part === 'cue')) made.v.out.gain.value = 0;
+    }
+    const out = await ctx.startRendering();
+    const l = out.getChannelData(0), r = out.getChannelData(1);
+    return l.map((x, i) => (x + r[i]!) / 2);
+  };
+  const music = await stem('music');
+  const rest = await stem('bed');
+  const mask = music.map((x, i) => x + rest[i]!);
+  const signal = await stem('cue');
+  const best = times.map((t) => {
+    // The window in which the warning itself is strongest, not the luckiest gap in the mix.
+    let loud = 0;
+    let at = 0;
+    let s: number[] = [];
+    for (let off = 0; off <= 0.3; off += 0.02) {
+      const from = Math.floor((t + off) * RATE);
+      const here = bands(signal, from);
+      const sum = here.reduce((n, v) => n + v, 0);
+      if (sum > loud) { loud = sum; at = from; s = here; }
+    }
+    const m = bands(mask, at);
+    const loudest = Math.max(...s);
+    // Bands carrying little of the warning cannot be what the ear picks it out by.
+    return Math.max(...s.map((v, i) => (v > loudest / 10 ? 10 * Math.log10(v / (m[i]! + 1e-12)) : -99)));
+  }).sort((a, b) => a - b);
+  return { median: (best[3]! + best[4]!) / 2, worst: best[0]!, clear: best.filter((v) => v >= 10).length / best.length };
+}
 
 // ---------- Live bench, driven through the real GameAudio interface ----------
 
@@ -196,5 +311,5 @@ for (const e of EVENTS) {
 }
 for (const u of UI) button('ui', u, () => audio.ui(u));
 
-const bench = { SFX_NAMES, SCENES, UI, EVENTS, FULL, renderSfx, renderScene, renderStress, renderTransitions, audio, createAudio, fakeWorld };
+const bench = { SFX_NAMES, SCENES, UI, EVENTS, FULL, renderSfx, renderScene, renderMasking, renderStress, renderTransitions, audio, createAudio, fakeWorld };
 Object.assign(window, { audioBench: bench });

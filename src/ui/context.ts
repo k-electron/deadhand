@@ -6,6 +6,7 @@ import type { GameController } from '../game/contracts';
 /** Overlays the UI owns itself. Pause and card picks come from the controller. */
 export type Overlay =
   | { id: 'settings' }
+  | { id: 'controls' }
   | { id: 'deck' }
   | { id: 'menu' }
   | { id: 'confirm'; title: string; text: string; yes: string; onYes(): void };

@@ -4,6 +4,10 @@ import type { Settings } from '../shared/types';
 export interface Graph {
   ctx: BaseAudioContext;
   sfxIn: GainNode;
+  /** Danger warnings and the player's own injuries: louder than nothing, and never ducked. */
+  alertIn: GainNode;
+  /** Everything else that is not music, turned down while a warning speaks. */
+  bedDuck: GainNode;
   sfxReverb: GainNode;
   musicIn: GainNode;
   musicReverb: GainNode;
@@ -103,6 +107,7 @@ export function createGraph(ctx: BaseAudioContext): Graph {
     return gain(conv);
   };
 
+  const bedDuck = gain(sfxVol);
   const tape = ctx.createConstantSource();
   tape.offset.value = 0;
   tape.start();
@@ -110,7 +115,9 @@ export function createGraph(ctx: BaseAudioContext): Graph {
   return {
     ctx, masterVol, sfxVol, musicVol, duck, musicFilter, tape,
     // Fixed balance between the buses, so equal sliders give effects the lead over the band.
-    sfxIn: gain(sfxVol, 1.5),
+    bedDuck,
+    sfxIn: gain(bedDuck, 1.5),
+    alertIn: gain(sfxVol, 1.5),
     sfxReverb: room(sfxVol),
     musicIn: gain(musicFilter, 0.45),
     musicReverb: room(musicFilter),

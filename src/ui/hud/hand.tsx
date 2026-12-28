@@ -6,6 +6,8 @@ import { CardBack, CardFace, cardLabel } from '../card';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon } from '../icons';
+import { cardCursor, cursorShown, device } from '../../game/input';
+import { Key, playPrompt, prompt } from '../prompts';
 import { press, useHud, useHudEffect } from './use-hud';
 
 const num = (n: number): string => (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(1));
@@ -18,7 +20,7 @@ const DRAW_LABEL = {
   empty: 'No cards left',
 } as const;
 
-function drawState(w: World): keyof typeof DRAW_LABEL {
+export function drawState(w: World): keyof typeof DRAW_LABEL {
   const h = w.hand;
   if (h.drawBlocked) return 'frozen';
   if (h.cards.length >= Math.min(w.player.stats.handSize, TUNING.hand.max)) return 'full';
@@ -73,6 +75,8 @@ export function Hand({ onFull }: { onFull(): void }) {
   if (!world) return <div class="hand" />;
   const { cards, selected } = world.hand;
   const banned = world.rule?.bannedSuit;
+  const pad = device.value === 'pad';
+  const at = cursorShown.value ? Math.min(cardCursor.value, cards.length - 1) : -1;
 
   return (
     <div class={`hand${cards.length > 8 ? ' crowded' : ''}`} role="group" aria-label="Your hand">
@@ -83,16 +87,16 @@ export function Hand({ onFull }: { onFull(): void }) {
           <button
             key={card.id}
             type="button"
-            class={`hand-card${on ? ' on' : ''}${out ? ' banned' : ''}`}
+            class={`hand-card${on ? ' on' : ''}${out ? ' banned' : ''}${i === at ? ' cursor' : ''}`}
             aria-pressed={on}
-            aria-label={`${i + 1}: ${cardLabel(card)}${out ? ', suit banned' : ''}`}
+            aria-label={`${i + 1}: ${cardLabel(card)}${out ? ', suit banned' : ''}${i === at ? ', cursor' : ''}`}
             {...press(() => {
               if (!on && selected.length >= TUNING.hand.selectMax) onFull();
               else game.toggleCard(i);
             })}
           >
             <CardFace card={card} />
-            <kbd aria-hidden="true">{i + 1}</kbd>
+            {pad ? i === at && <Key action="cardToggle" /> : <kbd aria-hidden="true">{i + 1}</kbd>}
           </button>
         );
       })}
@@ -150,8 +154,8 @@ export function SortButtons() {
   const { game } = useUi();
   return (
     <div class="sort" role="group" aria-label="Sort hand">
-      <button type="button" aria-label="Sort by rank (R)" {...press(() => game.sortHand('rank'))}>Rank<kbd>R</kbd></button>
-      <button type="button" aria-label="Sort by suit (T)" {...press(() => game.sortHand('suit'))}>Suit<kbd>T</kbd></button>
+      <button type="button" aria-label={`Sort by rank (${prompt('sortRank')})`} {...press(() => game.sortHand('rank'))}>Rank<Key action="sortRank" /></button>
+      <button type="button" aria-label={`Sort by suit (${prompt('sortSuit')})`} {...press(() => game.sortHand('suit'))}>Suit<Key action="sortSuit" /></button>
     </div>
   );
 }
@@ -164,14 +168,14 @@ export function Actions({ touch }: { touch: boolean }) {
   const noDiscard = picked === 0 || discards <= 0;
   return (
     <div class="actions" role="group" aria-label="Actions">
-      <button type="button" class="act best" aria-label="Pick best hand (E)" {...press(() => game.bestHand())}>
-        <Cut text={touch ? 'Best' : 'Best hand'} /><kbd>E</kbd>
+      <button type="button" class="act best" aria-label={`Pick best hand (${prompt('best')})`} {...press(() => game.bestHand())}>
+        <Cut text={touch ? 'Best' : 'Best hand'} /><Key action="best" />
       </button>
-      <button type="button" class={`act play${picked ? ' ready' : ' idle'}`} aria-label={picked ? 'Play hand (F)' : 'Pick your best hand (F). Press again to play it.'} {...press(() => game.playHand())}>
-        <Cut text={picked || touch ? 'Play' : 'Pick best'} /><kbd>Click / F</kbd>
+      <button type="button" class={`act play${picked ? ' ready' : ' idle'}`} aria-label={picked ? `Play hand (${prompt('play')})` : `Pick your best hand (${prompt('play')}). Press again to play it.`} {...press(() => game.playHand())}>
+        <Cut text={picked || touch ? 'Play' : 'Pick best'} /><kbd aria-hidden="true">{playPrompt()}</kbd>
       </button>
-      <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (Q)`} {...press(() => game.discardHand())}>
-        <Cut text="Discard" /><b>{discards}</b><kbd>Q</kbd>
+      <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
+        <Cut text="Discard" /><b>{discards}</b><Key action="discard" />
       </button>
       {touch && (
         <button type="button" class="act dash" aria-label="Dash" {...press(() => game.dash())}>

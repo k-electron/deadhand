@@ -1,5 +1,7 @@
 import { createAudio } from './audio';
 import { createController, seedFromNumbers } from './game/controller';
+import { device, initInput, pollPad } from './game/input';
+import { initComfort } from './ui/comfort';
 import { createRenderer } from './render';
 import { loadSettings } from './run/save';
 import { mountUi } from './ui';
@@ -41,6 +43,8 @@ async function boot(): Promise<void> {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) settings.reducedMotion = true;
   const renderer = await createRenderer(stage, settings);
   const audio = createAudio(settings);
+  initInput(storage, window.matchMedia('(pointer: coarse)').matches);
+  initComfort(storage);
   const game = createController({
     stage, renderer, audio, storage,
     randomSeed: () => seedFromNumbers(Date.now(), Math.random()),
@@ -53,6 +57,10 @@ async function boot(): Promise<void> {
   window.addEventListener('resize', () => renderer.resize());
   document.addEventListener('visibilitychange', () => { if (document.hidden) game.setPaused(true); });
   window.addEventListener('blur', () => game.setPaused(true));
+  // Pixi rebuilds a lost context by itself; the fight must not run on behind a blank table meanwhile.
+  stage.addEventListener('webglcontextlost', () => game.setPaused(true), true);
+  // Some browsers count a pad press as the gesture that may start sound; others wait for a key or a click.
+  device.subscribe((d) => { if (d === 'pad') audio.unlock(); });
   window.addEventListener('storage', (e) => game.sync(e.key));
   // iOS ignores the viewport's user-scalable=no.
   document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -62,6 +70,7 @@ async function boot(): Promise<void> {
     requestAnimationFrame(loop);
     const dt = (now - last) / 1000;
     last = now;
+    pollPad(now);
     game.frame(dt);
   };
   requestAnimationFrame(loop);

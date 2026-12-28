@@ -65,6 +65,23 @@ async function main() {
     console.log(`50 kills in one frame -> ${stress.kills} voice(s)`);
     if (stress.kills !== 1) problems.push('throttle failed');
 
+    console.log('--- Warnings over a crowded mix: best third-octave band above music plus other effects ---');
+    for (const warning of ['telegraph', 'foghorn', 'offBell', 'stamp', 'phase', 'playerHit']) {
+      for (const scene of ['fight', 'boss']) {
+        const m = await page.evaluate(([w, s]) => window.audioBench.renderMasking(w, s), [warning, scene]);
+        console.log(`${warning.padEnd(12)} over ${scene.padEnd(6)} median ${m.median.toFixed(1).padStart(5)} dB  worst ${m.worst.toFixed(1).padStart(5)} dB`);
+        if (m.median < 10) problems.push(`${warning} over ${scene}: only ${m.median.toFixed(1)} dB above the mix`);
+      }
+    }
+
+    console.log('--- The band by act and danger, 20s of fight ---');
+    for (const [label, opts] of [
+      ['act 1, quiet room', { act: 1 }], ['act 1, crowded', { act: 1, intensity: 3 }], ['act 1, last pips', { act: 1, intensity: 3, lowHp: true }],
+      ['act 2, crowded', { act: 2, intensity: 3 }], ['act 3, crowded', { act: 3, intensity: 3 }],
+    ]) {
+      report(label, await page.evaluate((o) => window.audioBench.renderScene('fight', o), opts));
+    }
+
     console.log('--- Balance ---');
     const sfxMed = median(Object.values(sfx).map((l) => l.loud));
     console.log(`median SFX loud50 ${db(sfxMed)} dB, median scene rms ${db(median(music.map((l) => l.rms)))} dB`);

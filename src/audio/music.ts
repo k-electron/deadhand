@@ -62,6 +62,9 @@ const LEAD_RHYTHMS = [
 /** D natural minor over two octaves, from D4. */
 const SCALE = [62, 64, 65, 67, 69, 70, 72, 74, 76, 77, 79, 81];
 
+/** Each act sits in its own key and at its own pace: home, a third down and dragging, a tone up and hurried. */
+const ACTS = [{ shift: 0, pace: 1 }, { shift: -3, pace: 0.94 }, { shift: 2, pace: 1.08 }] as const;
+
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 const fold = (midi: number, lo: number): number => lo + ((((midi - lo) % 12) + 12) % 12);
 
@@ -93,6 +96,8 @@ export class Music {
   private intensity = 0;
   private level = 0;
   private lowHp = false;
+  private act: (typeof ACTS)[number] = ACTS[0];
+  private nextAct: (typeof ACTS)[number] = ACTS[0];
   /** Playback speed, 1 = the written tempo. */
   rate = 1;
 
@@ -108,6 +113,11 @@ export class Music {
     this.lowHp = lowHp;
   }
 
+  /** Takes hold on the next bar line. */
+  setAct(act: number): void {
+    this.nextAct = ACTS[act - 1] ?? ACTS[0];
+  }
+
   /** Queues every step that starts before `until`. */
   schedule(until: number): void {
     const now = this.g.ctx.currentTime;
@@ -121,7 +131,7 @@ export class Music {
   }
 
   private stepDur(): number {
-    return 60 / (this.deck?.style.bpm ?? 90) / 3 / this.rate;
+    return 60 / (this.deck?.style.bpm ?? 90) / 3 / this.rate / this.act.pace;
   }
 
   private makeDeck(scene: Scene, t: number, fade: number): Deck {
@@ -160,6 +170,7 @@ export class Music {
   }
 
   private startBar(t: number): void {
+    this.act = this.nextAct;
     let deck = this.deck;
     if (!deck || deck.scene !== this.wanted) {
       if (deck) this.retire(deck, t);
@@ -339,7 +350,7 @@ export class Music {
 
   private bass(d: Deck, t: number, midi: number, dur: number, vel: number): void {
     const v = this.voice(d.input);
-    const f = hz(midi);
+    const f = hz(midi + this.act.shift);
     const lp = v.filter('lowpass', 900, 0.8);
     lp.frequency.setValueAtTime(1100, t);
     lp.frequency.exponentialRampToValueAtTime(280, t + 0.2);
@@ -391,14 +402,15 @@ export class Music {
   private organ(d: Deck, t: number, midi: number, dur: number, vel: number, attack: number): void {
     const v = this.voice(d.organ);
     const release = Math.min(0.5, dur * 0.4);
-    tone(v, { t, f: hz(midi), type: this.g.organWave, peak: vel, a: Math.min(attack, dur * 0.5), hold: Math.max(0, dur - attack - release), d: release });
+    tone(v, { t, f: hz(midi + this.act.shift), type: this.g.organWave, peak: vel, a: Math.min(attack, dur * 0.5), hold: Math.max(0, dur - attack - release), d: release });
   }
 
   private vibes(d: Deck, t: number, midi: number, vel: number): void {
     const v = this.voice(d.organ);
     v.send(this.g.musicReverb, 0.3);
-    tone(v, { t, f: hz(midi), peak: vel, a: 0.006, d: 0.9 });
-    tone(v, { t, f: hz(midi) * 4, peak: vel * 0.1, d: 0.16 });
+    const f = hz(midi + this.act.shift);
+    tone(v, { t, f, peak: vel, a: 0.006, d: 0.9 });
+    tone(v, { t, f: f * 4, peak: vel * 0.1, d: 0.16 });
   }
 
   /** Muted trumpet: a bright wave through a nasal band that opens like a "wah". */
@@ -412,7 +424,7 @@ export class Music {
     wah.frequency.setValueAtTime(600, t);
     wah.frequency.exponentialRampToValueAtTime(2300, t + 0.09);
     wah.frequency.exponentialRampToValueAtTime(1200, t + Math.max(0.2, dur));
-    const f = hz(midi);
+    const f = hz(midi + this.act.shift);
     const o = tone(v, { t, f, type: this.g.hornWave, peak: vel, a: 0.035, hold: Math.max(0.03, dur - 0.15), d: 0.18, dest: wah });
     o.frequency.setValueAtTime(f * 0.97, t);
     o.frequency.exponentialRampToValueAtTime(f, t + 0.07);

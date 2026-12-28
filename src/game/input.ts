@@ -1,34 +1,104 @@
+import { signal } from '@preact/signals';
 import type { FrameInput, Vec, World } from '../shared/types';
+import { aimed } from '../render/aim-point';
 import { TUNING } from '../sim/config';
+import {
+  ACTIONS, defaultControls, loadControls, saveControls, STICK_ACTIONS, type Action, type Controls, type DeviceKind,
+  type PadStyle,
+} from './bindings';
 import type { GameRenderer } from './contracts';
+import { PadReader, type PadFrame, type PadLike } from './pad';
 
-/** Turns keyboard, mouse and touch into one FrameInput per frame. */
+/** What was used last, which decides the prompts shown. */
+export const device = signal<'keys' | 'pad' | 'touch'>('keys');
+/** A mouse has moved or clicked, so hints can talk about aiming with it. */
+export const mouseSeen = signal(false);
+/** Counts presses to play or pick that found no cards in hand, so the screen can say why nothing happened. */
+export const emptyPress = signal(0);
+export const padStyle = signal<PadStyle>('xbox');
+export const controls = signal<Controls>(defaultControls());
+/** The card a pad (or the cursor keys) would pick. */
+export const cardCursor = signal(0);
+export const cursorShown = signal(false);
+/** Set while the rebinding screen waits for the next press; `done(null)` cancels. */
+export const capture = signal<{ device: DeviceKind; done(input: string | number | null): void } | null>(null);
+
+let store: Storage | null = null;
+export function initInput(storage: Storage, coarsePointer: boolean): void {
+  store = storage;
+  controls.value = loadControls(storage);
+  if (coarsePointer) device.value = 'touch';
+}
+export function setControls(next: Controls): void {
+  controls.value = next;
+  if (store) saveControls(store, next);
+}
+
+export type MenuCommand = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'start';
+interface PadListener {
+  command(c: MenuCommand): void;
+  /** Stick scrolling, -1..1 per frame. */
+  scroll(amount: number): void;
+}
+const listeners = new Set<PadListener>();
+export function listenPad(l: PadListener): () => void {
+  listeners.add(l);
+  return () => { listeners.delete(l); };
+}
+
+/** The card cursor belongs to whoever called it up; it goes when the pad is put down. */
+function leavePad(to: 'keys' | 'touch'): void {
+  if (device.peek() === 'pad') cursorShown.value = false;
+  device.value = to;
+}
+
+/** Buttons a left hand can reach, which may stand in for A and B in menus on the one-handed layout. */
+const LEFT_SIDE = [4, 6, 8, 10];
+const REPEAT_AFTER = 400;
+const REPEAT_EVERY = 130;
+/** World real seconds an aim is kept after the stick springs back. */
+const AIM_HOLD = 0.35;
+
+type Edge = 'dash' | 'best' | 'clear' | 'play' | 'discard';
+const emptyQueue = () => ({ dash: false, best: false, clear: false, play: false, discard: false, sort: null as FrameInput['sort'], toggle: [] as number[] });
+
+/** Turns keyboard, mouse, pad and touch into one FrameInput per frame. */
 export class InputManager {
   readonly keys = new Set<string>();
   /** Null until a mouse has been seen, so keyboard-only play aims at the nearest enemy. */
   private mouse: Vec | null = null;
   private stick: Vec = { x: 0, y: 0 };
+  private padMove: Vec = { x: 0, y: 0 };
+  private padAim: Vec = { x: 0, y: 0 };
+  private heldAim: { x: number; y: number; at: number } | null = null;
+  private readonly pad = new PadReader();
+  private padIndex: number | null = null;
+  private navHeld: MenuCommand | null = null;
+  private navAt = 0;
+  private handSize = 0;
   /** Keys pressed since the last frame, so a tap shorter than a frame still steps. */
   private readonly tapped = new Set<string>();
   /** World real time a card press started waiting for its card, or null. */
   private waitingSince: number | null = null;
-  private queued = { dash: false, best: false, clear: false, play: false, discard: false, sort: null as FrameInput['sort'], toggle: [] as number[] };
+  private queued = emptyQueue();
   private lastAim = 0;
 
   constructor(
     stage: HTMLElement,
     private hooks: { active(): boolean; onPause(): void; onTouch(isTouch: boolean): void },
   ) {
+    current = this;
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
+      if (e.pointerType !== 'touch') this.sawMouse(e);
     });
     window.addEventListener('pointerdown', (e) => {
       hooks.onTouch(e.pointerType === 'touch');
       // A click can arrive without any movement before it.
-      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
+      if (e.pointerType !== 'touch') this.sawMouse(e);
+      leavePad(e.pointerType === 'touch' ? 'touch' : 'keys');
     }, true);
     stage.addEventListener('pointerdown', (e) => {
       if (!hooks.active() || e.pointerType === 'touch') return;
@@ -38,26 +108,51 @@ export class InputManager {
     window.addEventListener('contextmenu', (e) => { if (hooks.active()) e.preventDefault(); });
   }
 
+  private sawMouse(e: PointerEvent): void {
+    this.mouse = { x: e.clientX, y: e.clientY };
+    mouseSeen.value = true;
+    // A pad player bumping the desk should not lose their prompts; moving it on purpose should.
+    if (device.peek() === 'pad' && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) leavePad('keys');
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.target instanceof HTMLInputElement || !this.hooks.active()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (/^(Space|Tab|Arrow)/.test(e.code)) e.preventDefault();
+    if (!capture.peek()) leavePad('keys');
+    if (e.target instanceof HTMLInputElement || !this.hooks.active()) return;
+    const bound = controls.peek().keys;
+    const action = ACTIONS.find((a) => bound[a].includes(e.code));
+    if (action || /^(Space|Tab|Arrow|Slash|Quote|Backspace)/.test(e.code)) e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
     this.tapped.add(e.code);
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     if (digit) this.queued.toggle.push(Number(digit[1]) - 1);
-    else if (e.code === 'Space' || e.code === 'ShiftLeft') this.queued.dash = true;
-    else if (e.code === 'KeyE') this.queued.best = true;
-    else if (e.code === 'KeyQ') this.queued.discard = true;
-    else if (e.code === 'KeyF' || e.code === 'Enter') this.queued.play = true;
-    else if (e.code === 'KeyC') this.queued.clear = true;
-    else if (e.code === 'KeyR') this.queued.sort = 'rank';
-    else if (e.code === 'KeyT') this.queued.sort = 'suit';
-    else if (e.code === 'Escape' || e.code === 'KeyP') this.hooks.onPause();
+    else if (e.code === 'Escape') this.hooks.onPause();
+    else if (action) this.apply(action);
   };
 
-  queue(a: 'dash' | 'best' | 'clear' | 'play' | 'discard'): void { this.queued[a] = true; }
+  /** The press edge of an action, from a key or a button. Movement is read while held instead. */
+  private apply(action: Action): void {
+    if (STICK_ACTIONS.includes(action)) return;
+    switch (action) {
+      case 'sortRank': this.queued.sort = 'rank'; break;
+      case 'sortSuit': this.queued.sort = 'suit'; break;
+      case 'pause': this.hooks.onPause(); break;
+      case 'cardPrev': this.moveCursor(-1); break;
+      case 'cardNext': this.moveCursor(1); break;
+      case 'cardToggle': cursorShown.value = true; this.queued.toggle.push(cardCursor.peek()); break;
+      default: this.queued[action as Edge] = true;
+    }
+  }
+
+  private moveCursor(by: number): void {
+    const n = Math.max(1, this.handSize);
+    // The first press only shows where the cursor is.
+    cardCursor.value = cursorShown.peek() ? (cardCursor.peek() + by + n) % n : Math.min(cardCursor.peek(), n - 1);
+    cursorShown.value = true;
+  }
+
+  queue(a: Edge): void { this.queued[a] = true; }
   queueToggle(i: number): void { this.queued.toggle.push(i); }
   queueSort(by: 'rank' | 'suit'): void { this.queued.sort = by; }
   setStick(x: number, y: number): void { this.stick.x = x; this.stick.y = y; }
@@ -65,32 +160,137 @@ export class InputManager {
     this.keys.clear();
     this.tapped.clear();
     this.waitingSince = null;
+    this.heldAim = null;
     this.setStick(0, 0);
-    this.queued = { dash: false, best: false, clear: false, play: false, discard: false, sort: null, toggle: [] };
+    this.queued = emptyQueue();
+  }
+
+  /** Read the pads once per frame, in menus as well as in a fight. */
+  poll(pads: readonly (PadLike | null)[], now: number): void {
+    const c = controls.peek();
+    const s = this.pad.read(pads, c.deadzone);
+    if (!s) {
+      if (this.padIndex !== null) this.unplugged();
+      return;
+    }
+    if (this.padIndex !== null && s.index !== this.padIndex && !pads.some((p) => p?.index === this.padIndex && p.connected)) this.unplugged();
+    const move = c.swapSticks ? s.right : s.left;
+    this.padMove = move;
+    this.padAim = c.swapSticks ? { x: 0, y: 0 } : s.right;
+    if (s.active) this.takeOver(s);
+    const wait = capture.peek();
+    if (wait) {
+      const button = s.pressed[0];
+      if (button !== undefined && wait.device === 'pad') wait.done(button);
+      else if (button !== undefined) wait.done(null);
+      this.navHeld = null;
+      return;
+    }
+    if (this.hooks.active()) {
+      for (const button of s.pressed) {
+        const action = ACTIONS.find((a) => c.pad[a].includes(button));
+        if (action) this.apply(action);
+      }
+      // Whatever is held as a fight ends must not scroll the next screen at once.
+      this.navHeld = this.direction(s, move);
+      this.navAt = now + REPEAT_AFTER;
+      return;
+    }
+    this.navigate(s, move, now);
+  }
+
+  private takeOver(s: PadFrame): void {
+    this.padIndex = s.index;
+    if (device.peek() !== 'pad') {
+      device.value = 'pad';
+      this.hooks.onTouch(false);
+      this.mouse = null;
+    }
+    padStyle.value = /054c|dualsense|dualshock|playstation/i.test(s.id) ? 'ps' : 'xbox';
+    if (s.pressed.length) cursorShown.value = true;
+  }
+
+  private unplugged(): void {
+    // A pad plugged back in must not count what it is holding as fresh presses.
+    if (this.padIndex !== null) this.pad.forget(this.padIndex);
+    this.padIndex = null;
+    this.padMove = { x: 0, y: 0 };
+    this.padAim = { x: 0, y: 0 };
+    if (device.peek() !== 'pad') return;
+    device.value = 'keys';
+    if (this.hooks.active()) this.hooks.onPause();
+  }
+
+  private direction(s: PadFrame, stick: Vec): MenuCommand | null {
+    if (s.held[12] || stick.y < -0.6) return 'up';
+    if (s.held[13] || stick.y > 0.6) return 'down';
+    if (s.held[14] || stick.x < -0.6) return 'left';
+    if (s.held[15] || stick.x > 0.6) return 'right';
+    return null;
+  }
+
+  private navigate(s: PadFrame, stick: Vec, now: number): void {
+    const c = controls.peek();
+    const send = (command: MenuCommand): void => { for (const l of listeners) l.command(command); };
+    const dir = this.direction(s, stick);
+    if (dir && (dir !== this.navHeld || now >= this.navAt)) {
+      this.navAt = now + (dir !== this.navHeld ? REPEAT_AFTER : REPEAT_EVERY);
+      send(dir);
+    }
+    this.navHeld = dir;
+    const other = c.swapSticks ? s.left : s.right;
+    if (other.y) for (const l of listeners) l.scroll(other.y);
+    for (const button of s.pressed) {
+      const left = LEFT_SIDE.includes(button);
+      if (button === 0 || (left && c.pad.play.includes(button))) send('confirm');
+      else if (button === 1 || (left && c.pad.pause.includes(button))) send('back');
+      else if (button === 9) send('start');
+    }
   }
 
   frame(w: World, renderer: GameRenderer, touch: boolean): FrameInput {
-    const down = (...codes: string[]): number => (codes.some((c) => this.keys.has(c) || this.tapped.has(c)) ? 1 : 0);
-    let mx = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + this.stick.x;
-    let my = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp') + this.stick.y;
+    const bound = controls.peek().keys;
+    const down = (a: Action): number => (bound[a].some((c) => this.keys.has(c) || this.tapped.has(c)) ? 1 : 0);
+    let mx = down('right') - down('left') + this.stick.x + this.padMove.x;
+    let my = down('down') - down('up') + this.stick.y + this.padMove.y;
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
 
-    const aim = touch || !this.mouse ? this.autoAim(w, mx, my) : renderer.screenToWorld(this.mouse.x, this.mouse.y);
+    const aim = this.aimPoint(w, renderer, touch, mx, my);
     this.tapped.clear();
+    this.handSize = w.hand.cards.length;
+    if (this.handSize && cardCursor.peek() >= this.handSize) cardCursor.value = this.handSize - 1;
     const q = this.queued;
     const waiting = this.cardNotYetDealt(w);
     // Playing with nothing selected picks the best hand first, so one button is enough to play.
+    if (!waiting && !this.handSize && (q.play || q.best) && w.status === 'fighting') emptyPress.value++;
     const needsPick = q.play && !q.best && w.hand.selected.length === 0 && q.toggle.length === 0;
     const input: FrameInput = {
       moveX: mx, moveY: my, aimX: aim.x, aimY: aim.y,
       dash: q.dash, toggle: waiting ? [] : q.toggle, best: !waiting && (q.best || needsPick), clear: q.clear,
       play: !waiting && q.play && !needsPick, discard: !waiting && q.discard, sort: q.sort,
     };
-    this.queued = waiting
-      ? { ...q, dash: false, clear: false, sort: null }
-      : { dash: false, best: false, clear: false, play: false, discard: false, sort: null, toggle: [] };
+    this.queued = waiting ? { ...q, dash: false, clear: false, sort: null } : emptyQueue();
     return input;
+  }
+
+  private aimPoint(w: World, renderer: GameRenderer, touch: boolean, mx: number, my: number): Vec {
+    const pad = device.peek() === 'pad';
+    if (pad) {
+      const push = Math.hypot(this.padAim.x, this.padAim.y);
+      if (push > 0) {
+        // How far the stick is pushed is how far out an area hand lands.
+        const reach = (90 + 330 * push) / push;
+        this.heldAim = { x: this.padAim.x * reach, y: this.padAim.y * reach, at: w.realTime };
+      }
+      if (this.heldAim && w.realTime - this.heldAim.at <= AIM_HOLD) {
+        this.lastAim = Math.atan2(this.heldAim.y, this.heldAim.x);
+        return (aimed.point = { x: w.player.x + this.heldAim.x, y: w.player.y + this.heldAim.y });
+      }
+    }
+    if (pad || touch || !this.mouse) return (aimed.point = this.autoAim(w, mx, my));
+    aimed.point = null;
+    return renderer.screenToWorld(this.mouse.x, this.mouse.y);
   }
 
   /** True while a card press is ahead of the deal and recent enough to hold for it. */
@@ -118,4 +318,17 @@ export class InputManager {
     else if (mx || my) this.lastAim = Math.atan2(my, mx);
     return best ?? { x: p.x + Math.cos(this.lastAim) * 260, y: p.y + Math.sin(this.lastAim) * 260 };
   }
+}
+
+let current: InputManager | null = null;
+
+export function pollPad(now: number): void {
+  let pads: readonly (PadLike | null)[];
+  try {
+    pads = navigator.getGamepads?.() ?? [];
+  } catch {
+    // Blocked by a permissions policy, as in some embeds.
+    return;
+  }
+  current?.poll(pads, now);
 }

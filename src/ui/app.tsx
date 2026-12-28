@@ -2,8 +2,13 @@ import { useComputed, useSignal, useSignalEffect } from '@preact/signals';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { useUi, type Overlay, type Ui } from './context';
 import type { Screen } from '../game/contracts';
+import { padName } from '../game/bindings';
+import { capture, controls, device, listenPad, padStyle, type MenuCommand } from '../game/input';
 import { Hud } from './hud/hud';
-import { moveFocus, topLayer, type Dir } from './nav';
+import { ComfortRows, comfort } from './comfort';
+import { ControlsModal } from './controls';
+import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
+import { KeyHelp } from './prompts';
 import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal } from './screens/overlays';
 import { Board } from './screens/board';
 import { Parlour } from './screens/parlour';
@@ -18,26 +23,34 @@ import { Setup } from './screens/setup';
 import { Shop } from './screens/shop';
 import { Title } from './screens/title';
 import { Unlocks } from './unlocks';
+import { Button, ModalExtra } from './widgets';
 
 const ARROWS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+
+/** One step out of wherever the menus are. */
+function back(ui: Ui): void {
+  const { game } = ui;
+  const screen = game.screen.peek().id;
+  if (game.pick.peek()) return;
+  if (ui.overlays.peek().length) ui.close();
+  else if (game.paused.peek()) game.setPaused(false);
+  else if (screen === 'setup' || screen === 'parlour') game.goto('title');
+  else if (screen === 'perks' || screen === 'codex' || screen === 'board' || screen === 'bar' || screen === 'gunsmith') game.goto('parlour');
+  else if (screen === 'map') ui.open({ id: 'menu' });
+}
 
 function onKey(ui: Ui, e: KeyboardEvent): void {
   const { game } = ui;
   const screen = game.screen.peek().id;
   const layered = ui.overlays.peek().length > 0 || game.paused.peek() || game.pick.peek() !== null;
-  // Mid-fight the keyboard belongs to the game's own input.
-  if (screen === 'combat' && !layered) return;
+  // Mid-fight the keyboard belongs to the game's own input, and while rebinding, to the rebinding.
+  if ((screen === 'combat' && !layered) || capture.peek()) return;
 
-  if (e.key === 'Escape' || (e.code === 'KeyP' && screen === 'combat')) {
+  if (e.key === 'Escape' || (controls.peek().keys.pause.includes(e.code) && screen === 'combat')) {
     // Stops the game's listener from pausing again the moment we resume.
     e.stopPropagation();
     e.preventDefault();
-    if (e.repeat || game.pick.peek()) return;
-    if (ui.overlays.peek().length) ui.close();
-    else if (game.paused.peek()) game.setPaused(false);
-    else if (screen === 'setup' || screen === 'parlour') game.goto('title');
-    else if (screen === 'perks' || screen === 'codex' || screen === 'board' || screen === 'bar' || screen === 'gunsmith') game.goto('parlour');
-    else if (screen === 'map') ui.open({ id: 'menu' });
+    if (!e.repeat) back(ui);
     return;
   }
 
@@ -49,6 +62,38 @@ function onKey(ui: Ui, e: KeyboardEvent): void {
   if (!top) return;
   e.preventDefault();
   moveFocus(top, dir);
+}
+
+/** The pad does in the menus what arrows, Enter and Escape do. */
+function onPad(ui: Ui, command: MenuCommand): void {
+  const top = topLayer();
+  if (command === 'back') return back(ui);
+  if (command === 'start') {
+    const { game } = ui;
+    if (ui.overlays.peek().length || game.paused.peek() || game.screen.peek().id === 'map') back(ui);
+    return;
+  }
+  if (!top) return;
+  const at = document.activeElement as HTMLElement | null;
+  const inside = !!at && top.contains(at);
+  if (command === 'confirm') {
+    if (inside) at.click();
+    else focusFirst(top);
+  } else if (inside && at instanceof HTMLInputElement && at.type === 'range' && (command === 'left' || command === 'right')) {
+    if (command === 'left') at.stepDown();
+    else at.stepUp();
+    at.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    moveFocus(top, command);
+  }
+}
+
+/** The right stick reads on through long lists and text that focus alone would not reach. */
+function scrollTop(amount: number): void {
+  const top = topLayer();
+  const box = top && [...top.querySelectorAll<HTMLElement>('.deck-grid, .board-scroll, .modal, .screen')]
+    .find((el) => el.scrollHeight > el.clientHeight + 4);
+  box?.scrollBy(0, amount * 14);
 }
 
 /** How long a new screen ignores presses, so the click or key that ended the last one cannot act on it. */
@@ -124,12 +169,25 @@ function ScreenView() {
   }
 }
 
+function SettingsExtra() {
+  const { open } = useUi();
+  return (
+    <>
+      <ComfortRows />
+      <div class="settings-more">
+        <Button onClick={() => open({ id: 'controls' })}>Controls</Button>
+      </div>
+    </>
+  );
+}
+
 function OverlayView({ overlay }: { overlay: Overlay }) {
   switch (overlay.id) {
-    case 'settings': return <SettingsModal />;
+    case 'settings': return <ModalExtra.Provider value={<SettingsExtra />}><SettingsModal /></ModalExtra.Provider>;
     case 'deck': return <DeckModal />;
     case 'menu': return <MenuModal />;
     case 'confirm': return <ConfirmModal {...overlay} />;
+    case 'controls': return <ControlsModal />;
   }
 }
 
@@ -145,6 +203,11 @@ export function App() {
     ui.closeAll();
   });
 
+  useEffect(() => listenPad({
+    command: (c) => onPad(ui, c),
+    scroll: scrollTop,
+  }), [ui]);
+
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(ui, e);
     window.addEventListener('keydown', listener, true);
@@ -152,17 +215,23 @@ export function App() {
   }, [ui]);
 
   const layers = [{ key: `screen-${screenId.value}`, node: <ScreenView /> }];
-  if (game.paused.value && screenId.value === 'combat') layers.push({ key: 'pause', node: <PauseModal /> });
+  if (game.paused.value && screenId.value === 'combat') {
+    layers.push({ key: 'pause', node: <ModalExtra.Provider value={game.touch.value ? null : <KeyHelp />}><PauseModal /></ModalExtra.Provider> });
+  }
   ui.overlays.value.forEach((o, i) => layers.push({ key: `${o.id}-${i}`, node: <OverlayView overlay={o} /> }));
   if (game.pick.value) layers.push({ key: 'pick', node: <PickModal pick={game.pick.value} /> });
 
-  const root = ['deadhand', settings.reducedMotion && 'rm', settings.bigSuits && 'big-suits', game.touch.value && 'touch', guarding && 'guarding'];
+  const pad = device.value === 'pad';
+  const { text, thumb } = comfort.value;
+  const root = ['deadhand', settings.reducedMotion && 'rm', settings.bigSuits && 'big-suits', game.touch.value && 'touch', pad && 'pad', guarding && 'guarding', text && `text-${text}`, thumb !== 'both' && `thumb-${thumb}`];
+  const menu = screenId.value !== 'combat' || layers.length > 1;
   return (
     <div class={root.filter(Boolean).join(' ')}>
       {layers.map((l, i) => (
         <div key={l.key} class="layer" inert={i < layers.length - 1}>{l.node}</div>
       ))}
       <Unlocks />
+      {pad && menu && <p class="pad-hint" aria-hidden="true"><kbd>{padName(0, padStyle.value)}</kbd> Select <kbd>{padName(1, padStyle.value)}</kbd> Back</p>}
     </div>
   );
 }

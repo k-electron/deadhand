@@ -3,7 +3,10 @@ import { useRef } from 'preact/hooks';
 import { cardName } from '../../run/rewards';
 import { viceById } from '../../run/vices';
 import type { GameEvent } from '../../shared/types';
+import { comfort } from '../comfort';
 import { useUi } from '../context';
+import { device, mouseSeen } from '../../game/input';
+import { movePrompt, playPrompt, prompt } from '../prompts';
 import { useHudEffect } from './use-hud';
 
 interface Toast { id: number; text: string; tone: 'info' | 'bad' | 'good' }
@@ -95,15 +98,24 @@ export function Tutorial() {
   const step: Step | null = !d.move ? 'move' : !d.play ? (d.pick ? 'play' : 'pick') : !d.dash ? 'dash' : null;
   if (!step) return null;
   const touch = game.touch.value;
+  const pad = device.value === 'pad';
   const text: Record<Step, string> = {
     move: touch
-      ? 'Time only moves when you do. Drag on the left to move, and moving deals you cards.'
-      : 'Time only moves when you do. Move with WASD, and moving deals you cards.',
+      ? `Time only moves when you do. Drag ${comfort.value.thumb === 'both' ? 'on the left' : 'the table'} to move, and moving deals you cards.`
+      : `Time only moves when you do. Move with ${movePrompt()}, and moving deals you cards.`,
     pick: touch
       ? 'Stand still to think. Tap matching cards, or tap Best.'
-      : `Stand still to think. Pick matching cards (1-${handSize.value} or click), or press E for the best.`,
-    play: touch ? 'Now tap Play to throw the hand at the nearest enemy.' : 'Now aim with the mouse and click the table (or press F) to throw it.',
-    dash: touch ? 'Cornered? Dash goes straight through bullets.' : 'Cornered? Space dashes straight through bullets.',
+      : pad
+        ? `Stand still to think. Choose with ${prompt('cardPrev')} and ${prompt('cardNext')}, pick with ${prompt('cardToggle')}, or ${prompt('best')} for the best.`
+        : `Stand still to think. Pick matching cards (1-${handSize.value}${mouseSeen.value ? ' or click' : ''}), or press ${prompt('best')} for the best.`,
+    play: touch
+      ? 'Now tap Play to throw the hand at the nearest enemy.'
+      : pad
+        ? `Now press ${playPrompt()} to throw it. The right stick aims.`
+        : mouseSeen.value
+          ? `Now aim with the mouse and click the table (or press ${prompt('play')}) to throw it.`
+          : `Now press ${prompt('play')} to throw the hand at the nearest enemy.`,
+    dash: touch ? 'Cornered? Dash goes straight through bullets.' : `Cornered? ${prompt('dash')} dashes straight through bullets.`,
   };
   return <p key={step} class="hint" role="status">{text[step]}</p>;
 }

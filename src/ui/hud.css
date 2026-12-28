@@ -158,8 +158,10 @@
 
 /* ---------- Touch ---------- */
 
-.deadhand .stick-zone { position: absolute; left: 0; top: 112px; bottom: 130px; width: 46%; pointer-events: auto; touch-action: none; }
-.deadhand .stick { position: absolute; left: calc(26px + var(--safe-l)); bottom: 14px; width: 112px; height: 112px; border: 3px solid var(--bone); border-radius: 50%; box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 5px var(--bone-dim); opacity: .42; }
+/* Runs to the foot of the screen, where a resting thumb is. Cards and buttons lie over it and keep their taps. */
+.deadhand .stick-zone { --rest: 130px; position: absolute; left: 0; top: 112px; bottom: 0; width: 46%; pointer-events: auto; touch-action: none; }
+.deadhand.touch .hud-bottom { position: relative; }
+.deadhand .stick { position: absolute; left: calc(26px + var(--safe-l)); bottom: calc(var(--rest) + 14px); width: 112px; height: 112px; border: 3px solid var(--bone); border-radius: 50%; box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 5px var(--bone-dim); opacity: .42; }
 .deadhand .stick i { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; background: var(--red); border: 3px solid var(--bone); border-radius: 50%; }
 .deadhand .stick.live { opacity: .9; }
 
@@ -195,7 +197,7 @@
   .deadhand .boss { padding: 4px 10px 6px; }
   .deadhand .boss h2 { font-size: 14px; margin-bottom: 4px; }
   .deadhand .boss-bar { height: 8px; }
-  .deadhand.touch .stick-zone { top: 100px; bottom: 104px; }
+  .deadhand.touch .stick-zone { --rest: 104px; top: 100px; }
   .deadhand.touch .vitals-hud .pips { max-width: 190px; }
   .deadhand .vitals-hud { gap: 4px; }
   .deadhand:not(.touch) .hud { --hand-cw: 56px; }
@@ -222,7 +224,7 @@
   .deadhand.touch .act.discard { grid-area: 1 / 2; }
   .deadhand.touch .act.play { grid-area: 1 / 3; }
   .deadhand.touch .act.dash { grid-area: 1 / 4; }
-  .deadhand.touch .stick-zone { top: 190px; bottom: 240px; }
+  .deadhand.touch .stick-zone { --rest: 240px; top: 190px; }
   .deadhand .hud-top { grid-template-columns: minmax(0, 1fr) auto; }
   .deadhand:not(.touch) .draw-pile, .deadhand:not(.touch) .sort { display: none; }
   .deadhand:not(.touch) .table-row { flex-direction: column; align-items: stretch; }
@@ -243,8 +245,35 @@
   .deadhand.touch .act.play.idle { font-size: 13px; }
 }
 
+/* One thumb: drag anywhere to move, with the buttons on the side of the hand that holds the phone. */
+.deadhand.thumb-right .stick-zone, .deadhand.thumb-left .stick-zone { width: 100%; }
+.deadhand.thumb-right .stick { left: auto; right: calc(26px + var(--safe-r)); }
+.deadhand.touch.thumb-left .actions { right: auto; left: calc(10px + var(--safe-l)); }
+@media (max-height: 560px) {
+  .deadhand.touch.thumb-right .stick-zone, .deadhand.touch.thumb-left .stick-zone { --rest: 164px; top: 60px; }
+  .deadhand.touch.thumb-left .table-row { padding-right: 0; padding-left: calc(160px + var(--safe-l)); }
+}
+@media (max-width: 640px) {
+  .deadhand.touch.thumb-left .table-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'hand hand' 'actions pile'; }
+  .deadhand.touch.thumb-left .act.dash { grid-area: 1 / 1; }
+  .deadhand.touch.thumb-left .act.play { grid-area: 1 / 2; }
+  .deadhand.touch.thumb-left .act.discard { grid-area: 1 / 3; }
+  .deadhand.touch.thumb-left .act.best { grid-area: 1 / 4; }
+}
+
 /* The top of the deck, for the Card Counter who reads it. */
 .deadhand .next-cards { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding: 3px 7px; background: rgb(20 12 14 / .8); color: var(--bone); border-radius: 2px; font-weight: 800; font-size: 13px; }
 .deadhand .next-cards small { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-dim); }
 .deadhand .next-cards span { display: flex; align-items: center; gap: 1px; padding: 1px 4px; background: var(--bone); color: var(--ink); border-radius: 2px; }
 .deadhand .next-cards .suit { width: 11px; height: 11px; }
+
+/* ---------- Gamepad and cursor ---------- */
+
+.deadhand .hand-card.cursor { translate: 0 -10px; z-index: 3; }
+.deadhand .hand-card.cursor.on { translate: 0 -22px; }
+.deadhand .hand-card.cursor::before { content: ''; position: absolute; inset: -5px; border: 3px dashed var(--bone); border-radius: 8px; pointer-events: none; }
+.deadhand.pad .hand-card kbd { top: auto; bottom: -9px; right: 50%; translate: 50% 0; background: var(--bone); color: var(--ink); border-color: var(--ink); z-index: 1; }
+/* Trailing keys from screens that only know the keyboard. */
+.deadhand.pad .offers kbd { display: none; }
+/* A raised card stays under the pause sheet. */
+.deadhand .hud { isolation: isolate; }

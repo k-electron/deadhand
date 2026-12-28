@@ -3,6 +3,7 @@ import type { GameRenderer } from '../game/contracts';
 import type { GameEvent, HandType, Settings, SidearmId, Vec, World } from '../shared/types';
 import { ENEMY_INFO } from '../sim/enemies';
 import { Aim } from './aim';
+import { aimed } from './aim-point';
 import { bakeAtlas, type Atlas } from './art/atlas';
 import { BOSS_ART } from './art/bosses';
 import { ENEMY_ART } from './art/enemies';
@@ -281,7 +282,7 @@ class Renderer implements GameRenderer {
     this.projectiles.update(w, this.stall.slow, this.stall.wave, motion);
     this.player.update(w, dt, this.alive && w.status !== 'dead');
     if (w.status === 'dead') this.aim.clear();
-    else this.aim.update(w, this.pointer && this.screenToWorld(this.pointer.x, this.pointer.y));
+    else this.aim.update(w, aimed.point ?? (this.pointer && this.screenToWorld(this.pointer.x, this.pointer.y)));
     this.afterimages(w, dt, motion);
     this.particles.update(fxDt, dt);
     this.numbers.update(dt);

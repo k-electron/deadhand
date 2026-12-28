@@ -45,6 +45,9 @@ export function moveFocus(root: ParentNode, dir: Dir): void {
     const score = offRow + along + across * 3 + Math.abs(horizontal ? dy : dx) * 0.2;
     if (score < bestScore) { bestScore = score; best = el; }
   }
+  // Nothing that way, as under a bar stuck to the foot of a long screen: up and down still go on in
+  // reading order, so nothing is out of a pad's reach.
+  if (!best && !horizontal) best = all[all.indexOf(from) + sign] ?? null;
   if (!best) return;
   best.focus();
   best.scrollIntoView({ block: 'nearest', inline: 'nearest' });

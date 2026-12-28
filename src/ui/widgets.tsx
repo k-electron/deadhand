@@ -1,5 +1,5 @@
-import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { createContext, type ComponentChildren } from 'preact';
+import { useContext, useLayoutEffect, useRef } from 'preact/hooks';
 import { sellPrice } from '../run/run';
 import { viceById } from '../run/vices';
 import type { OwnedVice, RunState } from '../shared/types';
@@ -83,10 +83,14 @@ export function Screen({ name, title, sub, onBack, aside, children }: {
   );
 }
 
+/** What the app adds to the foot of a sheet a screen draws, such as more settings. */
+export const ModalExtra = createContext<ComponentChildren>(null);
+
 export function Modal({ title, onClose, class: cls, children }: {
   title: string; onClose?(): void; class?: string; children: ComponentChildren;
 }) {
   const ref = useLayerFocus();
+  const extra = useContext(ModalExtra);
   return (
     <div class="veil" ref={ref}>
       <div class={`sheet modal ${cls ?? ''}`} role="dialog" aria-modal="true" aria-label={title}>
@@ -95,6 +99,7 @@ export function Modal({ title, onClose, class: cls, children }: {
           {onClose && <Button kind="quiet" class="close" onClick={onClose} label="Close">Close</Button>}
         </header>
         {children}
+        {extra}
       </div>
     </div>
   );

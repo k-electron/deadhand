@@ -14,6 +14,8 @@ const GUN_SOUNDS: Record<SidearmId, SfxName> = {
   peacemaker: 'shoot', sawedoff: 'shootSawed', derringer: 'shootDerringer', rifle: 'shootRifle', twins: 'shootTwins', letter: 'shootLetter',
 };
 const INTROS: Partial<Record<BossKind, SfxName>> = { pilot: 'pilotIntro', bookmaker: 'bookmakerIntro' };
+/** Enemies whose warning means something is about to be thrown rather than to arrive: a third higher. */
+const RANGED: ReadonlySet<string> = new Set(['croupier', 'roulette', 'ante', 'shill', 'cooler']);
 /** Boss warnings with a voice of their own, so the dangerous one is heard coming. */
 const WARNINGS: Record<string, SfxName> = { 'pilot:current': 'foghorn', 'bookmaker:heats': 'offBell' };
 const SMALL_KINDS: ReadonlySet<EnemyKind | BossKind> = new Set(['chip', 'die', 'cherry', 'ante', 'cutpurse', 'croupier']);
@@ -24,7 +26,10 @@ const DUCK: Partial<Record<SfxName, [number, number]>> = {
   playerHit: [0.3, 0.35], playerDied: [0.15, 2.5], bossIntro: [0.35, 1.8], phase: [0.45, 1.2], stamp: [0.6, 0.4],
   four: [0.6, 0.6], straightFlush: [0.5, 1.6], royal: [0.3, 1.8], five: [0.35, 1.8], killBoss: [0.35, 1.5],
   pilotIntro: [0.35, 1.8], bookmakerIntro: [0.35, 1.8], cleared: [0.55, 1], victory: [0.3, 2.2], defeat: [0.3, 2.2],
+  foghorn: [0.45, 0.6], offBell: [0.45, 0.5],
 };
+/** Rare warnings also push the other effects back. The everyday one does not, or the guns would pump all fight. */
+const CLEARS_THE_BED: Partial<Record<SfxName, number>> = { foghorn: 0.55, offBell: 0.55, phase: 1, stamp: 0.4 };
 
 /** The whole mix on a given context: live in the game, offline in the audio check. */
 export function createEngine(ctx: BaseAudioContext, settings: Settings) {
@@ -42,6 +47,13 @@ export function createEngine(ctx: BaseAudioContext, settings: Settings) {
     music,
     play(name: SfxName, t: number, o?: PlayOptions): void {
       if (!sfx.play(name, t, o)) return;
+      const clear = CLEARS_THE_BED[name];
+      if (clear) {
+        const b = graph.bedDuck.gain;
+        b.cancelScheduledValues(t);
+        b.setTargetAtTime(0.35, t, 0.02);
+        b.setTargetAtTime(1, t + clear, 0.2);
+      }
       const duck = DUCK[name];
       if (!duck) return;
       const [level, hold] = duck;
@@ -135,7 +147,12 @@ export function createAudio(settings: Settings): GameAudio {
         break;
       }
       case 'spawn': en.play('spawn', t, { rate: slow, pan: pan(e.x) }); break;
-      case 'telegraph': en.play(WARNINGS[e.kind] ?? 'telegraph', t, { rate: slow, pan: pan(e.x) }); break;
+      case 'telegraph': {
+        // Crowded rooms repeat this one most, so no two are quite the same.
+        const pitch = (RANGED.has(e.kind) ? 1.19 : 1) * (0.975 + Math.random() * 0.05);
+        en.play(WARNINGS[e.kind] ?? 'telegraph', t, { rate: slow * pitch, pan: pan(e.x) });
+        break;
+      }
       case 'enemyShoot': en.play('enemyShoot', t, { rate: slow * (0.92 + Math.random() * 0.16), pan: pan(e.x) }); break;
       case 'explosion': en.play('explosion', t, { rate: slow, pan: pan(e.x), k: Math.min(1, Math.max(0, e.r / 220)) }); break;
       case 'playerHit': en.play('playerHit', t); combo = 0; break;
@@ -175,6 +192,7 @@ export function createAudio(settings: Settings): GameAudio {
       if (fighting) for (const e of w.enemies) if (!e.dead) alive++;
       const intensity = alive >= 13 ? 3 : alive >= 8 ? 2 : alive >= 4 ? 1 : 0;
       engine!.music.setIntensity(intensity, fighting && w.player.hp <= 2);
+      if (w) engine!.music.setAct(w.run?.act ?? 1);
       for (const e of events) handle(e, w, now);
       tick();
     },
@@ -185,6 +203,8 @@ export function createAudio(settings: Settings): GameAudio {
     setScene(next) {
       scene = next;
       engine?.music.setScene(next);
+      // The front of the house always sounds like the first act.
+      if (next === 'menu') engine?.music.setAct(1);
     },
     applySettings(s) {
       current = s;

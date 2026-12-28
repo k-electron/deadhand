@@ -10,9 +10,12 @@ interface Spec {
   /** Minimum seconds between two of these. */
   gap: number;
   build: Build;
+  /** Goes round the duck that other effects sit behind. */
+  alert?: boolean;
 }
 
 const spec = (pri: number, gap: number, build: Build): Spec => ({ pri, gap, build });
+const alert = (pri: number, gap: number, build: Build): Spec => ({ pri, gap, build, alert: true });
 
 /** A card slapped down. */
 function snap(v: Voice, t: number, r: number, peak: number): void {
@@ -220,7 +223,7 @@ const SFX = {
     hiss(v, { t: t + 0.57, f: 3500, type: 'highpass', q: 0.5, peak: 0.18, d: 1.2 });
   }),
   spawn: spec(1, 0.22, (v, t, r) => hiss(v, { t, f: 250 * r, to: 900 * r, q: 2.5, peak: 0.12, a: 0.09, d: 0.09 })),
-  telegraph: spec(5, 0.14, (v, t, r) => {
+  telegraph: alert(9, 0.14, (v, t, r) => {
     tone(v, { t, f: 587 * r, type: 'triangle', peak: 0.17, d: 0.07 });
     tone(v, { t: t + 0.085, f: 831 * r, type: 'triangle', peak: 0.19, d: 0.12 });
   }),
@@ -234,7 +237,7 @@ const SFX = {
     hiss(v, { t, f: 2200 * r, to: 250, type: 'lowpass', q: 0.5, peak: 0.22 + k * 0.2, d: 0.2 + k * 0.3 });
   }),
   bulletCleared: spec(1, 0.05, (v, t, r) => hiss(v, { t, f: 3000 * r, to: 4600 * r, q: 3, peak: 0.1, d: 0.06 })),
-  playerHit: spec(11, 0.2, (v, t) => {
+  playerHit: alert(11, 0.2, (v, t) => {
     boom(v, t, 150, 0.85, 0.35);
     hiss(v, { t, f: 1700, to: 400, q: 0.7, peak: 0.5, d: 0.16 });
     const lp = v.filter('lowpass', 2400, 1);
@@ -255,7 +258,7 @@ const SFX = {
     [62, 66, 69, 74].forEach((m, i) => tone(v, { t: t + i * 0.07, f: hz(m), peak: 0.13, a: 0.02, d: 0.4 }));
   }),
   gold: spec(3, 0.045, (v, t, r) => coin(v, t, 1250 * r, 0.14)),
-  goldStolen: spec(6, 0.3, (v, t) => {
+  goldStolen: alert(6, 0.3, (v, t) => {
     for (let i = 0; i < 4; i++) coin(v, t + i * 0.075, 1500 * 0.84 ** i, 0.14);
     tone(v, { t: t + 0.3, f: 180, to: 110, type: 'triangle', peak: 0.2, d: 0.2 });
   }),
@@ -303,21 +306,21 @@ const SFX = {
     boom(v, t + 0.78, 80, 0.7, 0.9);
   }),
   /** A wall of current on its way. */
-  foghorn: spec(6, 0.4, (v, t, r) => {
+  foghorn: alert(10, 0.4, (v, t, r) => {
     for (const m of [43, 49]) brass(v, t, m, r, 0.19, 0.5);
     hiss(v, { t, f: 400, to: 1800, q: 0.8, peak: 0.16, a: 0.3, d: 0.4 });
   }),
   /** The bell before a heat. */
-  offBell: spec(6, 0.4, (v, t, r) => {
+  offBell: alert(10, 0.4, (v, t, r) => {
     for (let i = 0; i < 5; i++) bell(v, t + i * 0.085, 1320 * r, 0.14, 0.18);
   }),
-  phase: spec(10, 0.6, (v, t) => {
+  phase: alert(10, 0.6, (v, t) => {
     room(v, 0.45);
     hiss(v, { t, f: 250, to: 3000, q: 1.5, peak: 0.3, a: 0.5, d: 0.08 });
     boom(v, t + 0.55, 80, 0.8, 0.8);
     for (const m of [39, 45, 51]) brass(v, t + 0.55, m, 1, 0.19, 0.7);
   }),
-  stamp: spec(8, 0.3, (v, t) => {
+  stamp: alert(8, 0.3, (v, t) => {
     room(v, 0.2);
     boom(v, t, 140, 0.75, 0.16);
     hiss(v, { t, f: 900, type: 'lowpass', peak: 0.55, d: 0.08 });
@@ -390,7 +393,7 @@ export class SfxPlayer {
     if (prev !== undefined && t - prev < s.gap) return false;
     if (!this.makeRoom(t, s.pri)) return false;
     this.last.set(name, t);
-    const v = new Voice(this.g, this.g.sfxIn, false, o?.pan ?? 0);
+    const v = new Voice(this.g, s.alert ? this.g.alertIn : this.g.sfxIn, false, o?.pan ?? 0);
     v.out.gain.value = LEVEL[name] ?? 1;
     s.build(v, t, o?.rate ?? 1, o?.k ?? 0);
     this.voices.push({ v, pri: s.pri });
