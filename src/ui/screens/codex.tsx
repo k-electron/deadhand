@@ -1,4 +1,8 @@
 import { useSignal } from '@preact/signals';
+import { characterById } from '../../run/characters';
+import { contractFor, posted } from '../../run/contracts';
+import { HISTORY_KEPT } from '../../run/save';
+import { sidearmById } from '../../run/sidearms';
 import { VICES } from '../../run/vices';
 import { ENEMY_INFO } from '../../sim/enemies';
 import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
@@ -66,10 +70,17 @@ function Hands() {
 
 function Vices() {
   const { game } = useUi();
-  const seen = new Set(game.meta.value.seenVices);
+  const meta = game.meta.value;
+  const seen = new Set(meta.seenVices);
+  const up = posted(meta);
+  /** The contract that still stands between the player and this vice. */
+  const lock = (id: string) => (meta.unlocked.includes(`vice:${id}`) ? undefined : contractFor(`vice:${id}`));
   return (
     <>
-      <p class="note">{VICES.filter((v) => seen.has(v.id)).length} of {VICES.length} seen. A vice appears here once it has been offered to you.</p>
+      <p class="note">
+        {VICES.filter((v) => seen.has(v.id)).length} of {VICES.length} seen. A vice appears here once it has been offered to you.
+        Some must be earned on the contracts board first.
+      </p>
       <ul class="vice-grid">
         {VICES.map((v) => seen.has(v.id) ? (
           <li key={v.id} class={`sheet entry r-${v.rarity}`} tabIndex={0}>
@@ -77,6 +88,11 @@ function Vices() {
             <h2>{v.name}</h2>
             <em>{v.rarity}</em>
             <p>{v.desc.replace('{n}', '0')}</p>
+          </li>
+        ) : lock(v.id) ? (
+          <li key={v.id} class="entry unseen locked-vice" tabIndex={0}>
+            <Icon name="lock" />
+            <p><b>{v.name}</b>{up.includes(lock(v.id)!) ? `Contract: ${lock(v.id)!.goal}` : 'Its contract is not up yet.'}</p>
           </li>
         ) : (
           <li key={v.id} class="entry unseen" aria-label="Vice not yet seen"><Icon name="lock" /></li>
@@ -103,14 +119,31 @@ function Enemies() {
   );
 }
 
-const TABS = ['Hands', 'Vices', 'Enemies'] as const;
+const TABS = ['Hands', 'Vices', 'Enemies', 'Runs'] as const;
+
+function Runs() {
+  const { game } = useUi();
+  const history = game.meta.value.history;
+  if (!history.length) return <p class="note">No runs on file yet. The last {HISTORY_KEPT} are kept here.</p>;
+  return (
+    <ol class="run-log">
+      {history.map((r, i) => (
+        <li key={i} tabIndex={0}>
+          <b>{r.won ? 'Walked out' : r.killer ? `Killed by ${ENEMY_INFO[r.killer].name}` : 'Walked away'}</b>
+          <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}, stake {r.stake}{r.daily ? ', daily' : ''}.</span>
+          <span>Act {r.act}, {r.rooms} {r.rooms === 1 ? 'room' : 'rooms'}. Best hit {r.bestHit}. Seed {r.seed}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function Codex() {
   const { game } = useUi();
   const tab = useSignal<(typeof TABS)[number]>('Hands');
   return (
-    <Screen name="codex" title="Codex" onBack={() => game.goto('title')}>
-      <div class="tabs" role="tablist" aria-label="Codex section">
+    <Screen name="codex" title="Library" onBack={() => game.goto('parlour')}>
+      <div class="tabs" role="tablist" aria-label="Library section">
         {TABS.map((t, i) => (
           <button
             key={t}
@@ -126,7 +159,7 @@ export function Codex() {
         ))}
       </div>
       <div role="tabpanel" aria-label={tab.value}>
-        {tab.value === 'Hands' ? <Hands /> : tab.value === 'Vices' ? <Vices /> : <Enemies />}
+        {tab.value === 'Hands' ? <Hands /> : tab.value === 'Vices' ? <Vices /> : tab.value === 'Runs' ? <Runs /> : <Enemies />}
       </div>
     </Screen>
   );

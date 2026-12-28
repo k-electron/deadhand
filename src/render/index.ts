@@ -17,6 +17,7 @@ import { PlayerView } from './player';
 import { Projectiles } from './projectiles';
 import { Quality } from './quality';
 import { Table } from './table';
+import { ObjectiveMarks } from './objective';
 import { Telegraphs } from './telegraphs';
 import { DeathScene } from './death';
 import { createPrintFilter } from './print';
@@ -100,6 +101,7 @@ class Renderer implements GameRenderer {
   private readonly player: PlayerView;
   private readonly projectiles: Projectiles;
   private readonly telegraphs: Telegraphs;
+  private readonly objective: ObjectiveMarks;
   private readonly effects: Effects;
   private readonly particles: Particles;
   private readonly numbers = new DamageNumbers();
@@ -123,6 +125,7 @@ class Renderer implements GameRenderer {
     this.player = new PlayerView(this.tex);
     this.projectiles = new Projectiles(this.tex);
     this.telegraphs = new Telegraphs(this.tex);
+    this.objective = new ObjectiveMarks(this.tex);
     this.effects = new Effects(this.tex);
     this.particles = new Particles(this.tex);
     this.aim = new Aim(this.tex);
@@ -145,6 +148,7 @@ class Renderer implements GameRenderer {
       this.particles.stainLayer,
       this.effects.ground.root,
       this.aim.preview.root,
+      this.objective.ground.root,
       this.projectiles.halos.root,
       this.telegraphs.ground.root,
       this.obstacleLayer,
@@ -153,6 +157,7 @@ class Renderer implements GameRenderer {
       this.death.ground,
       this.enemies.root,
       this.telegraphs.status.root,
+      this.objective.over.root,
       this.effects.air.root,
       this.particles.root,
       this.death.air,
@@ -218,6 +223,7 @@ class Renderer implements GameRenderer {
     this.particles.clear();
     this.numbers.clear();
     this.telegraphs.clear();
+    this.objective.clear();
     this.effects.clear();
     this.aim.clear();
     this.stall.reset();
@@ -265,6 +271,7 @@ class Renderer implements GameRenderer {
     this.drawPickups(w);
     this.enemies.update(w);
     this.telegraphs.update(w);
+    this.objective.update(w, motion);
     this.effects.update(w);
     this.projectiles.update(w, this.stall.slow, this.stall.wave, motion);
     this.player.update(w, dt, this.alive && w.status !== 'dead');

@@ -1,14 +1,16 @@
 // Persistence. Whatever is in storage, loading yields a usable value or null and never throws.
 import type { Screen } from '../game/contracts';
 import type {
-  ActMap, Card, CardPick, CharacterId, EventChoice, EventOutcome, HandType, MapNode, MetaState, NodeKind, Offer,
-  PlayerStats, RunState, RunStats, Settings, ShopItem, Suit,
+  ActMap, Card, CardPick, CharacterId, EventChoice, EventOutcome, HandType, Loadout, MapNode, MetaState, NodeKind, Offer,
+  PlayerStats, RunRecord, RunState, RunStats, Settings, ShopItem, Suit,
 } from '../shared/types';
 import { BASE_STATS } from '../sim/config';
 import { HAND_ORDER } from '../sim/hands';
 import { CHARACTERS } from './characters';
+import { CONTRACTS, grant, judge } from './contracts';
 import { PERKS } from './perks';
 import { FOILS } from './rewards';
+import { SIDEARMS } from './sidearms';
 import { MAX_STAKE } from './stakes';
 import { viceById } from './vices';
 
@@ -17,6 +19,13 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & 
 
 const KEY = {
   meta: 'deadhand.meta', run: 'deadhand.run', settings: 'deadhand.settings',
+  /**
+   * A second copy of what save version 2 added. A tab still running the old build rewrites the
+   * progress without these fields; they come back from here.
+   */
+  career: 'deadhand.career',
+  /** The progress exactly as version 1 left it, kept in case the upgrade got something wrong. */
+  backup: 'deadhand.meta.v1',
   /** The room or reward the run is in the middle of. */
   screen: 'deadhand.screen',
   /** Which tab last started or continued the run; only that one may write it. */
@@ -48,7 +57,53 @@ function write(storage: StorageLike, key: string, value: unknown): void {
 
 // ---------- Meta ----------
 
+export const META_VERSION = 2;
+export const HISTORY_KEPT = 30;
+
 const characterIds = CHARACTERS.map((c) => c.id);
+const sidearmIds = SIDEARMS.map((g) => g.id);
+
+const strings = (v: unknown): string[] => [...new Set(list(v).filter((x): x is string => typeof x === 'string'))];
+const counts = (v: unknown): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(obj(v))) if (typeof n === 'number' && Number.isFinite(n)) out[k] = Math.max(0, n);
+  return out;
+};
+const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+function readLoadout(v: unknown): Loadout {
+  const l = obj(v);
+  return {
+    character: oneOf(l.character, characterIds) ?? 'gunslinger',
+    sidearm: oneOf(l.sidearm, sidearmIds) ?? 'peacemaker',
+    deckId: text(l.deckId) ?? 'standard',
+    sidegrade: l.sidegrade === true,
+  };
+}
+
+function readRecord(v: unknown): RunRecord | null {
+  const r = obj(v);
+  const character = oneOf(r.character, characterIds);
+  if (!character) return null;
+  return {
+    character,
+    sidearm: oneOf(r.sidearm, sidearmIds) ?? 'peacemaker',
+    stake: whole(r.stake, 0, 0, MAX_STAKE),
+    won: r.won === true,
+    daily: r.daily === true,
+    act: whole(r.act, 1, 1, 3),
+    rooms: whole(r.rooms, 0),
+    bestHit: num(r.bestHit, 0),
+    seed: text(r.seed) ?? '',
+    killer: (text(r.killer) as RunRecord['killer']) ?? null,
+  };
+}
+
+/** A career from before contracts that has not been rewritten yet. */
+export function needsUpgrade(storage: StorageLike): boolean {
+  const m = obj(read(storage, KEY.meta));
+  return m.version === 1 && Number(m.runs) > 0 && read(storage, KEY.career) === null;
+}
 
 export function loadMeta(storage: StorageLike): MetaState {
   const m = obj(read(storage, KEY.meta));
@@ -69,22 +124,72 @@ export function loadMeta(storage: StorageLike): MetaState {
   }
   const daily: Record<string, number> = {};
   for (const [day, rooms] of Object.entries(obj(m.daily))) daily[day] = whole(rooms, 0);
-  return {
-    version: 1,
+
+  // A version 1 save carries none of what follows: take the second copy, if an old tab left one behind.
+  const career = whole(m.version, 1, 1) >= META_VERSION ? m : obj(read(storage, KEY.career));
+  const mastery: MetaState['mastery'] = {};
+  for (const id of characterIds) {
+    const xp = whole(obj(career.mastery)[id], 0);
+    if (xp) mastery[id] = xp;
+  }
+  const meta: MetaState = {
+    version: META_VERSION,
     markers: whole(m.markers, 0),
     perks,
     characters: [...characters],
     stakes,
-    seenVices: [...new Set(list(m.seenVices).filter((v): v is string => typeof v === 'string'))],
+    seenVices: strings(m.seenVices),
     runs: whole(m.runs, 0),
     wins: whole(m.wins, 0),
     bestAct: whole(m.bestAct, 0, 0, 3),
     bestHit: num(m.bestHit, 0),
     daily,
     tutorialDone: bool(m.tutorialDone, false),
+    unlocked: strings(career.unlocked),
+    contracts: strings(career.contracts),
+    progress: counts(career.progress),
+    pinned: strings(career.pinned).slice(0, 3),
+    totals: counts(career.totals),
+    mastery,
+    rooms: strings(career.rooms),
+    drink: text(career.drink),
+    grip: text(career.grip),
+    last: readLoadout(career.last),
+    history: list(career.history).map(readRecord).filter((r): r is RunRecord => !!r).slice(0, HISTORY_KEPT),
+    heard: strings(career.heard),
   };
+  if (career !== m && !Object.keys(career).length) upgradeFromV1(meta);
+  return meta;
 }
-export const saveMeta = (storage: StorageLike, meta: MetaState): void => write(storage, KEY.meta, meta);
+
+/**
+ * Version 1 to 2: contracts now gate part of the pools, so whatever this player already had access
+ * to is granted outright. What their record proves is then paid like any finished contract.
+ */
+function upgradeFromV1(meta: MetaState): void {
+  if (meta.runs === 0 && meta.seenVices.length === 0 && meta.characters.length === 1) return;
+  for (const x of CONTRACTS) {
+    const [kind, id] = x.reward.split(':') as [string, string];
+    const offered = kind === 'vice' && meta.seenVices.includes(id);
+    const met = meta.runs > 0 && (kind === 'event' || kind === 'foil');
+    const seated = kind === 'character' && meta.characters.includes(id as CharacterId);
+    if (offered || met || seated) grant(meta, x.reward);
+    if (seated) meta.contracts.push(x.id);
+  }
+  meta.totals = { played: meta.runs, losses: Math.max(0, meta.runs - meta.wins) };
+  // The whole board, posted or not: what the record already proves is theirs.
+  judge({ meta, run: null, room: null, end: null }, CONTRACTS);
+}
+
+export function saveMeta(storage: StorageLike, meta: MetaState): void {
+  const stored = obj(read(storage, KEY.meta));
+  // Written by a newer build than this one: leave it alone.
+  if (num(stored.version, 1) > META_VERSION) return;
+  if (stored.version === 1 && read(storage, KEY.backup) === null) write(storage, KEY.backup, stored);
+  write(storage, KEY.meta, meta);
+  const { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard } = meta;
+  write(storage, KEY.career, { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard });
+}
 
 // ---------- Settings ----------
 
@@ -153,7 +258,8 @@ export function loadRun(storage: StorageLike): RunState | null {
   const r = obj(read(storage, KEY.run));
   const character = oneOf(r.character, characterIds);
   const act = r.act === 1 || r.act === 2 || r.act === 3 ? r.act : null;
-  if (r.version !== 1 || !character || !act || typeof r.seed !== 'string' || typeof r.rng !== 'number') return null;
+  // Version 1 runs resume as they were: the plain gun's nearest heir, their own deck, the full pools.
+  if ((r.version !== 1 && r.version !== 2) || !character || !act || typeof r.seed !== 'string' || typeof r.rng !== 'number') return null;
   const map = readMap(r.map, act);
   const deck = list(r.deck).map(readCard);
   if (!map || deck.length === 0 || deck.some((c) => !c)) return null;
@@ -178,7 +284,15 @@ export function loadRun(storage: StorageLike): RunState | null {
   }
   const maxHp = whole(r.maxHp, 6, 1, 99);
   return {
-    version: 1,
+    version: 2,
+    sidearm: oneOf(r.sidearm, sidearmIds) ?? 'peacemaker',
+    deckId: text(r.deckId) ?? 'standard',
+    sidegrade: r.sidegrade === true,
+    drink: text(r.drink),
+    grip: text(r.grip),
+    locked: strings(r.locked),
+    tally: counts(r.tally),
+    done: strings(r.done),
     seed: r.seed,
     rng: num(r.rng, 0, -0x80000000, 0x7fffffff) | 0,
     daily: bool(r.daily, false),

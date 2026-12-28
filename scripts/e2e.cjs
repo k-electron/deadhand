@@ -80,6 +80,8 @@ function assert(ok, what) {
         w.burst = 1;
         w.player.invuln = 1;
         w.obstacles = [];
+        // A Hold room is won by standing in its light, not by clearing it.
+        if (w.rule?.id === 'obj:hold') Object.assign(w.player, { x: w.director.sx, y: w.director.sy });
         Object.assign(w.player.stats, { gunInterval: 0.05, gunDamage: 1e7 });
         w.enemies.forEach((e, n) => { e.spawnT = 0; e.shielded = false; e.x = w.player.x + 80 + (n % 5); e.y = w.player.y; });
       }

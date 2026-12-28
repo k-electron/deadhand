@@ -1,7 +1,10 @@
 import { useRef } from 'preact/hooks';
+import { sidearmById } from '../../run/sidearms';
 import { viceById } from '../../run/vices';
 import { TUNING } from '../../sim/config';
 import { ENEMY_INFO } from '../../sim/enemies';
+import { gunStatus } from '../../sim/player';
+import type { Rank, Suit } from '../../shared/types';
 import { useSignalEffect } from '@preact/signals';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
@@ -54,6 +57,51 @@ function Dashes() {
   );
 }
 
+/** The sidearm: how close the next shot is, or how many volleys are left in the snubs. */
+function Sidearm() {
+  const { game } = useUi();
+  void game.rev.value;
+  const id = game.run.value?.sidearm ?? 'peacemaker';
+  const gun = sidearmById(id);
+  const fill = useRef<HTMLElement>(null);
+  const rounds = useHud((w) => { const g = gunStatus(w); return g.ready < 1 && g.rounds <= 0 ? -1 : g.rounds; }, 0);
+
+  useHudEffect((w) => {
+    if (fill.current) fill.current.style.transform = `scaleX(${Math.round(gunStatus(w).ready * 20) / 20})`;
+  });
+
+  return (
+    <div class="sidearm-hud" role="img" aria-label={`Sidearm: ${gun.name}${gun.mag ? `, ${Math.max(0, rounds.value)} of ${gun.mag} volleys` : ''}`}>
+      <Icon name={gun.icon} />
+      {gun.mag && rounds.value >= 0 ? (
+        <span class="rounds">{Array.from({ length: gun.mag }, (_, i) => <i key={i} class={i < rounds.value ? 'on' : ''} />)}</span>
+      ) : (
+        <span class="reload"><b ref={fill} /></span>
+      )}
+      <small>{gun.name}</small>
+    </div>
+  );
+}
+
+const RANKS: Partial<Record<Rank, string>> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const SUITS: Record<Suit, string> = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
+
+/** The Card Counter's side-grade: the top of the deck, next draw first. */
+function NextCards() {
+  const { game } = useUi();
+  void game.rev.value;
+  const run = game.run.value;
+  const next = useHud((w) => w.hand.draw.slice(-3).reverse().map((c) => `${c.rank}${c.suit}`).join(' '), '');
+  if (!run?.sidegrade || run.character !== 'counter' || !next.value) return null;
+  const cards = next.value.split(' ').map((c) => ({ rank: Number(c.slice(0, -1)) as Rank, suit: c.slice(-1) as Suit }));
+  return (
+    <p class="next-cards" aria-label={`Next cards: ${cards.map((c) => `${RANKS[c.rank] ?? c.rank} of ${SUITS[c.suit]}`).join(', ')}`}>
+      <small>Next</small>
+      {cards.map((c, i) => <span key={i} aria-hidden="true">{RANKS[c.rank] ?? c.rank}<SuitIcon suit={c.suit} /></span>)}
+    </p>
+  );
+}
+
 function ViceStrip() {
   const { game } = useUi();
   void game.rev.value;
@@ -87,6 +135,8 @@ export function Vitals() {
       <Health />
       <Blood />
       <Dashes />
+      <Sidearm />
+      <NextCards />
       <ViceStrip />
     </div>
   );

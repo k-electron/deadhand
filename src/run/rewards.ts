@@ -5,9 +5,13 @@ import type { Rarity } from '../sim/api';
 import { TUNING } from '../sim/config';
 import { HAND_ORDER, HAND_SPECS } from '../sim/hands';
 import { playerStats } from './stats';
+import { deckOf } from './decks';
 import { VICES, viceById } from './vices';
 
 export const FOILS: readonly Foil[] = ['gilded', 'loaded', 'lead', 'wild', 'glass', 'ghost'];
+
+/** The foils this run may roll. */
+export const foilsFor = (run: RunState): Foil[] => FOILS.filter((f) => !run.locked.includes(`foil:${f}`));
 
 export const foilName = (f: Foil): string => f[0]!.toUpperCase() + f.slice(1);
 
@@ -41,7 +45,7 @@ export function viceWeights(run: RunState, source: 'normal' | 'elite' | 'boss'):
 
 /** A vice the player does not own and has not been offered yet, or null when the pool is dry. */
 export function rollVice(run: RunState, weights: RarityWeights, taken: Set<string>): string | null {
-  const pool = VICES.filter((v) => !v.unlock && !taken.has(v.id) && !run.vices.some((o) => o.id === v.id));
+  const pool = VICES.filter((v) => !run.locked.includes(`vice:${v.id}`) && !taken.has(v.id) && !run.vices.some((o) => o.id === v.id));
   const tiers = (['common', 'uncommon', 'rare'] as const)
     .filter((r) => weights[r] > 0 && pool.some((v) => v.rarity === r))
     .map((r) => [r, weights[r]] as const);
@@ -65,10 +69,11 @@ export function rollTrick(run: RunState): HandType {
 
 /** Always foiled or a high card, never outside what the character's deck is built from. */
 export function rollCard(run: RunState): Card {
-  const suits: readonly Suit[] = run.character === 'widow' ? ['H', 'S'] : ['S', 'H', 'D', 'C'];
-  const lowest = run.character === 'counter' ? 6 : 2;
-  const foil = chance(run, 0.7) ? pick(run, FOILS) : null;
-  const rank = int(run, foil ? lowest : 11, 14) as Rank;
+  const base = deckOf(run.character, run.deckId).build();
+  const suits = [...new Set(base.map((c) => c.suit))];
+  const ranks = [...new Set(base.map((c) => c.rank))].sort((a, b) => a - b);
+  const foil = chance(run, 0.7) ? pick(run, foilsFor(run)) : null;
+  const rank = pick(run, foil ? ranks : ranks.slice(-4));
   return { id: 0, rank, suit: pick(run, suits), foil };
 }
 

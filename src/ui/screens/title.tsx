@@ -58,8 +58,7 @@ export function Title() {
             <small>{best === undefined ? `Same seed for everyone. ${today}` : `Today's best: ${best} rooms`}</small>
           </Button>
           <div class="menu-row">
-            <Button onClick={() => game.goto('perks')}>Perks</Button>
-            <Button onClick={() => game.goto('codex')}>Codex</Button>
+            <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
             <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
           </div>
           <p class="record">

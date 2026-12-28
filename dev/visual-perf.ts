@@ -1,11 +1,12 @@
 // Perf probe: the real sim and renderer, held at 40+ enemies and 64+ bullets. ?still=1 ?gfx=low|high
 import { createRenderer } from '../src/render';
 import { newRun, enterNode, reachable } from '../src/run/run';
+import { loadMeta } from '../src/run/save';
 import { api, createWorld, step } from '../src/sim/combat';
 import type { EnemyKind, FrameInput, MetaState, Settings } from '../src/shared/types';
 
 const params = new URLSearchParams(location.search);
-const meta: MetaState = { version: 1, markers: 0, perks: {}, characters: ['gunslinger'], stakes: {}, seenVices: [], runs: 0, wins: 0, bestAct: 1, bestHit: 0, daily: {}, tutorialDone: true };
+const meta: MetaState = loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const settings: Settings = { master: 0, music: 0, sfx: 0, shake: 0.7, reducedMotion: false, bigSuits: false, damageNumbers: true };
 const KINDS: EnemyKind[] = ['chip', 'die', 'croupier', 'cherry', 'bouncer', 'cutpurse', 'shark', 'roulette', 'ante', 'shill', 'collector', 'cooler'];
 let seed = 11;

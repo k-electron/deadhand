@@ -1,5 +1,7 @@
 // Movement and dash (real time), then everything the player does on the world clock.
-import type { Enemy, FrameInput, World } from '../shared/types';
+import { int, chance } from '../shared/rng';
+import { sidearmById, type Sidearm } from '../run/sidearms';
+import type { Card, Enemy, FrameInput, Shot, World } from '../shared/types';
 import type { CombatApi } from './api';
 import { clampToArena, pushOut } from './collide';
 import { TUNING } from './config';
@@ -39,6 +41,7 @@ export function movePlayer(w: World, api: CombatApi, input: FrameInput, h: numbe
     p.dashT = cfg.dashTime;
     p.dashCharges--;
     w.events.push({ t: 'dash', x: p.x, y: p.y, dx: p.dashX, dy: p.dashY });
+    sidearmDashed(w);
     eachVice(w, (hooks, self) => hooks.dash?.(w, api, self));
   }
 
@@ -72,18 +75,123 @@ export function movePlayer(w: World, api: CombatApi, input: FrameInput, h: numbe
   return Math.min(1, moved / (h * speed));
 }
 
-function gunTarget(w: World, api: CombatApi): Enemy | null {
+// ---------- The sidearm ----------
+
+interface GunState { shots: number; rounds: number; /** Length of the wait in progress, for the HUD. */ wait: number }
+const guns = new WeakMap<World, GunState>();
+/** Where a distance-scaled shot left from and what it was worth there. */
+const flights = new WeakMap<Shot, { x: number; y: number; damage: number }>();
+
+function gunOf(w: World, gun: Sidearm): GunState {
+  let g = guns.get(w);
+  if (!g) guns.set(w, (g = { shots: 0, rounds: gun.mag ?? 0, wait: 0 }));
+  return g;
+}
+
+/** Reload progress 0..1 and, for a magazine, the volleys left. For the HUD. */
+export function gunStatus(w: World): { ready: number; rounds: number; mag: number } {
+  const gun = sidearmById(w.run.sidearm);
+  const g = gunOf(w, gun);
+  return {
+    ready: g.wait > 0 ? 1 - Math.min(1, w.player.gunTimer / g.wait) : 1,
+    rounds: g.rounds, mag: gun.mag ?? 0,
+  };
+}
+
+function reload(w: World): void {
+  const gun = sidearmById(w.run.sidearm);
+  w.player.gunTimer = 0;
+  gunOf(w, gun).rounds = gun.mag ?? 0;
+}
+
+function sidearmDashed(w: World): void {
+  if (w.run.sidearm === 'twins') reload(w);
+}
+
+export function sidearmHandPlayed(w: World): void {
+  if (w.run.sidearm === 'derringer') reload(w);
+}
+
+/** `source` is what dealt the killing blow, as damageEnemy names it. */
+export function sidearmKill(w: World, api: CombatApi, e: Enemy, source: string): void {
+  const gun = sidearmById(w.run.sidearm);
   const p = w.player;
-  let best: Enemy | null = null;
-  let bestD = TUNING.gun.range ** 2;
+  // Counted here because only now is it known what landed the blow: a High Card's shot is still in flight.
+  if (source === 'gun') w.run.tally.gunKills = (w.run.tally.gunKills ?? 0) + 1;
+  if (e.boss && source === 'hand' && w.shots.some((s) => s.kind === 'card' && s.hit.includes(e.id))) w.run.tally.bossHigh = 1;
+  if (gun.drawWithin && Math.hypot(e.x - p.x, e.y - p.y) - e.r <= gun.drawWithin) api.drawCards(w, 1);
+  if (!gun.cards || source !== 'gun') return;
+  // The blow's own event, pushed just before the kill, says which suit landed it.
+  for (let i = w.events.length - 1; i >= 0; i--) {
+    const ev = w.events[i]!;
+    if (ev.t !== 'hit' || ev.enemyId !== e.id) continue;
+    if (ev.suit === 'H') p.blood += gun.cards.heartBlood;
+    else if (ev.suit === 'D') api.addGold(w, gun.cards.diamondGold, e.x, e.y);
+    return;
+  }
+}
+
+/** The nearest `n` enemies the sidearm can see. */
+function gunTargets(w: World, api: CombatApi, range: number, n: number): Enemy[] {
+  const p = w.player;
+  const seen: { e: Enemy; d: number }[] = [];
   for (const e of w.enemies) {
     if (e.dead || e.spawnT > 0) continue;
     const d = (e.x - p.x) ** 2 + (e.y - p.y) ** 2;
-    if (d >= bestD || api.blocked(w, p.x, p.y, e.x, e.y)) continue;
-    bestD = d;
-    best = e;
+    if (d >= (range + e.r) ** 2 || api.blocked(w, p.x, p.y, e.x, e.y)) continue;
+    seen.push({ e, d });
   }
-  return best;
+  return seen.sort((a, b) => a.d - b.d).slice(0, n).map((s) => s.e);
+}
+
+/** What a thrown discard is worth next to a plain shot: a 2 is 0.8, an Ace 1.7. */
+const cardWeight = (c: Card): number => 0.6 + (c.rank === 14 ? 11 : Math.min(c.rank, 10)) / 10;
+
+function scaleFlights(w: World, gun: Sidearm): void {
+  for (const s of w.shots) {
+    const from = flights.get(s);
+    if (!from) continue;
+    const k = Math.min(1, Math.hypot(s.x - from.x, s.y - from.y) / gun.farAt!);
+    s.damage = from.damage * (1 + (gun.farDamage! / gun.damage - 1) * k);
+  }
+}
+
+function updateSidearm(w: World, api: CombatApi, dt: number): void {
+  const p = w.player;
+  const stats = p.stats;
+  const gun = sidearmById(w.run.sidearm);
+  const g = gunOf(w, gun);
+  if (gun.farAt) scaleFlights(w, gun);
+  p.gunTimer = Math.max(0, p.gunTimer - dt);
+  if (p.gunTimer > 0) return;
+  if (gun.mag && g.rounds <= 0) g.rounds = gun.mag;
+  const targets = gunTargets(w, api, gun.range, gun.targets ?? 1);
+  if (!targets.length) return;
+
+  g.shots++;
+  const crit = !!gun.critEvery && g.shots % gun.critEvery === 0;
+  for (const target of targets) {
+    const aim = Math.atan2(target.y - p.y, target.x - p.x);
+    const card = gun.cards && w.hand.discard.length ? w.hand.discard[int(w, 0, w.hand.discard.length - 1)]! : null;
+    const suit = card?.suit ?? null;
+    const lucky = crit || (suit === 'S' && chance(w, gun.cards!.spadeCrit));
+    let damage = stats.gunDamage * stats.damageMult * gun.damage * (lucky ? stats.critMult : 1);
+    // With nothing discarded yet, the Dead Letter throws blanks.
+    if (gun.cards) damage *= card ? cardWeight(card) : 0.6;
+    const n = gun.pellets ?? 1;
+    for (let i = 0; i < n; i++) {
+      const angle = aim + (n > 1 ? (i / (n - 1) - 0.5) * gun.cone! : 0);
+      const shot = api.spawnShot(w, {
+        x: p.x, y: p.y, angle, speed: gun.speed, damage, crit: lucky, suit, burn: suit === 'C',
+        kind: 'gun', r: gun.radius, life: gun.range / gun.speed, knockback: gun.knockback, pierce: gun.pierce,
+      });
+      if (gun.farAt) flights.set(shot, { x: p.x, y: p.y, damage });
+    }
+  }
+  p.gunTimer = stats.gunInterval * gun.interval;
+  if (gun.mag && --g.rounds <= 0) p.gunTimer = stats.gunInterval * gun.interval * gun.reload!;
+  g.wait = p.gunTimer;
+  w.events.push({ t: 'shoot', x: p.x, y: p.y });
 }
 
 /** Invulnerability, dash recharge, blood and the sidearm, `dt` in world seconds. */
@@ -109,16 +217,5 @@ export function updatePlayer(w: World, api: CombatApi, dt: number): void {
     } else p.blood = perHeal;
   }
 
-  p.gunTimer = Math.max(0, p.gunTimer - dt);
-  if (p.gunTimer > 0) return;
-  const target = gunTarget(w, api);
-  if (!target) return;
-  const gun = TUNING.gun;
-  const angle = Math.atan2(target.y - p.y, target.x - p.x);
-  api.spawnShot(w, {
-    x: p.x, y: p.y, angle, speed: gun.speed, damage: stats.gunDamage * stats.damageMult,
-    kind: 'gun', r: gun.radius, life: gun.range / gun.speed, knockback: gun.knockback,
-  });
-  p.gunTimer = stats.gunInterval;
-  w.events.push({ t: 'shoot', x: p.x, y: p.y });
+  updateSidearm(w, api, dt);
 }

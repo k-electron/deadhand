@@ -27,6 +27,8 @@ const needHp = (run: RunState, n: number): string | undefined => (run.hp <= n ? 
 const needMaxHp = (run: RunState, n: number): string | undefined =>
   (run.maxHp <= n + 1 ? 'You have no health to sign away.' : undefined);
 const needSlot = (run: RunState): string | undefined => (run.vices.length >= run.viceSlots ? 'Your vice slots are full.' : undefined);
+const needFoil = (run: RunState, foil: Foil): string | undefined =>
+  (run.locked.includes(`foil:${foil}`) ? `${foilName(foil)} cards are not unlocked yet.` : undefined);
 const needCuts = (run: RunState, n: number): string | undefined =>
   (run.deck.length < MIN_DECK + n ? 'Your deck is too thin to cut.' : undefined);
 
@@ -125,7 +127,7 @@ export const EVENTS: readonly EventDef[] = [
         resolve() { run.gold -= 30; return picking('Which card?', 'foil', 1, 'loaded'); },
       },
       {
-        label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a Glass foil.', disabled: needHp(run, 1),
+        label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a Glass foil.', disabled: needFoil(run, 'glass') ?? needHp(run, 1),
         resolve() { bleed(run, 1); return picking('Which cards?', 'foil', 2, 'glass'); },
       },
       leave('Decline', '"Suit yourself," she says, and picks a suit.'),
@@ -337,7 +339,7 @@ export const EVENTS: readonly EventDef[] = [
         resolve() { bleed(run, 2); return picking('Mark two cards.', 'foil', 2, 'wild'); },
       },
       {
-        label: 'Take one back', detail: 'Pay 25 gold. Give one card a Ghost foil.', disabled: needGold(run, 25),
+        label: 'Take one back', detail: 'Pay 25 gold. Give one card a Ghost foil.', disabled: needFoil(run, 'ghost') ?? needGold(run, 25),
         resolve() { run.gold -= 25; return picking('Choose the card that will not stay down.', 'foil', 1, 'ghost'); },
       },
       leave('Leave him to it', 'Let the man keep his hobbies.'),
@@ -349,7 +351,8 @@ export const EVENTS: readonly EventDef[] = [
 
 /** A seeded running order, so a run does not repeat an event until it has to. */
 function eventFor(run: RunState): EventDef {
-  const order = shuffle({ rng: hashSeed(`${run.seed}:events`) }, [...EVENTS]);
+  const open = EVENTS.filter((e) => !run.locked.includes(`event:${e.id}`));
+  const order = shuffle({ rng: hashSeed(`${run.seed}:events`) }, open);
   const seen = run.visited.filter((id) => run.map.nodes.find((n) => n.id === id)?.kind === 'event').length;
   return order[((run.act - 1) * 4 + Math.max(0, seen - 1)) % order.length]!;
 }

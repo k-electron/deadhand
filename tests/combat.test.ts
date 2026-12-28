@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, createWorld, finishRoom, step } from '../src/sim/combat';
 import { BASE_STATS, TUNING } from '../src/sim/config';
-import { director } from '../src/sim/director';
+import { director, objectiveFor, spotlit, type Objective } from '../src/sim/director';
 import { HAND_ORDER } from '../src/sim/hands';
 import { int, random, type HasRng } from '../src/shared/rng';
 import type { Card, Foil, FrameInput, HandType, MapNode, Rank, RunState, Suit, World } from '../src/shared/types';
@@ -12,7 +12,8 @@ const deck = (): Card[] =>
     Array.from({ length: 13 }, (_, i) => ({ id: s * 13 + i + 1, rank: (i + 2) as Rank, suit, foil: FOILS[(s * 13 + i) % FOILS.length]! })));
 
 const run = (): RunState => ({
-  version: 1, seed: 'combat', rng: 1, daily: false, character: 'gunslinger', stake: 0, act: 1,
+  version: 2, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [],
+  seed: 'combat', rng: 1, daily: false, character: 'gunslinger', stake: 0, act: 1,
   map: { act: 1, rows: 6, nodes: [] }, nodeId: null, visited: [], hp: 6, maxHp: 6, blood: 0, gold: 10,
   deck: deck(), nextCardId: 100, vices: [], viceSlots: 6,
   handLevels: Object.fromEntries(HAND_ORDER.map((h) => [h, 1])) as Record<HandType, number>,
@@ -211,5 +212,78 @@ describe('a long fight', () => {
         expect(Number.isFinite(o.x + o.y)).toBe(true);
       }
     }, kind);
+  });
+});
+
+describe('room objectives', () => {
+  const fourth: MapNode = { id: 0, row: 3, col: 0, kind: 'fight', next: [] };
+  /** A fourth-row room whose seed and node ask for `kind`. */
+  function room(kind: Objective): World {
+    const r = run();
+    for (let id = 1; id < 200; id++) {
+      if (objectiveFor(r, { ...fourth, id }) !== kind) continue;
+      r.nodeId = id;
+      const w = createWorld(r, { ...fourth, id });
+      play(w, 0.5, { moveX: 1 });
+      return w;
+    }
+    throw new Error(`no ${kind} room`);
+  }
+  /** Keeps the player alive while a test is about something else. */
+  function wait(w: World, seconds: number, input: Partial<FrameInput> = {}): void {
+    for (let i = 0; i < seconds / F && w.status === 'fighting'; i++) {
+      w.player.invuln = 1;
+      step(w, { ...idle, ...input }, F);
+    }
+  }
+
+  it('are chosen by seed, on plain fights from the fourth row of the first act on', () => {
+    const r = run();
+    const at = (row: number, kind: MapNode['kind'], act: 1 | 2 = 1) =>
+      Array.from({ length: 60 }, (_, id) => objectiveFor({ seed: r.seed, act }, { id, row, kind }));
+    expect(at(2, 'fight').every((o) => o === null)).toBe(true);
+    expect(at(4, 'elite').every((o) => o === null)).toBe(true);
+    expect(new Set(at(3, 'fight'))).toEqual(new Set([null, 'hold', 'hunt', 'debt']));
+    expect(new Set(at(0, 'fight', 2)).size).toBe(4);
+    expect(at(3, 'fight')).toEqual(at(3, 'fight'));
+  });
+
+  it('hold: time runs in the light even standing still, and only there counts', () => {
+    const w = room('hold');
+    wait(w, 1);
+    expect(spotlit(w)).toBe(false);
+    expect(w.timeScale).toBeLessThan(0.1);
+    expect(w.director.held).toBe(0);
+    for (let i = 0; i < 40 / F && w.status === 'fighting'; i++) {
+      Object.assign(w.player, { x: w.director.sx, y: w.director.sy, invuln: 1 });
+      step(w, idle, F);
+      if (i > 30 && w.status === 'fighting') expect(w.timeScale).toBeGreaterThan(0.9);
+    }
+    expect(w.status).toBe('cleared');
+    expect(w.rule).toBeNull();
+    expect(w.enemies).toHaveLength(0);
+  });
+
+  it('debt: standing still barely pays it, moving does', () => {
+    const w = room('debt');
+    const owed = w.director.goal!;
+    wait(w, 3);
+    expect(w.director.held).toBeLessThan(1.5);
+    for (let i = 0; i < (owed + 5) / F && w.status === 'fighting'; i++) {
+      w.player.invuln = 1;
+      step(w, { ...idle, moveX: Math.cos(i * F * 4), moveY: Math.sin(i * F * 4) }, F);
+    }
+    expect(w.status).toBe('cleared');
+  });
+
+  it('hunt: the room ends when the marked one dies, whoever is left', () => {
+    const w = room('hunt');
+    for (let i = 0; i < 2 / F; i++) step(w, { ...idle, moveX: Math.cos(i * F * 4), moveY: Math.sin(i * F * 4) }, F);
+    const mark = w.enemies.find((e) => e.data.mark)!;
+    expect(w.status).toBe('fighting');
+    api.damageEnemy(w, mark, 1e9);
+    // Past the hit-stop of the kill.
+    play(w, 0.2);
+    expect(w.status).toBe('cleared');
   });
 });

@@ -7,6 +7,7 @@ import { useUi, type Overlay } from '../context';
 import { Cut } from '../glyphs';
 import { ViceIcon } from '../icons';
 import { Button, Modal, viceText } from '../widgets';
+import { Pinned } from './board';
 
 const SUIT_ORDER: readonly Suit[] = ['S', 'H', 'C', 'D'];
 const sorted = (deck: readonly Card[]): Card[] =>
@@ -97,6 +98,7 @@ export function PauseModal() {
           {KEYS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
         </dl>
       )}
+      {run && <Pinned />}
       {run && run.vices.length > 0 && (
         <ul class="vice-list">
           {run.vices.map((v) => {

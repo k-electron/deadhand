@@ -5,6 +5,9 @@ import type { Screen } from '../game/contracts';
 import { Hud } from './hud/hud';
 import { moveFocus, topLayer, type Dir } from './nav';
 import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal } from './screens/overlays';
+import { Board } from './screens/board';
+import { Parlour } from './screens/parlour';
+import { Bar, Gunsmith } from './screens/upstairs';
 import { Codex } from './screens/codex';
 import { End } from './screens/end';
 import { MapScreen } from './screens/map';
@@ -14,6 +17,7 @@ import { Reward } from './screens/reward';
 import { Setup } from './screens/setup';
 import { Shop } from './screens/shop';
 import { Title } from './screens/title';
+import { Unlocks } from './unlocks';
 
 const ARROWS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
@@ -31,7 +35,8 @@ function onKey(ui: Ui, e: KeyboardEvent): void {
     if (e.repeat || game.pick.peek()) return;
     if (ui.overlays.peek().length) ui.close();
     else if (game.paused.peek()) game.setPaused(false);
-    else if (screen === 'setup' || screen === 'perks' || screen === 'codex') game.goto('title');
+    else if (screen === 'setup' || screen === 'parlour') game.goto('title');
+    else if (screen === 'perks' || screen === 'codex' || screen === 'board' || screen === 'bar' || screen === 'gunsmith') game.goto('parlour');
     else if (screen === 'map') ui.open({ id: 'menu' });
     return;
   }
@@ -105,6 +110,10 @@ function ScreenView() {
     case 'setup': return <Setup />;
     case 'perks': return <Perks />;
     case 'codex': return <Codex />;
+    case 'board': return <Board />;
+    case 'parlour': return <Parlour />;
+    case 'bar': return <Bar />;
+    case 'gunsmith': return <Gunsmith />;
     case 'map': return <MapScreen />;
     case 'combat': return <Hud />;
     case 'reward': return <Reward screen={s} />;
@@ -153,6 +162,7 @@ export function App() {
       {layers.map((l, i) => (
         <div key={l.key} class="layer" inert={i < layers.length - 1}>{l.node}</div>
       ))}
+      <Unlocks />
     </div>
   );
 }

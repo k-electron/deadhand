@@ -48,6 +48,13 @@ export const hpScale = (depth: number, stake: number): number =>
 export const tempo = (depth: number): number => Math.min(SCALE.tempoMax, SCALE.tempoBase + SCALE.tempoPerDepth * Math.max(0, depth - 1));
 export const windupStretch = (depth: number): number => SCALE.windupStretch[Math.max(0, depth - 1)] ?? 1;
 
+export type AttackGroup = 'melee' | 'ranged';
+
+export const attackSlots = (group: AttackGroup, depth: number, stake: number): number =>
+  AI.slots[group][Math.min(2, Math.floor((depth - 1) / SCALE.rowsPerAct))]! -
+  (group === 'melee' && depth <= 2 ? 1 : 0) +
+  Math.floor(stake / AI.slots.stakesPerSlot);
+
 export const bulletScale = (stake: number): number => 1 + SCALE.bulletPerStake * stake;
 
 /** Boss hp is set per act rather than by depth; only stakes raise it. */
@@ -66,6 +73,11 @@ export const AI = {
   wallMargin: 2,
   avoidRange: 46,
   contact: 1,
+  /**
+   * Turn-taking. How many may be attacking at once, by act (melee: the first two rows have one fewer), one more every
+   * `stakesPerSlot` stakes. `beat` is the least time between two warnings of a group.
+   */
+  slots: { melee: [3, 5, 6] as const, ranged: [2, 3, 4] as const, stakesPerSlot: 3, beat: 0.22, retry: [0.25, 0.6] as const },
   /** Chase aim-point wobble so swarms do not form a queue. */
   chaseOffset: 70,
   /** Hp multiplier by act. */
@@ -77,6 +89,14 @@ export const AI = {
   volatile: { delay: 0.6, radius: 110 },
   /** Cooldowns are multiplied by this: eager from the start, relentless deeper in. */
   haste: { start: 1.05, perDepth: 0.025, floor: 0.65 },
+  /**
+   * Where the staff stand. Shooters re-pick a bearing round the player every `think` seconds by scoring `spots` of them;
+   * heavies stand `screen` of the way from you to a shooter; dice come round to the far side from the swarm.
+   */
+  roles: {
+    think: 0.45, spots: 12, sight: 1, apart: 0.9, cover: 0.45, travel: 700,
+    screen: 0.55, screenMin: 130, flankFrom: 1.5, flankReach: 0.8,
+  },
   /** Most seconds of player movement a chaser cuts ahead by. */
   chaseLead: 0.6,
   chip: { pounce: 130, windup: 0.3, lunge: 0.26, lungeSpeed: 430, cooldown: 1.4 },
@@ -91,6 +111,24 @@ export const AI = {
   collector: { keep: 440, cooldown: 0.9, aim: 0.8, lock: 0.22, recover: 1.1, speed: 700, r: 9 },
   ante: { cooldown: 2.2, windup: 0.7, recover: 0.6, ring: 12, ringSpeed: 160, chips: 4 },
   cooler: { aura: 190, keep: 130, cooldown: 2.6, windup: 0.6, speed: 150 },
+};
+
+/**
+ * Rooms won some other way than clearing them. Offered to plain fights from the fourth row of the first act on, and chosen
+ * by the run's seed and the room alone. `goal` is world seconds by act (unused by Hunt); `waves` bounds the staff sent.
+ */
+export const OBJECTIVES = {
+  fromRow: 3,
+  chance: 0.6,
+  waves: 6,
+  /** No new wave while this many are still standing. */
+  crowd: 22,
+  timeout: 9,
+  /** `budget` scales each wave: these rooms ask for something on top of staying alive. */
+  hold: { goal: [9, 11, 13] as const, budget: 0.6, r: 165, move: 6, margin: 210, near: 260, far: 420 },
+  debt: { goal: [18, 22, 26] as const, budget: 0.7 },
+  /** The mark is an elite croupier with this much more health, and keeps further off. */
+  hunt: { budget: 0.65, hp: 2, keep: 1.5 },
 };
 
 export const BOSS = {
@@ -116,6 +154,13 @@ export const BOSS = {
   /** Health the Dealer hands back each time it changes its game: the first boss forgives a mistake or two. */
   dealerHeal: 3,
   rule: { duration: 10, cooldown: 9 },
+  /**
+   * The Pilot (act 1) and the Bookmaker (act 2), second bosses for those acts. Off until BossKind and ENEMY_INFO can name
+   * them: switched on now they would wear the first pair's names and art.
+   */
+  alternates: false,
+  /** Share of runs that meet the second boss of an act, and the Bookmaker's health (one body where Snake Eyes has two). */
+  alternate: { chance: 0.5, bookmakerHp: 76000 },
   snake: { signatureChance: 0.18, signatureEvery: 5, secondPhase: 0.5, enrageHaste: 0.6 },
 };
 
@@ -124,8 +169,11 @@ export const WAVES = {
   /** Waves in a room. */
   count: 5,
   eliteCount: 5,
-  /** The first act's rows are an on-ramp: [waves, threat budget] by depth, in place of the figures below. */
-  opening: [[2, 7], [2, 7], [3, 8], [3, 11], [4, 12], [4, 15]],
+  /**
+   * The first two acts are a ramp: [waves, threat budget] by depth, in place of the figures below. Depth 7 is the first
+   * boss, so its entry is never read.
+   */
+  opening: [[2, 7], [2, 7], [3, 8], [3, 11], [4, 12], [4, 15], [0, 0], [4, 19], [4, 21], [4, 24], [4, 27], [5, 27], [5, 30]],
   /** Threat points per wave: base + perDepth * depth. */
   budget: 20,
   budgetPerDepth: 1.25,

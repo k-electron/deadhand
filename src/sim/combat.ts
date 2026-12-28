@@ -6,13 +6,13 @@ import type { CombatApi } from './api';
 import { addHitstop, detonate, updateEffects, updateShots } from './attacks';
 import { clampToArena, compact, Grid, obstacleAt, pushOut, segmentDistSq } from './collide';
 import { TUNING } from './config';
-import { director, layoutObstacles } from './director';
+import { director, layoutObstacles, spotlit } from './director';
 import { enemies } from './enemies';
 import { AI, SCALE } from './enemyConfig';
 import {
   applySelection, createHand, discardSelected, drawCards, eachVice, playSelected, refreshPreview, updateDraw,
 } from './handState';
-import { movePlayer, updatePlayer } from './player';
+import { movePlayer, sidearmKill, updatePlayer } from './player';
 
 const BOSSES: readonly string[] = ['dealer', 'snakeEyes', 'house'] satisfies BossKind[];
 
@@ -71,6 +71,7 @@ function kill(w: World, e: Enemy, source: string): void {
     dropPickup(w, 'heart', TUNING.pickup.heartHeal, e.x, e.y);
   }
   eachVice(w, (hooks, self) => hooks.kill?.(w, api, e, self));
+  sidearmKill(w, api, e, source);
 }
 
 /** Pushes nearby enemies off the player after a hit. Bosses hold their ground. */
@@ -438,7 +439,8 @@ function substep(w: World, input: FrameInput, h: number, dash: boolean): void {
   if (p.dashT > 0 || w.burst > 0 || w.status === 'cleared') w.timeScale = 1;
   else {
     const idle = p.stats.idleTime;
-    const target = idle + (1 - idle) * moving;
+    // In a Hold room's spotlight time runs whether the player does or not.
+    const target = spotlit(w) ? 1 : idle + (1 - idle) * moving;
     const rate = target > w.timeScale ? TUNING.timeEaseRate.start : TUNING.timeEaseRate.stop;
     w.timeScale += (target - w.timeScale) * (1 - Math.exp(-rate * h));
   }

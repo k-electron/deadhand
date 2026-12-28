@@ -3,7 +3,9 @@ import type { Affix, Bullet, BossKind, Enemy, EnemyKind, GameEvent, NodeKind, Wo
 import type { CombatApi } from '../src/sim/api';
 import { ENEMY_INFO, enemies } from '../src/sim/enemies';
 import { director, layoutObstacles } from '../src/sim/director';
-import { AFFIXES, AI, ENEMY_STATS, WAVES } from '../src/sim/enemyConfig';
+import { AFFIXES, AI, BOSS, ENEMY_STATS, WAVES, attackSlots } from '../src/sim/enemyConfig';
+import { hasSecondBoss } from '../src/sim/bosses';
+import { pushOut } from '../src/sim/collide';
 
 const DT = 1 / 60;
 const KINDS = Object.keys(ENEMY_STATS) as EnemyKind[];
@@ -12,7 +14,7 @@ function makeWorld(o: { kind?: NodeKind; act?: 1 | 2 | 3; depth?: number; seed?:
   const act = o.act ?? 1;
   return {
     run: {
-      version: 1, seed: 't', rng: 1, daily: false, character: 'gunslinger', stake: 0, act,
+      version: 2, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [], seed: 't', rng: 1, daily: false, character: 'gunslinger', stake: 0, act,
       map: { act, rows: 6, nodes: [] }, nodeId: null, visited: [], hp: 6, maxHp: 6, blood: 0, gold: 100, deck: [], nextCardId: 1,
       vices: [], viceSlots: 6, mods: {}, removalsBought: 0,
       handLevels: { high: 1, pair: 1, twoPair: 1, three: 1, straight: 1, flush: 1, fullHouse: 1, four: 1, straightFlush: 1, royal: 1, five: 1 },
@@ -214,6 +216,49 @@ describe('enemies', () => {
   });
 });
 
+describe('turns and roles', () => {
+  /** Runs a crowd of one kind and returns the most that were ever attacking at once. */
+  function busiest(kind: EnemyKind, states: string[], depth: number): number {
+    const w = makeWorld({ depth });
+    const { api } = makeApi();
+    for (let i = 0; i < 14; i++) api.spawnEnemy(w, kind, 200 + (i % 7) * 140, 150 + Math.floor(i / 7) * 500, { spawnT: 0 });
+    let most = 0;
+    for (let i = 0; i < 30 / DT; i++) {
+      step(w, api);
+      most = Math.max(most, w.enemies.filter((e) => states.includes(e.state)).length);
+    }
+    return most;
+  }
+
+  it('only so many of the staff attack at once', () => {
+    expect(busiest('die', ['windup', 'dash'], 3)).toBe(attackSlots('melee', 3, 0));
+    expect(busiest('croupier', ['windup'], 5)).toBe(attackSlots('ranged', 5, 0));
+    expect(attackSlots('melee', 16, 0)).toBeGreaterThan(attackSlots('melee', 3, 0));
+  });
+
+  it('a heavy stands between the player and a shooter, and shooters take different sides', () => {
+    const w = makeWorld({ depth: 5 });
+    const { api } = makeApi();
+    w.player.x = 640;
+    const a = api.spawnEnemy(w, 'croupier', 980, 380, { spawnT: 0 });
+    const b = api.spawnEnemy(w, 'croupier', 980, 420, { spawnT: 0 });
+    const heavy = api.spawnEnemy(w, 'bouncer', 640, 100, { spawnT: 0 });
+    for (let i = 0; i < 6 / DT; i++) {
+      heavy.data.cd = 9;
+      for (const e of w.enemies) {
+        enemies.update(w, api, e, DT);
+        e.x += e.vx * DT;
+        e.y += e.vy * DT;
+      }
+      w.time += DT;
+    }
+    const bearing = (e: Enemy) => Math.atan2(e.y - w.player.y, e.x - w.player.x);
+    const apart = (p: number, q: number) => Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q)));
+    expect(apart(bearing(a), bearing(b))).toBeGreaterThan(1);
+    expect(Math.min(apart(bearing(heavy), bearing(a)), apart(bearing(heavy), bearing(b)))).toBeLessThan(0.45);
+  });
+});
+
 describe('director', () => {
   const rooms = [1, 2, 3].flatMap((act) => (['fight', 'elite', 'boss'] as const).map((kind) => ({ kind, act: act as 1 | 2 | 3 })));
 
@@ -253,6 +298,79 @@ describe('director', () => {
   });
 });
 
+/** Every distinct layout a few hundred seeds produce, in both arena halves of the depth range. */
+function layouts(): World['obstacles'][] {
+  const seen = new Map<string, World['obstacles']>();
+  for (let seed = 1; seed <= 400; seed++) {
+    const w = makeWorld({ seed: seed * 7919, depth: 3 + (seed % 3) });
+    layoutObstacles(w);
+    seen.set(w.obstacles.map((o) => `${o.x},${o.y}`).join(';'), w.obstacles);
+  }
+  return [...seen.values()];
+}
+
+describe('layouts', () => {
+  /** Radius of the largest walking enemy: an elite bouncer. */
+  const BIG = Math.round(ENEMY_STATS.bouncer.r * AI.elite.r);
+
+  it('keeps the start clear and leaves no pocket the largest enemy cannot leave', () => {
+    const all = layouts();
+    expect(all.length).toBeGreaterThanOrEqual(12);
+    for (const obstacles of all) {
+      for (const o of obstacles) expect(Math.hypot(o.x - 640, o.y - 400) - o.r).toBeGreaterThan(120);
+      // Flood fill a grid of positions the big one can stand on, from the middle.
+      const step = 16;
+      const free = (cx: number, cy: number): boolean => {
+        const x = cx * step;
+        const y = cy * step;
+        return x >= BIG && y >= BIG && x <= 1280 - BIG && y <= 800 - BIG && obstacles.every((o) => Math.hypot(o.x - x, o.y - y) >= o.r + BIG);
+      };
+      const open = new Set<number>();
+      for (let cx = 0; cx <= 80; cx++) for (let cy = 0; cy <= 50; cy++) if (free(cx, cy)) open.add(cx * 100 + cy);
+      const queue = [40 * 100 + 25];
+      const got = new Set(queue);
+      for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
+        for (const next of [at + 1, at - 1, at + 100, at - 100]) {
+          if (!open.has(next) || got.has(next)) continue;
+          got.add(next);
+          queue.push(next);
+        }
+      }
+      expect(got.size, JSON.stringify(obstacles.map((o) => [o.x, o.y]))).toBe(open.size);
+    }
+  });
+
+  it('never traps a chaser behind cover', () => {
+    const spots = [[640, 400], [120, 100], [1160, 700], [640, 80], [100, 400], [900, 400], [640, 640]] as const;
+    const stuck: string[] = [];
+    layouts().forEach((obstacles, n) => {
+      for (const [px, py] of spots) {
+        if (obstacles.some((o) => Math.hypot(o.x - px, o.y - py) < o.r + 30)) continue;
+        for (const kind of ['chip', 'bouncer'] as const) {
+          const w = makeWorld({ depth: 5 });
+          const { api } = makeApi();
+          w.obstacles = obstacles;
+          Object.assign(w.player, { x: px, y: py });
+          const from = [[40, 40], [1240, 40], [40, 760], [1240, 760], [640, 40], [640, 760], [40, 400], [1240, 400]] as const;
+          const left = new Set(from.map(([x, y]) => api.spawnEnemy(w, kind, x, y, { spawnT: 0 })));
+          for (let i = 0; i < 40 / DT && left.size; i++) {
+            w.time += DT;
+            for (const e of left) {
+              enemies.update(w, api, e, DT);
+              e.x += e.vx * DT;
+              e.y += e.vy * DT;
+              pushOut(e, e.r, obstacles);
+              if (Math.hypot(e.x - px, e.y - py) < 90) left.delete(e);
+            }
+          }
+          for (const e of left) stuck.push(`layout ${n} ${kind} at ${Math.round(e.x)},${Math.round(e.y)} player ${px},${py}`);
+        }
+      }
+    });
+    expect(stuck).toEqual([]);
+  });
+});
+
 describe('bosses', () => {
   const bosses: { kind: BossKind; act: 1 | 2 | 3; phases: number[]; patterns: number }[] = [
     { kind: 'dealer', act: 1, phases: [2, 3], patterns: 5 },
@@ -286,6 +404,35 @@ describe('bosses', () => {
     }
     expect([...seenPhases].sort()).toEqual(phases);
     expect(seenPatterns.size).toBeGreaterThanOrEqual(patterns);
+  });
+
+  it.each([1, 2] as const)('the second boss of act %i plays all its patterns and can be beaten', (act) => {
+    const switched = BOSS as { alternates: boolean };
+    switched.alternates = true;
+    try {
+      const run = { seed: '', act };
+      for (let i = 0; !hasSecondBoss(run); i++) run.seed = `s${i}`;
+      const w = makeWorld({ kind: 'boss', act });
+      w.run.seed = run.seed;
+      const { api } = makeApi();
+      director.start(w, api);
+      expect(w.enemies).toHaveLength(1);
+      const seen = new Set<string>();
+      const perSecond = w.enemies[0]!.maxHp / 60;
+      let won = false;
+      for (let i = 0; i < 200 / DT && !won; i++) {
+        step(w, api);
+        const boss = w.enemies.find((e) => e.boss);
+        if (boss && boss.spawnT <= 0) api.damageEnemy(w, boss, perSecond * DT);
+        for (const ev of drain(w)) if (ev.t === 'telegraph' && ev.kind.includes(':')) seen.add(ev.kind);
+        expectSane(w);
+        won = director.update(w, api, DT);
+      }
+      expect(won).toBe(true);
+      expect(seen.size).toBeGreaterThanOrEqual(act === 1 ? 3 : 4);
+    } finally {
+      switched.alternates = false;
+    }
   });
 
   it('house rules are announced and always lapse', () => {

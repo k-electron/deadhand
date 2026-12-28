@@ -10,6 +10,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import type { Card, CharacterId, Enemy, FrameInput, HandScore, HandType, MapNode, Offer, RunState, World } from '../src/shared/types';
 import { createWorld, finishRoom, step } from '../src/sim/combat';
+import { objectiveOf, spotlit, type Objective } from '../src/sim/director';
 import { chance, hashSeed, int, pick, range, type HasRng } from '../src/shared/rng';
 import { TUNING } from '../src/sim/config';
 import { AI, tempo } from '../src/sim/enemyConfig';
@@ -36,7 +37,7 @@ const ROOM_LIMIT = 60 * 60 * 10;
 
 // ---------- Records ----------
 
-interface RoomLog { seed: string; depth: number; act: number; row: number; kind: string; lost: number; world: number; real: number; died: boolean }
+interface RoomLog { obj: Objective | null; seed: string; depth: number; act: number; row: number; kind: string; lost: number; world: number; real: number; died: boolean }
 interface Result { seed: string; won: boolean; act: number; row: number; fights: number[]; real: number; world: number; cause: string }
 interface Out {
   results: Result[];
@@ -167,8 +168,8 @@ function riskOf(w: World, list: Threat[], dir: { x: number; y: number }, dash: b
     else along = v * Math.min(t, 0.55);
     const x = Math.max(p.r, Math.min(w.arena.w - p.r, p.x + dir.x * along));
     const y = Math.max(p.r, Math.min(w.arena.h - p.r, p.y + dir.y * along));
-    // Standing still the world all but stops.
-    const wt = still ? t * 0.12 : t;
+    // Standing still the world all but stops, except in a Hold room's light.
+    const wt = still && !spotlit(w) ? t * 0.12 : t;
     if (t <= p.invuln || (dash && t <= TUNING.player.dashTime)) continue;
     let worst = 0;
     let sum = 0;
@@ -226,8 +227,11 @@ function chooseMove(w: World, eyes: Eyes, prev: { x: number; y: number }, want: 
     if (want) pos += 0.25 * Math.abs(Math.hypot(want.x - x, want.y - y) - want.range);
     pos += 0.02 * Math.hypot(x - w.arena.w / 2, y - w.arena.h / 2);
     pos -= 7 * (dir.x * prev.x + dir.y * prev.y);
+    // The room's own demands: stay in the light; a debt is only paid while time moves.
+    const room = objectiveOf(w);
+    if (room === 'hold') pos += 0.7 * Math.max(0, Math.hypot(w.director.sx! - x, w.director.sy! - y) - w.director.sr! * 0.55);
     // Nothing changes until someone moves: a long stand-off gets broken.
-    if (still) pos += stalled ? 3000 : needCards ? 30 : 12;
+    if (still && !spotlit(w)) pos += stalled ? 3000 : room === 'debt' ? 70 : needCards ? 30 : 12;
     const total = risk + pos;
     if (total < bestTotal) {
       bestTotal = total;
@@ -251,7 +255,7 @@ function chooseMove(w: World, eyes: Eyes, prev: { x: number; y: number }, want: 
 const live = (w: World): Enemy[] => w.enemies.filter((e) => !e.dead && e.spawnT <= 0);
 
 const weight = (e: Enemy): number =>
-  e.boss ? 8 : e.elite ? 4 : e.kind === 'shill' || e.kind === 'cooler' || e.kind === 'collector' || e.kind === 'roulette' ? 2.5 : 1 + e.r / 40;
+  e.data.mark ? 14 : e.boss ? 8 : e.elite ? 4 : e.kind === 'shill' || e.kind === 'cooler' || e.kind === 'collector' || e.kind === 'roulette' ? 2.5 : 1 + e.r / 40;
 
 function clusterTarget(w: World, radius: number): { e: Enemy; score: number } | null {
   const foes = live(w);
@@ -494,9 +498,9 @@ function playCards(w: World, b: Brain, input: FrameInput, urgent: boolean): void
 /** Degrees either side of the nearest enemy that a first-timer's cursor lands. */
 const NOVICE_AIM = 15;
 
-interface Novice { rng: HasRng; next: number; turn: number; dx: number; dy: number; still: boolean; need: number }
+interface Novice { rng: HasRng; next: number; turn: number; dx: number; dy: number; still: boolean; need: number; x: number; y: number; round: number }
 
-const newNovice = (seed: string): Novice => ({ rng: { rng: hashSeed(seed) }, next: 0, turn: 0, dx: 1, dy: 0, still: false, need: 4 });
+const newNovice = (seed: string): Novice => ({ rng: { rng: hashSeed(seed) }, next: 0, turn: 0, dx: 1, dy: 0, still: false, need: 4, x: 0, y: 0, round: 0 });
 
 /**
  * Looks up every third of a second or so, only minds what is already close, holds a heading until something
@@ -544,7 +548,22 @@ function noviceFrame(w: World, n: Novice, f: number, input: FrameInput): void {
     }
     // Stopping to read the cards.
     n.still = !scared && w.hand.cards.length >= 4 && chance(n.rng, 0.15);
+    // They have read the banner: get to the light and stay there, or go after the marked one.
+    if (!scared) {
+      const mark = foes.find((e) => e.data.mark);
+      const goal = objectiveOf(w) === 'hold' ? { x: w.director.sx!, y: w.director.sy!, stop: w.director.sr! * 0.6 } : mark && { x: mark.x, y: mark.y, stop: 220 };
+      if (goal && Math.hypot(goal.x - p.x, goal.y - p.y) > goal.stop) {
+        // Walking into a stack of chips and getting nowhere, anyone goes round it.
+        if (Math.hypot(p.x - n.x, p.y - n.y) < 8) n.round = 3;
+        const a = Math.atan2(goal.y - p.y, goal.x - p.x) + (n.round-- > 0 ? 1.5 : 0);
+        n.dx = Math.cos(a);
+        n.dy = Math.sin(a);
+        n.still = false;
+      } else if (goal && objectiveOf(w) === 'hold') n.still = true;
+    }
 
+    n.x = p.x;
+    n.y = p.y;
     const h = w.hand;
     if (foes.length) {
       if (h.selected.length) {
@@ -554,7 +573,8 @@ function noviceFrame(w: World, n: Novice, f: number, input: FrameInput): void {
     }
   }
   if (input.play && foes.length) {
-    const near = foes.reduce((a, c) => (Math.hypot(c.x - p.x, c.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? c : a));
+    const marked = foes.find((e) => e.data.mark && Math.hypot(e.x - p.x, e.y - p.y) < 420);
+    const near = marked ?? foes.reduce((a, c) => (Math.hypot(c.x - p.x, c.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? c : a));
     const a = Math.atan2(near.y - p.y, near.x - p.x) + range(n.rng, -NOVICE_AIM, NOVICE_AIM) * (Math.PI / 180);
     const d = Math.hypot(near.x - p.x, near.y - p.y);
     input.aimX = p.x + Math.cos(a) * d;
@@ -584,7 +604,9 @@ function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World
     if (steer) {
       // With only a few stragglers left, go to them: the sidearm cannot lead a distant, circling target.
       let want = b.want;
-      if (!want) {
+      const mark = w.enemies.find((e) => e.data.mark && !e.dead);
+      if (!want && mark) want = { x: mark.x, y: mark.y, range: 240 };
+      if (!want && objectiveOf(w) !== 'hold') {
         const foes = live(w);
         if (foes.length && foes.length <= 6) {
           const close = foes.reduce((a, c) => (Math.hypot(c.x - w.player.x, c.y - w.player.y) < Math.hypot(a.x - w.player.x, a.y - w.player.y) ? c : a));
@@ -840,7 +862,7 @@ function playRun(seed: string, job: Job, out: Out): void {
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
       const hp = run.hp;
       const w = playRoom(run, node, policy, out);
-      out.rooms.push({ seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
+      out.rooms.push({ obj: objectiveOf(w), seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
       if (node.kind !== 'boss') fights[run.act - 1]!++;
       if (w.status !== 'cleared') return finish(false, node.row, w.status === 'fighting' ? 'stuck' : node.kind);
       if (node.kind !== 'boss' || run.act !== 3) {

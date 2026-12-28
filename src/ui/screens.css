@@ -67,8 +67,8 @@
 .deadhand .fan-card:nth-child(5) { rotate: 16deg; translate: 0 12px; }
 .deadhand .menu { display: flex; flex-direction: column; gap: 12px; padding: 22px; }
 .deadhand .menu .btn.daily small { letter-spacing: 0; }
-.deadhand .menu-row { display: flex; gap: 10px; }
-.deadhand .menu-row .btn { flex: 1; padding-inline: 8px; }
+.deadhand .menu-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.deadhand .menu-row .btn { flex: 1 1 auto; padding-inline: 8px; }
 .deadhand .record { display: flex; justify-content: space-between; border-top: 2px dashed var(--ink); padding-top: 10px; font-size: 13px; color: var(--mute); }
 .deadhand .record b { color: var(--ink); font-size: 16px; }
 
@@ -101,6 +101,98 @@
 .deadhand .seed input::placeholder { color: var(--bone-dim); }
 .deadhand .warn { font-size: 13px; color: var(--gold); text-align: center; }
 
+.deadhand .loadout legend { margin-bottom: 8px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; font-size: 12px; color: var(--gold); float: left; width: 100%; }
+.deadhand .pick-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; clear: both; }
+.deadhand .pick-chip { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; padding: 6px 8px; border: 2px solid var(--bone-dim); border-radius: 3px; font-size: 13px; font-weight: 800; line-height: 1.15; }
+.deadhand .pick-chip .icon { width: 20px; height: 20px; }
+.deadhand .pick-chip.on { background: var(--red-deep); border-color: var(--bone); box-shadow: inset 0 0 0 2px var(--red-deep), inset 0 0 0 3px var(--bone); }
+.deadhand .pick-chip[aria-disabled] { color: var(--bone-dim); border-style: dashed; border-color: var(--ink-3); cursor: not-allowed; }
+.deadhand .pick-text { margin-top: 8px; font-size: 14px; min-height: 2.8em; }
+.deadhand .pick-text em { color: var(--bone-dim); }
+.deadhand .start-bar { position: sticky; bottom: calc(-20px - var(--safe-b)); margin-top: auto; margin-bottom: calc(-20px - var(--safe-b)); display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 8px 0 calc(12px + var(--safe-b)); background: var(--ink); z-index: 2; }
+.deadhand .start-bar .btn { min-width: 240px; }
+
+.deadhand .pick-locked { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 4px; font-size: 12.5px; color: var(--bone-dim); }
+
+.deadhand .character .level { font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.deadhand .mastery-line { font-size: 13px; color: var(--bone-dim); margin-bottom: 6px; }
+.deadhand .pick-chip.side { border-style: double; }
+.deadhand .mastery-gain { font-size: 14px; text-align: center; }
+
+/* ---------- The Parlour ---------- */
+
+.deadhand .says { display: flex; align-items: center; gap: 14px; margin: 0; }
+.deadhand .says .bust { width: 62px; height: 70px; flex: none; }
+.deadhand .says > div { position: relative; flex: 1; max-width: 560px; padding: 10px 14px; background: var(--bone); color: var(--ink); border: 2px solid var(--ink); border-radius: 3px; box-shadow: 4px 4px 0 #060304; }
+.deadhand .says blockquote { margin: 0; font-size: 16px; font-weight: 750; line-height: 1.3; }
+.deadhand .says figcaption { margin-top: 3px; font-size: 12px; color: var(--mute); font-weight: 650; }
+.deadhand .art { width: 100%; height: auto; display: block; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; fill: none; }
+.deadhand .bust { stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; fill: none; }
+.deadhand .art .wood, .deadhand .bust .wood { fill: #7a4a35; }
+.deadhand .art .paper, .deadhand .bust .paper { fill: var(--bone); }
+.deadhand .art .red, .deadhand .bust .red { fill: var(--red); }
+.deadhand .art .line { stroke-linecap: round; }
+.deadhand .art .plank { fill: #9a6a46; }
+/* The back wall: striped paper over a dark floor. */
+.deadhand .parlour-room { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: end; padding: 18px 16px 0; border: 3px solid var(--ink); background: repeating-linear-gradient(90deg, #3a1c22 0 22px, #33181e 22px 44px); border-bottom: 18px solid #5b3426; border-radius: 3px; }
+.deadhand .place > button, .deadhand .place > div { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 6px 4px 10px; color: var(--bone); text-align: center; border-radius: 3px; }
+.deadhand .place > button { transition: transform .12s ease-out; }
+.deadhand .place > button:hover, .deadhand .place > button:focus-visible { transform: translateY(-4px); }
+.deadhand .place .art { max-width: 210px; }
+.deadhand .plaque { padding: 3px 12px; background: var(--bone); color: var(--ink); border: 2px solid var(--ink); border-radius: 2px; font-size: 17px; font-weight: 900; }
+.deadhand .place small { font-size: 12.5px; color: var(--bone-dim); font-weight: 650; }
+.deadhand .place.shut .art { filter: saturate(.25) brightness(.7); }
+.deadhand .place.shut .btn { min-height: 44px; font-size: 13px; }
+.deadhand .pour-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.deadhand .pour { display: flex; flex-direction: column; gap: 6px; width: 100%; height: 100%; padding: 14px; text-align: left; }
+.deadhand .pour h2 { font-size: 17px; }
+.deadhand .pour p { display: flex; flex-direction: column; gap: 2px; font-size: 14px; font-weight: 650; }
+.deadhand .pour .up::before { content: '+ '; font-weight: 900; }
+.deadhand .pour .down { color: var(--red-deep); }
+.deadhand .pour .down::before { content: '- '; font-weight: 900; }
+.deadhand .pour.on { box-shadow: inset 0 0 0 3px var(--bone), inset 0 0 0 7px var(--red), 5px 5px 0 #060304; }
+.deadhand .pour.locked { opacity: .65; }
+.deadhand .run-log { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.deadhand .run-log li { display: flex; flex-direction: column; padding: 8px 12px; border: 2px solid var(--ink-3); border-radius: 3px; font-size: 13px; }
+.deadhand .run-log span { color: var(--bone-dim); font-size: 12px; }
+.deadhand .served { font-size: 13px; color: var(--gold); font-weight: 750; }
+
+/* ---------- Contracts ---------- */
+
+.deadhand .contract-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.deadhand .contract-grid.pinned-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.deadhand .contract { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.deadhand .contract h2 { font-size: 15px; }
+.deadhand .contract .goal { font-size: 15px; font-weight: 750; flex: 1; }
+.deadhand .contract .prize { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--mute); font-weight: 650; }
+.deadhand .contract .prize .icon { width: 16px; height: 16px; }
+.deadhand .contract .btn { align-self: flex-start; min-height: 44px; padding: 6px 14px; }
+.deadhand .contract.pinned { box-shadow: inset 0 0 0 3px var(--bone), inset 0 0 0 6px var(--red-deep), 5px 5px 0 #060304; }
+.deadhand .progress { position: relative; height: 20px; border: 2px solid var(--ink); background: var(--bone-2); overflow: hidden; }
+.deadhand .progress i { position: absolute; inset: 0; background: var(--gold); transform-origin: left; }
+.deadhand .progress span { position: relative; display: block; text-align: center; font-size: 12px; font-weight: 800; line-height: 16px; color: var(--ink); }
+.deadhand .board-head { font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+.deadhand .done-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.deadhand .done-grid li { display: flex; flex-direction: column; padding: 8px 10px; border: 2px solid var(--ink-3); border-radius: 3px; font-size: 13px; }
+.deadhand .done-grid span { color: var(--bone-dim); font-size: 12px; }
+.deadhand .pinned-mini { display: flex; flex-direction: column; gap: 5px; padding-top: 10px; border-top: 2px dashed var(--ink); font-size: 13px; }
+.deadhand .pinned-mini li { display: flex; flex-direction: column; line-height: 1.3; }
+.deadhand .done-list { padding-top: 2px; }
+.deadhand .done-list h2 { font-size: 12px; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; margin-bottom: 6px; }
+.deadhand .done-list ul { display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 13px; }
+.deadhand .done-list li { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px dotted var(--mute); }
+.deadhand .locked-vice p { font-size: 12px; text-align: center; padding: 0 8px; }
+.deadhand .locked-vice p b { display: block; color: var(--bone); }
+.deadhand .entry.locked-vice { padding: 10px; gap: 4px; justify-items: center; }
+.deadhand .entry.locked-vice p { grid-column: auto; }
+
+/* ---------- Unlock toasts ---------- */
+
+.deadhand .unlocks { position: absolute; z-index: 40; top: calc(64px + var(--safe-t)); right: calc(12px + var(--safe-r)); display: flex; flex-direction: column; gap: 8px; max-width: min(320px, calc(100% - 24px)); pointer-events: none; }
+.deadhand .unlocks li { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--bone); color: var(--ink); border: 2px solid var(--ink); border-left: 9px solid var(--gold); border-radius: 3px; box-shadow: 4px 4px 0 #060304; font-size: 13px; animation: dh-toast .2s ease-out; }
+.deadhand .unlocks .icon { width: 22px; height: 22px; color: var(--red-deep); }
+.deadhand .unlocks b { display: block; font-size: 14px; }
+
 /* ---------- Perks ---------- */
 
 .deadhand .perk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
@@ -115,7 +207,7 @@
 
 /* ---------- Codex ---------- */
 
-.deadhand .tabs { display: flex; gap: 10px; }
+.deadhand .tabs { display: flex; flex-wrap: wrap; gap: 10px; }
 .deadhand .tabs .btn.on { background: var(--red-deep); color: var(--bone); border-color: var(--bone); box-shadow: inset 0 0 0 2px var(--red-deep), inset 0 0 0 3px var(--bone); }
 .deadhand .note { color: var(--bone-dim); font-size: 14px; margin-bottom: 10px; }
 .deadhand .sheet .note { color: var(--mute); font-weight: 650; margin: 0; }
@@ -295,7 +387,7 @@
 .deadhand .earned p b { font-size: 26px; }
 .deadhand .end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center; }
 /* Play again stays on screen however long the receipt is. */
-.deadhand .screen-end .end-actions { position: sticky; bottom: 0; align-self: stretch; padding: 10px 0 4px; background: var(--ink); z-index: 2; }
+.deadhand .screen-end .end-actions { position: sticky; bottom: calc(-20px - var(--safe-b)); margin-bottom: calc(-20px - var(--safe-b)); align-self: stretch; padding: 10px 0 calc(14px + var(--safe-b)); background: var(--ink); z-index: 2; }
 
 /* ---------- Modals ---------- */
 
@@ -379,7 +471,15 @@
   .deadhand .character .passive, .deadhand .unlock { font-size: 12px; }
   .deadhand .character .blurb { display: none; }
   .deadhand .character .pips i { width: 15px; height: 15px; }
+  .deadhand .contract-grid.pinned-three, .deadhand .contract-grid { grid-template-columns: minmax(0, 1fr); }
+  .deadhand .parlour-room { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 8px 0; }
+  .deadhand .says .bust { width: 46px; height: 52px; }
+  .deadhand .says blockquote { font-size: 14px; }
+  .deadhand .pour-grid { grid-template-columns: minmax(0, 1fr); }
   .deadhand .setup-foot { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .deadhand .pick-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .deadhand .pick-chip { flex-direction: column; gap: 3px; font-size: 11.5px; text-align: center; padding: 6px 2px; }
+  .deadhand .start-bar .btn { flex: 1; }
   .deadhand .chip { flex: 1 1 0; min-width: 0; max-width: 46px; width: auto; height: 46px; border-radius: 23px; }
   .deadhand .stake-row { gap: 4px; flex-wrap: nowrap; }
   .deadhand .hand-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 12px 14px; }
@@ -472,3 +572,11 @@
 
 /* No pinch or double-tap zoom over the menus; scrolling still works. */
 .deadhand .screen:not(.hud), .deadhand .veil, .deadhand .modal, .deadhand .board-scroll, .deadhand .deck-grid { touch-action: pan-x pan-y; }
+
+/* A short, wide screen: all five places in one row. */
+@media (max-height: 480px) and (min-width: 761px) {
+  .deadhand .parlour-room { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 8px 6px 0; }
+  .deadhand .plaque { font-size: 13px; padding: 2px 6px; }
+  .deadhand .place small { font-size: 11px; }
+  .deadhand .says .bust { width: 44px; height: 50px; }
+}

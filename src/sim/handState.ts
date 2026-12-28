@@ -6,6 +6,7 @@ import type { CombatApi, ViceHooks } from './api';
 import { performHand } from './attacks';
 import { TUNING } from './config';
 import { bestHand, HAND_SPECS, scoreHand } from './hands';
+import { sidearmHandPlayed } from './player';
 
 /** Calls `f` for every owned vice, in the order they sit in the slots. */
 export function eachVice(w: World, f: (hooks: ViceHooks, self: { n: number }) => void): void {
@@ -146,6 +147,7 @@ export function playSelected(w: World, api: CombatApi, aim: { x: number; y: numb
   w.events.push({ t: 'handPlayed', score, x: p.x, y: p.y, angle: p.aim });
   p.blood += score.blood;
   if (score.gold > 0) api.addGold(w, score.gold, p.x, p.y);
+  sidearmHandPlayed(w);
   performHand(w, api, score, aim);
   eachVice(w, (hooks, self) => hooks.handPlayed?.(w, api, score, self));
 }

@@ -54,7 +54,7 @@ export const PERKS: readonly Perk[] = [
   {
     id: 'old_flame', name: 'Old Flame', text: 'Start each run with a random common vice.', costs: [40],
     apply(run) {
-      const pool = VICES.filter((v) => v.rarity === 'common' && !v.unlock && !run.vices.some((o) => o.id === v.id));
+      const pool = VICES.filter((v) => v.rarity === 'common' && !run.locked.includes(`vice:${v.id}`) && !run.vices.some((o) => o.id === v.id));
       if (pool.length && run.vices.length < run.viceSlots) run.vices.push({ id: pick(run, pool).id, n: 0 });
     },
   },

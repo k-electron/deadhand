@@ -1,17 +1,21 @@
 import { batch, signal } from '@preact/signals';
 import { hashSeed } from '../shared/rng';
-import type { CardPick, CharacterId, GameEvent, MapNode, MetaState, Offer, RunState, Settings, World } from '../shared/types';
+import type { CardPick, GameEvent, MapNode, MetaState, Offer, RunState, Settings, World } from '../shared/types';
 import { createWorld, finishRoom, step } from '../sim/combat';
 import * as runApi from '../run/run';
 import * as save from '../run/save';
-import type { GameAudio, GameController, GameRenderer, HudFrame, Screen } from './contracts';
+import { completed, judge, togglePin, type Contract, type Facts, type RoomFacts } from '../run/contracts';
+import { closeRoom, newRoom, trackRoom } from '../run/tracker';
+import { restoreRoom } from '../run/bar';
+import { hear } from '../run/story';
+import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
 
 const MAX_DT = 1 / 20;
 /** Real seconds the room stays on screen after it is decided. */
 const LINGER = { cleared: 1.5, dead: 2 };
 /** Menus, which have no run to lose when another tab takes it over. */
-const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'end'];
+const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'board', 'parlour', 'bar', 'gunsmith', 'end'];
 const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
 
 const isCombatNode = (k: string): boolean => k === 'fight' || k === 'elite' || k === 'boss';
@@ -35,6 +39,7 @@ export function createController(deps: {
   const screen = signal<Screen>({ id: 'title' });
   const run = signal<RunState | null>(null);
   const rev = signal(0);
+  const upgraded = save.needsUpgrade(storage);
   const meta = signal<MetaState>(save.loadMeta(storage));
   const settings = signal<Settings>(save.loadSettings(storage));
   const hud = signal<HudFrame | null>(null);
@@ -43,9 +48,16 @@ export function createController(deps: {
   const touch = signal(window.matchMedia('(pointer: coarse)').matches);
   const hasSavedRun = signal(save.loadRun(storage) !== null);
   const notice = signal<string | null>(null);
+  if (upgraded) {
+    save.saveMeta(storage, meta.peek());
+    const paid = meta.peek().contracts.length;
+    notice.value = `New: contracts and sidearms. Everything you had is still yours${paid ? `, and ${paid} contracts you had already met are paid` : ''}.`;
+  }
   const pick = signal<CardPick | null>(null);
+  const unlocks = signal<readonly Unlock[]>([]);
 
   let world: World | null = null;
+  let room: RoomFacts | null = null;
   let linger = 0;
   let tick = 0;
   /** Set once the room's result is booked: shows it when the linger is over. */
@@ -74,7 +86,12 @@ export function createController(deps: {
 
   const persist = (): void => {
     rev.value++;
-    if (run.value) { save.saveRun(storage, run.value); hasSavedRun.value = true; }
+    if (run.value) {
+      // Shops, events and rewards complete contracts too: gold, vices, cuts.
+      if (screen.value.id !== 'combat') judgeNow({ run: run.value, room: null, end: null });
+      save.saveRun(storage, run.value);
+      hasSavedRun.value = true;
+    }
     remember(screen.value);
   };
   /** Read before writing, so a second tab's markers and unlocks are not overwritten. */
@@ -84,6 +101,16 @@ export function createController(deps: {
     save.saveMeta(storage, fresh);
     meta.value = fresh;
     return result;
+  };
+  const announce = (done: readonly Contract[]): void => {
+    if (!done.length) return;
+    unlocks.value = done.map(({ id, name, prize, markers }) => ({ id, name, prize, markers }));
+    audio.ui('reward');
+  };
+  /** Judges contracts on the run as it stands, writing only when something is completed or `always`. */
+  const judgeNow = (facts: Omit<Facts, 'meta'>, always = false): void => {
+    if (!always && !completed({ ...facts, meta: meta.value }).length) return;
+    announce(updateMeta((m) => judge({ ...facts, meta: m })));
   };
   const noteVices = (offers: readonly Offer[]): void => {
     const ids = offers.flatMap((o) => (o.kind === 'vice' ? [o.viceId] : []));
@@ -151,6 +178,12 @@ export function createController(deps: {
     finishRoom(w);
     // Now part of run.gold, and the HUD adds the two together.
     w.goldEarned = 0;
+    if (room) {
+      if (w.status === 'cleared') closeRoom(room, w);
+      room.gold = r.gold;
+      // Before any reward is rolled, so what was just earned can turn up in it.
+      judgeNow({ run: r, room, end: null }, true);
+    }
     if (w.status === 'dead') { const end = bookEnd(r, false); return () => showEnd(end, false); }
     if (!meta.value.tutorialDone) updateMeta((m) => { m.tutorialDone = true; });
     if (w.kind === 'boss' && r.act === 3) {
@@ -164,6 +197,7 @@ export function createController(deps: {
 
   const startFight = (r: RunState, node: MapNode, restored: boolean): void => {
     world = createWorld(r, node);
+    room = newRoom(world);
     linger = 0;
     reveal = null;
     input.reset();
@@ -187,7 +221,7 @@ export function createController(deps: {
   const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value) f(); };
 
   const api: ReturnType<typeof createController> = {
-    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick,
+    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick, unlocks,
     get world() { return world; },
 
     goto(id) {
@@ -197,7 +231,7 @@ export function createController(deps: {
       hasSavedRun.value = save.loadRun(storage) !== null;
       go({ id });
     },
-    startRun({ character, stake, seed, daily }: { character: CharacterId; stake: number; seed?: string; daily?: boolean }) {
+    startRun({ character, stake, seed, daily, sidearm, deckId, sidegrade }: Parameters<GameController['startRun']>[0]) {
       const s = daily ? `daily-${deps.today()}` : seed?.trim() || deps.randomSeed();
       // A run walked away from pays out like an abandoned one.
       const old = save.loadRun(storage);
@@ -207,7 +241,16 @@ export function createController(deps: {
       notice.value = null;
       pick.value = null;
       paused.value = false;
-      run.value = runApi.newRun({ character, stake, seed: s, daily: !!daily, meta: meta.value });
+      const last = meta.value.last;
+      // What is not said is what was brought last time; a deck and side-grade belong to their character.
+      const same = last.character === character;
+      const loadout = {
+        character, sidearm: sidearm ?? last.sidearm,
+        deckId: deckId ?? (same ? last.deckId : 'standard'),
+        sidegrade: sidegrade ?? (same && last.sidegrade),
+      };
+      if (!daily) updateMeta((m) => { m.last = loadout; });
+      run.value = runApi.newRun({ ...loadout, stake, seed: s, daily: !!daily, meta: meta.value, sidearm: daily ? 'peacemaker' : loadout.sidearm });
       go({ id: 'map' });
       persist();
     },
@@ -331,6 +374,16 @@ export function createController(deps: {
       pick.value = p.count > 1 ? { ...p, count: p.count - 1 } : null;
       persist();
     },
+    pinContract(id) {
+      updateMeta((m) => togglePin(m, id));
+      audio.ui('click');
+    },
+    restoreRoom(id) {
+      audio.ui(updateMeta((m) => restoreRoom(m, id)) ? 'buy' : 'deny');
+    },
+    pour(drink) { updateMeta((m) => { m.drink = drink; }); },
+    fitGrip(grip) { updateMeta((m) => { m.grip = grip; }); },
+    hear(line) { updateMeta((m) => hear(m, line)); },
     buyPerk(id) {
       audio.ui(updateMeta((m) => runApi.buyPerk(m, id)) ? 'buy' : 'deny');
     },
@@ -374,7 +427,14 @@ export function createController(deps: {
       let frameEvents: readonly GameEvent[] = [];
       if (w && !paused.value) {
         step(w, input.frame(w, renderer, touch.value), dt);
-        if (w.events.length) { frameEvents = w.events; w.events = []; }
+        if (w.events.length) {
+          frameEvents = w.events;
+          w.events = [];
+          if (room && !reveal) {
+            trackRoom(room, w, frameEvents);
+            judgeNow({ run: w.run, room, end: null });
+          }
+        }
       }
       renderer.frame(w, frameEvents, dt);
       audio.frame(paused.value ? null : w, frameEvents, dt);

@@ -2,6 +2,9 @@ import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
 import { ENEMY_INFO } from '../../sim/enemies';
 import type { Screen as ScreenState } from '../../game/contracts';
 import type { RunState } from '../../shared/types';
+import { characterById } from '../../run/characters';
+import { contractById } from '../../run/contracts';
+import { LEVEL_XP, MAX_LEVEL } from '../../run/mastery';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Button, Screen, ViceBar } from '../widgets';
@@ -74,6 +77,27 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
               <b><Cut text={s.bestHit} /></b>
             </div>
           )}
+          {screen.done.length > 0 && (
+            <section class="done-list" aria-label="Contracts completed">
+              <h2>Contracts completed</h2>
+              <ul>
+                {screen.done.map((id) => {
+                  const x = contractById(id);
+                  return x && <li key={id}><b>{x.name}</b><span>Unlocked {x.prize}. +{x.markers} markers.</span></li>;
+                })}
+              </ul>
+            </section>
+          )}
+          {screen.mastery && (
+            <p class="mastery-gain">
+              <b>{characterById(screen.mastery.character).name}: +{screen.mastery.gained} XP.</b>{' '}
+              {screen.mastery.to > screen.mastery.from
+                ? `Level ${screen.mastery.to}. ${screen.mastery.prizes.join(', ')}.`
+                : screen.mastery.to < MAX_LEVEL
+                  ? `Level ${screen.mastery.to}, ${screen.mastery.xp} of ${LEVEL_XP[screen.mastery.to]} XP.`
+                  : 'Mastered.'}
+            </p>
+          )}
           <dl>
             {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
@@ -86,7 +110,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
         <div class="end-actions">
           <Button kind="primary" class="big" autofocus onClick={again}><Cut text="Play again" /></Button>
           <Button onClick={() => game.goto('setup')}>Change character</Button>
-          <Button onClick={() => game.goto('perks')}>Spend markers</Button>
+          <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
           <Button onClick={() => game.goto('title')}>Title</Button>
         </div>
       </div>

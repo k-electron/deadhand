@@ -1,26 +1,50 @@
-import type { Affix, BossKind, EnemyKind, Obstacle, Vec, World } from '../shared/types';
-import { int, pick, range, shuffle, weighted } from '../shared/rng';
+import type { Affix, BossKind, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
+import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
-import { AFFIXES, AI, BOSS, BOSS_STATS, ENEMY_STATS, SCALE, WAVES } from './enemyConfig';
-import { clearRule, living, spawnAdd, spawnPoint, stepBlasts } from './bosses';
+import { AFFIXES, AI, BOSS, BOSS_STATS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
+import { clearRule, hasSecondBoss, living, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
-/** Chip stacks as [x, y] fractions of the arena measured from its centre, then radius. */
-const LAYOUTS: readonly (readonly [number, number, number])[][] = [
+/** A circle [x, y, r] in px from the middle of the arena. */
+type Stack = readonly [number, number, number];
+
+/** A straight run of touching stacks from one end to the other: cover to fight round, too short to trap anyone. */
+function wall(x1: number, y1: number, x2: number, y2: number, r: number): Stack[] {
+  const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / (r * 1.5));
+  return Array.from({ length: n + 1 }, (_, i) => [x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n, r] as const);
+}
+
+/** Both halves of a layout that is the same turned upside down. */
+const turned = (half: readonly Stack[]): Stack[] => [...half, ...half.map(([x, y, r]) => [-x, -y, r] as const)];
+
+/**
+ * Each asks something different of the player. Every one keeps the middle clear and leaves a way past every stack
+ * that the largest of the staff fits through (tests/enemies.test.ts checks both).
+ */
+const LAYOUTS: readonly (readonly Stack[])[] = [
+  // Open floor, then pillars to break line of sight.
   [],
-  [[-0.28, -0.25, 42], [0.28, -0.25, 42], [-0.28, 0.25, 42], [0.28, 0.25, 42]],
-  [[-0.25, 0, 55], [0.25, 0, 55]],
-  [[0, -0.3, 48], [0, 0.3, 48]],
-  [[-0.3, 0, 40], [0.3, 0, 40], [0, -0.3, 32], [0, 0.3, 32]],
-  [[-0.3, -0.27, 32], [0.3, -0.27, 32], [-0.3, 0.27, 32], [0.3, 0.27, 32], [-0.18, 0, 28], [0.18, 0, 28]],
-  [[-0.18, -0.21, 30], [0.18, -0.21, 30], [-0.18, 0.21, 30], [0.18, 0.21, 30], [0, -0.38, 40]],
-  [[-0.32, -0.28, 34], [0.32, -0.28, 34], [-0.32, 0.28, 34], [0.32, 0.28, 34], [-0.36, 0, 28], [0.36, 0, 28], [0, -0.32, 44]],
+  turned([[-360, -200, 42], [360, -200, 42]]),
+  turned([[-320, 0, 55]]),
+  turned([[0, -240, 48]]),
+  turned([[-380, 0, 40], [0, -240, 32]]),
+  // Gates: doors at the sides and in the middle of two walls.
+  turned([...wall(-270, -250, -270, -120, 30), ...wall(-270, 120, -270, 250, 30)]),
+  // Lanes: a long sight line down the middle, cover above and below it.
+  turned(wall(-170, -170, 170, -170, 28)),
+  // Slants: a diagonal screen on two corners, a pillar on the others.
+  turned([...wall(-400, -220, -270, -130, 28), [300, -210, 40]]),
+  // Scatter: small cover everywhere, nowhere safe for long.
+  turned([[-400, -220, 32], [-230, 0, 28], [-400, 220, 32], [0, -300, 36], [-140, -180, 28]]),
 ];
+/** How many of the first layouts the opening rows are taught with. */
+const SIMPLE = 5;
 
-/** Fills w.obstacles with a layout for this room. Boss rooms stay mostly open. */
+/** Fills w.obstacles with a layout for this room, either way round. Boss rooms stay mostly open. */
 export function layoutObstacles(w: World): Obstacle[] {
-  const layout = w.kind === 'boss' ? LAYOUTS[int(w, 0, 1)]! : pick(w, LAYOUTS);
-  w.obstacles = layout.map(([fx, fy, r]) => ({
-    id: w.nextId++, x: w.arena.w * (0.5 + fx), y: w.arena.h * (0.5 + fy), r, hp: r, maxHp: r, dead: false,
+  const layout = w.kind === 'boss' ? LAYOUTS[int(w, 0, 1)]! : pick(w, w.depth <= 2 ? LAYOUTS.slice(0, SIMPLE) : LAYOUTS);
+  const flip = chance(w, 0.5) ? -1 : 1;
+  w.obstacles = layout.map(([x, y, r]) => ({
+    id: w.nextId++, x: w.arena.w / 2 + x * flip, y: w.arena.h / 2 + y, r, hp: r, maxHp: r, dead: false,
   }));
   return w.obstacles;
 }
@@ -77,6 +101,8 @@ function spawnWave(w: World, api: CombatApi): void {
   const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * w.depth) * WAVES.actBudget[w.run.act - 1]!;
   let budget = (WAVES.opening[w.depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
   if (elite) budget *= WAVES.eliteBudget;
+  const objective = objectiveOf(w);
+  if (objective) budget *= OBJECTIVES[objective].budget;
   const before = living(w);
   // The second elite arrives with the second wave, deep enough into the run.
   if (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8))) {
@@ -99,9 +125,103 @@ function spawnWave(w: World, api: CombatApi): void {
   w.events.push({ t: 'wave', wave: w.wave, waves: w.waves });
 }
 
+// ---------- Objectives ----------
+
+export type Objective = 'hold' | 'hunt' | 'debt';
+/** As stored in w.director.objective; 0 is a room that only wants clearing. */
+const OBJECTIVE_IDS: readonly (Objective | null)[] = [null, 'hold', 'hunt', 'debt'];
+const BANNERS: Record<Objective, { name: string; text: (left: number) => string }> = {
+  hold: { name: 'Hold the light', text: (left) => `Stand in the spotlight. Time runs there even when you do not. ${left}s to go.` },
+  hunt: { name: 'Hunt the mark', text: () => 'Kill the marked croupier and the room is yours.' },
+  debt: { name: 'Run out the debt', text: (left) => `Survive. The clock only runs while time does. ${left}s owed.` },
+};
+
+/** What a room asks for besides clearing it. Fixed by the seed and the room, so a map may show it beforehand. */
+export function objectiveFor(run: Pick<RunState, 'seed' | 'act'>, node: Pick<MapNode, 'id' | 'row' | 'kind'>): Objective | null {
+  if (node.kind !== 'fight' || (run.act === 1 && node.row < OBJECTIVES.fromRow)) return null;
+  const seed = { rng: hashSeed(`${run.seed}:${run.act}:${node.id}:objective`) };
+  return random(seed) < OBJECTIVES.chance ? OBJECTIVE_IDS[int(seed, 1, 3)]! : null;
+}
+
+export const objectiveOf = (w: World): Objective | null => OBJECTIVE_IDS[w.director.objective ?? 0]!;
+
+/** True while the player stands in the spotlight of a Hold room, where time does not wait for them. */
+export const spotlit = (w: World): boolean =>
+  w.status === 'fighting' && objectiveOf(w) === 'hold' && Math.hypot(w.player.x - w.director.sx!, w.player.y - w.director.sy!) < w.director.sr!;
+
+/** Puts the light somewhere open, a short walk from the player. */
+function moveLight(w: World): void {
+  const t = OBJECTIVES.hold;
+  const p = w.player;
+  let best = { x: w.arena.w / 2, y: w.arena.h / 2 };
+  for (let i = 0; i < 40; i++) {
+    const at = { x: range(w, t.margin, w.arena.w - t.margin), y: range(w, t.margin, w.arena.h - t.margin) };
+    const d = Math.hypot(at.x - p.x, at.y - p.y);
+    if (d < t.near || d > t.far || w.obstacles.some((o) => !o.dead && Math.hypot(o.x - at.x, o.y - at.y) < o.r + 40)) continue;
+    best = at;
+    break;
+  }
+  w.director.sx = best.x;
+  w.director.sy = best.y;
+}
+
+function banner(w: World): void {
+  const kind = objectiveOf(w)!;
+  const left = Math.max(0, Math.ceil(w.director.goal! - w.director.held!));
+  const { name, text } = BANNERS[kind];
+  const line = text(left);
+  if (w.rule?.text === line) return;
+  const first = !w.rule;
+  w.rule = { id: `obj:${kind}`, name, text: line, t: left };
+  // Announced once; after that only the count changes.
+  if (first) w.events.push({ t: 'rule', rule: w.rule });
+}
+
+function spawnMark(w: World, api: CombatApi): void {
+  const p = spawnPoint(w, ENEMY_STATS.croupier.r * AI.elite.r, { x: w.arena.w - w.player.x, y: w.arena.h - w.player.y });
+  const mark = api.spawnEnemy(w, 'croupier', p.x, p.y, { elite: true, hpScale: OBJECTIVES.hunt.hp, spawnT: AI.spawnT });
+  mark.data.mark = 1;
+  w.director.mark = mark.id;
+}
+
+function objectiveRoom(w: World, api: CombatApi, dt: number): boolean {
+  const kind = objectiveOf(w)!;
+  const d = w.director;
+  const alive = living(w);
+  d.t! += dt;
+  const thinned = alive <= Math.floor(d.last! * WAVES.remain) && d.t! >= WAVES.breather;
+  const due = d.sent === 0 ? d.t! >= WAVES.firstDelay : thinned || d.t! >= OBJECTIVES.timeout;
+  if (due && d.sent! < OBJECTIVES.waves && alive < OBJECTIVES.crowd) {
+    // The wave counter stays at one of one: how long the room lasts is up to the objective.
+    w.wave = 0;
+    spawnWave(w, api);
+    if (kind === 'hunt' && d.sent === 0) spawnMark(w, api);
+    d.sent!++;
+  }
+  if (d.sent === 0) return false;
+
+  if (kind === 'debt') d.held! += dt;
+  else if (kind === 'hold' && spotlit(w)) {
+    d.held! += dt;
+    if (d.held! >= d.moveAt! && d.held! < d.goal! - 2) {
+      d.moveAt! += OBJECTIVES.hold.move;
+      moveLight(w);
+    }
+  }
+  const done = kind === 'hunt' ? !w.enemies.some((e) => e.id === d.mark && !e.dead) : d.held! >= d.goal!;
+  if (!done) {
+    banner(w);
+    return false;
+  }
+  // The table is satisfied: whoever is left walks out.
+  for (const e of w.enemies) e.dead = true;
+  clearRule(w);
+  return true;
+}
+
 function spawnBoss(w: World, api: CombatApi): void {
   const kind = BOSSES[w.run.act - 1]!;
-  const xs = kind === 'snakeEyes' ? [0.28, 0.72] : [0.5];
+  const xs = kind === 'snakeEyes' && !hasSecondBoss(w.run) ? [0.28, 0.72] : [0.5];
   const made = xs.map((fx) => {
     const p = spawnPoint(w, BOSS_STATS[kind].r, { x: w.arena.w * fx, y: w.arena.h * 0.16 }, 50);
     return api.spawnEnemy(w, kind, p.x, p.y, { spawnT: AI.spawnT });
@@ -141,12 +261,26 @@ export const director: DirectorModule = {
     if (w.kind === 'boss') {
       w.waves = 1;
       spawnBoss(w, api);
-    } else w.waves = WAVES.opening[w.depth - 1]?.[0] ?? (w.kind === 'elite' ? WAVES.eliteCount : WAVES.count);
+      return;
+    }
+    w.waves = WAVES.opening[w.depth - 1]?.[0] ?? (w.kind === 'elite' ? WAVES.eliteCount : WAVES.count);
+    const kind = objectiveFor(w.run, { id: w.run.nodeId ?? -1, row: (w.depth - 1) % SCALE.rowsPerAct, kind: w.kind });
+    if (!kind) return;
+    w.waves = 1;
+    Object.assign(w.director, {
+      objective: OBJECTIVE_IDS.indexOf(kind), sent: 0, held: 0,
+      goal: kind === 'hunt' ? 0 : OBJECTIVES[kind].goal[w.run.act - 1]!,
+    });
+    if (kind === 'hold') {
+      Object.assign(w.director, { sr: OBJECTIVES.hold.r, moveAt: OBJECTIVES.hold.move });
+      moveLight(w);
+    }
   },
 
   update(w, api, dt) {
     const pending = stepBlasts(w, api, dt);
     if (w.kind === 'boss') return bossRoom(w, api, dt);
+    if (w.director.objective) return objectiveRoom(w, api, dt);
     const alive = living(w);
     w.director.t! += dt;
     if (w.wave >= w.waves) return alive === 0 && !pending;

@@ -10,7 +10,7 @@ const cards = (text: string): Card[] =>
   text.split(' ').map((s, i) => ({ id: i + 1, rank: RANKS[s[0]!]!, suit: s[1] as Suit, foil: s[2] ? FOILS[s[2]]! : null }));
 
 const run = (): RunState => ({
-  version: 1, seed: 't', rng: 1, daily: false, character: 'gunslinger', stake: 0, act: 1,
+  version: 2, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [], seed: 't', rng: 1, daily: false, character: 'gunslinger', stake: 0, act: 1,
   map: { act: 1, rows: 6, nodes: [] }, nodeId: null, visited: [], hp: 6, maxHp: 6, blood: 0, gold: 0,
   deck: [], nextCardId: 100, vices: [], viceSlots: 6,
   handLevels: Object.fromEntries(HAND_ORDER.map((h) => [h, 1])) as Record<HandType, number>,

@@ -1,14 +1,14 @@
 // Rest stops, and the card picks that rests, shops and events hand to the UI.
 import { hashSeed, pick } from '../shared/rng';
 import type { CardPick, EventChoice, EventOutcome, Foil, RunState } from '../shared/types';
-import { FOILS, foilName, foilText } from './rewards';
+import { foilName, foilsFor, foilText } from './rewards';
 import { MIN_DECK } from './shop';
 import { healAfterStake } from './stakes';
 
 const REST_HEAL = 2;
 
 /** Fixed per room, so the offer can be named before it is chosen without spending randomness. */
-const restFoil = (run: RunState): Foil => pick({ rng: hashSeed(`${run.seed}:${run.act}:${run.nodeId}:rest`) }, FOILS);
+const restFoil = (run: RunState): Foil => pick({ rng: hashSeed(`${run.seed}:${run.act}:${run.nodeId}:rest`) }, foilsFor(run));
 
 export function restOptions(run: RunState): EventChoice[] {
   const heal = healAfterStake(run, REST_HEAL);
@@ -42,13 +42,16 @@ export function resolvePick(run: RunState, cardPick: CardPick, cardId: number): 
   if (!card) return;
   switch (cardPick.action) {
     case 'remove':
-      if (run.deck.length > MIN_DECK) run.deck.splice(i, 1);
+      if (run.deck.length > MIN_DECK) {
+        run.deck.splice(i, 1);
+        run.tally.removed = (run.tally.removed ?? 0) + 1;
+      }
       break;
     case 'duplicate':
       run.deck.push({ ...card, id: run.nextCardId++ });
       break;
     case 'foil':
-      card.foil = cardPick.foil ?? pick(run, FOILS);
+      card.foil = cardPick.foil ?? pick(run, foilsFor(run));
       break;
   }
 }

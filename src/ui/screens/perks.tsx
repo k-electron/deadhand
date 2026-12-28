@@ -9,9 +9,9 @@ export function Perks() {
   return (
     <Screen
       name="perks"
-      title="Perks"
-      sub="Paid in markers. Dying earns them too."
-      onBack={() => game.goto('title')}
+      title="Ledger"
+      sub="Perks, paid in markers. Dying earns them too."
+      onBack={() => game.goto('parlour')}
       aside={<Stat icon="token" value={meta.markers} label="markers" />}
     >
       <ul class="perk-grid">

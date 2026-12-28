@@ -1,9 +1,10 @@
 // UI harness: the real screens over a fake GameController. Open /dev/ui.html?screen=combat
-// Screens: title setup perks codex map reward shop rest event end won combat pause settings pick deck menu
+// Screens: title setup perks codex board map reward shop rest event end won combat pause settings pick deck menu
 // Flags: touch=1 boss=1 rule=1 tutorial=1 fresh=1 frozen=1 still=1
 import { batch, signal } from '@preact/signals';
 import type { GameController, HudFrame, Screen } from '../src/game/contracts';
 import * as runApi from '../src/run/run';
+import { loadMeta } from '../src/run/save';
 import { VICES } from '../src/run/vices';
 import { bestHand, scoreHand } from '../src/sim/hands';
 import type { Card, CardPick, Enemy, GameEvent, MetaState, RunState, Settings, World } from '../src/shared/types';
@@ -16,7 +17,7 @@ const log: string[] = [];
 const note = (s: string): void => { log.push(s); };
 
 const meta = signal<MetaState>({
-  version: 1,
+  ...loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} }),
   markers: 34,
   perks: { nest_egg: 1, long_arms: 3 },
   characters: ['gunslinger', 'counter'],
@@ -158,11 +159,16 @@ function startCombat(): void {
 }
 
 const game: GameController = {
-  screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice: signal(null), pick,
+  screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice: signal(null), pick, unlocks: signal([]),
+  pinContract(id) { note(`pin ${id}`); },
+  restoreRoom(id) { note(`restore ${id}`); },
+  pour(id) { note(`pour ${id}`); },
+  fitGrip(id) { note(`grip ${id}`); },
+  hear() {},
   goto(id) { pick.value = null; paused.value = false; show({ id }); },
   startRun(o) { note(`startRun ${JSON.stringify(o)}`); run.value = runApi.newRun({ ...o, seed: o.seed ?? 'HARNESS', daily: !!o.daily, meta: meta.value }); rev.value++; show({ id: 'map' }); },
   continueRun() { show({ id: 'map' }); },
-  abandonRun() { paused.value = false; show({ id: 'end', won: false, markers: 9, unlocked: [] }); },
+  abandonRun() { paused.value = false; show({ id: 'end', won: false, markers: 9, unlocked: [], done: [] }); },
   chooseNode(id) { note(`chooseNode ${id}`); startCombat(); },
   takeReward(i) { note(`takeReward ${i}`); show({ id: 'map' }); },
   leave() { note('leave'); show({ id: 'map' }); },
@@ -258,7 +264,7 @@ mountUi(document.getElementById('ui')!, game);
 
 const r = run.value;
 switch (which) {
-  case 'setup': case 'perks': case 'codex': show({ id: which }); break;
+  case 'setup': case 'perks': case 'codex': case 'board': case 'parlour': case 'bar': case 'gunsmith': show({ id: which }); break;
   case 'map': show({ id: 'map' }); break;
   case 'reward': {
     const node = r.map.nodes.find((n) => n.id === r.nodeId)!;
@@ -273,7 +279,7 @@ switch (which) {
   case 'end': case 'won':
     r.stats = { kills: 214, handsPlayed: 63, bestHit: 4820, goldEarned: 388, damageTaken: 11, roomsCleared: 14, worldTime: 512, realTime: 1490, handCounts: { pair: 21, flush: 9 } };
     r.act = which === 'won' ? 3 : 2;
-    show({ id: 'end', won: which === 'won', markers: 47, unlocked: which === 'won' ? ['Stake 2: House Prices', 'The Cheat'] : ['The Widow'] });
+    show({ id: 'end', won: which === 'won', markers: 47, unlocked: which === 'won' ? ['Stake 2: House Prices'] : [], done: ['widow', 'spent'] });
     break;
   case 'combat': case 'pause':
     startCombat();

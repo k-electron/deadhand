@@ -267,6 +267,7 @@ describe('characters, stakes, perks and settling', () => {
     expect(meta.stakes.gunslinger).toBe(1);
     expect(meta.daily['2026-12-28']).toBeGreaterThan(0);
     expect(meta.wins).toBe(1);
-    expect(result.unlocked).toHaveLength(4);
+    expect(result.unlocked).toEqual(['Stake 1: Short Change']);
+    expect(result.done).toEqual(['counter', 'widow', 'cheat']);
   });
 });

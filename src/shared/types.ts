@@ -33,6 +33,7 @@ export interface HandScore {
 // ---------- Run (everything that survives between rooms) ----------
 
 export type CharacterId = 'gunslinger' | 'counter' | 'widow' | 'cheat';
+export type SidearmId = 'peacemaker' | 'sawedoff' | 'derringer' | 'rifle' | 'twins' | 'letter';
 export type VoucherId = string;
 export interface OwnedVice { id: string; /** Free counter for vices that grow. */ n: number }
 
@@ -47,7 +48,21 @@ export interface MapNode { id: number; row: number; col: number; kind: NodeKind;
 export interface ActMap { act: 1 | 2 | 3; rows: number; nodes: MapNode[] }
 
 export interface RunState {
-  version: 1;
+  version: 2;
+  sidearm: SidearmId;
+  /** Starting deck chosen for the character; 'standard' is the character's own. */
+  deckId: string;
+  /** Whether the character's mastery side-grade is in play. */
+  sidegrade: boolean;
+  /** The Bar's drink and the Gunsmith's grip, or null. */
+  drink: string | null;
+  grip: string | null;
+  /** Reward keys (`vice:id`, `event:id`, `foil:id`) kept out of this run's pools. */
+  locked: string[];
+  /** Counters for contracts and mastery; see run/contracts.ts. */
+  tally: Record<string, number>;
+  /** Contract ids completed during this run. */
+  done: string[];
   seed: string;
   /** Serialisable RNG state; see shared/rng.ts. */
   rng: number;
@@ -312,8 +327,39 @@ export type GameEvent =
 
 // ---------- Meta progress and settings ----------
 
+/** One finished run, newest first in the Library. */
+export interface RunRecord {
+  character: CharacterId; sidearm: SidearmId; stake: number; won: boolean; daily: boolean;
+  act: number; rooms: number; bestHit: number; seed: string;
+  /** Enemy or boss kind that ended it, or null for a win or a walk-out. */
+  killer: EnemyKind | BossKind | null;
+}
+
+/** What was picked at setup last, offered again next time. */
+export interface Loadout { character: CharacterId; sidearm: SidearmId; deckId: string; sidegrade: boolean }
+
 export interface MetaState {
-  version: 1;
+  version: 2;
+  /** Reward keys the player owns: `vice:id`, `sidearm:id`, `foil:id`, `event:id`, `deck:id`, `drink:id`. */
+  unlocked: string[];
+  /** Completed contract ids. */
+  contracts: string[];
+  /** Best value reached on each open contract. */
+  progress: Record<string, number>;
+  /** Up to three contracts the player keeps in view. */
+  pinned: string[];
+  /** Career counters, such as kills and runs played. */
+  totals: Record<string, number>;
+  /** Mastery experience per character. */
+  mastery: Partial<Record<CharacterId, number>>;
+  /** Restored Parlour rooms. */
+  rooms: string[];
+  drink: string | null;
+  grip: string | null;
+  last: Loadout;
+  history: RunRecord[];
+  /** Parlour lines already said, so none repeats until the rest are used. */
+  heard: string[];
   markers: number;
   perks: Record<string, number>;
   characters: CharacterId[];

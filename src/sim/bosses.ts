@@ -1,9 +1,10 @@
 // Boss AI, plus the movement and bullet primitives that enemies.ts and director.ts share
 // (they live here so the imports only ever point one way).
 import type { BossKind, Bullet, Enemy, HandType, HouseRule, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
-import { chance, int, pick, range } from '../shared/rng';
+import { chance, hashSeed, int, pick, range } from '../shared/rng';
 import type { CombatApi } from './api';
 import { AI, BOSS, BOSS_STATS, SCALE, WAVES, bulletScale, tempo } from './enemyConfig';
+import { segmentDistSq } from './collide';
 
 const TAU = Math.PI * 2;
 
@@ -39,8 +40,70 @@ export const stop = (e: Enemy): void => {
   e.vy = 0;
 };
 
-/** Heads for a point, sliding around chip stacks. */
+const CELL = 32;
+/** Scratch for the route search, reused to keep the step free of allocation. */
+const from = new Int16Array(4096);
+const queue = new Int16Array(4096);
+
+/** The first chip stack a body of radius `r` would walk into on the straight line, if any. */
+function inTheWay(w: World, a: Vec, b: Vec, r: number): boolean {
+  return w.obstacles.some((o) => !o.dead && segmentDistSq(o.x, o.y, a.x, a.y, b.x, b.y) < (o.r + r * 0.8) ** 2);
+}
+
+/**
+ * The next point on a way round the cover to `to`: a breadth-first search over a coarse grid from the goal back to the
+ * walker, then the furthest step of it that can be walked straight. Null when there is no way.
+ */
+export function detour(w: World, at: Vec, to: Vec, r: number): Vec | null {
+  const cols = Math.ceil(w.arena.w / CELL);
+  const rows = Math.ceil(w.arena.h / CELL);
+  const cell = (p: Vec): number => clamp(Math.floor(p.y / CELL), 0, rows - 1) * cols + clamp(Math.floor(p.x / CELL), 0, cols - 1);
+  const centre = (i: number): Vec => ({ x: ((i % cols) + 0.5) * CELL, y: (Math.floor(i / cols) + 0.5) * CELL });
+  const open = (i: number): boolean => {
+    const x = ((i % cols) + 0.5) * CELL;
+    const y = (Math.floor(i / cols) + 0.5) * CELL;
+    return w.obstacles.every((o) => o.dead || (o.x - x) ** 2 + (o.y - y) ** 2 >= (o.r + r * 0.8) ** 2);
+  };
+  const start = cell(to);
+  const goal = cell(at);
+  from.fill(-1, 0, cols * rows);
+  from[start] = start;
+  queue[0] = start;
+  for (let head = 0, tail = 1; head < tail; head++) {
+    const i = queue[head]!;
+    if (i === goal) {
+      // Walk back towards the target for as long as the straight line stays clear.
+      let step = from[i]!;
+      let best = centre(step);
+      for (let n = 0; n < 12 && !inTheWay(w, at, centre(step), r); n++) {
+        best = centre(step);
+        step = from[step]!;
+      }
+      return best;
+    }
+    const x = i % cols;
+    for (const next of [x > 0 ? i - 1 : -1, x < cols - 1 ? i + 1 : -1, i - cols, i + cols]) {
+      if (next < 0 || next >= cols * rows || from[next] !== -1 || (next !== goal && !open(next))) continue;
+      from[next] = i;
+      queue[tail++] = next;
+    }
+  }
+  return null;
+}
+
+/** Heads for a point, going round walls of chip stacks and sliding past single ones. */
 export function steer(w: World, e: Enemy, tx: number, ty: number, speed: number): void {
+  if (inTheWay(w, e, { x: tx, y: ty }, e.r)) {
+    // A route is worth keeping for a moment: searching every step for every walker is wasted work.
+    if (!(w.time < e.data.routeT!) || Math.hypot(e.data.wx! - e.x, e.data.wy! - e.y) < CELL / 2) {
+      const next = detour(w, e, { x: tx, y: ty }, e.r);
+      e.data.wx = next?.x ?? tx;
+      e.data.wy = next?.y ?? ty;
+      e.data.routeT = w.time + 0.25;
+    }
+    tx = e.data.wx!;
+    ty = e.data.wy!;
+  }
   let dx = tx - e.x;
   let dy = ty - e.y;
   const d = Math.hypot(dx, dy);
@@ -458,11 +521,82 @@ const HOUSE: Record<string, Pattern> = {
   },
 };
 
+/** The Pilot works his river: currents cross the deck, and you ride the gaps. */
+const PILOT: Record<string, Pattern> = {
+  current: {
+    name: 'pilot:current', windup: 1, fire: 3.4,
+    start: ({ w, e }) => {
+      e.data.side = w.player.x < w.arena.w / 2 ? 1 : 0;
+      e.data.gap = w.player.y;
+    },
+    tick: (c) => {
+      const { w, e } = c;
+      volleys(e, 1.3, 2 + Math.min(phase(e), 1), () => {
+        e.data.gap = clamp(e.data.gap! + range(w, -190, 190), 100, w.arena.h - 100);
+        wall(c, e.data.side as Side, e.data.gap);
+      });
+    },
+  },
+  wheel: {
+    name: 'pilot:wheel', windup: 0.8, fire: 2.6,
+    tick: (c) => spiral(c, 4 + phase(c.e), 0.16, 16, 0.11, 155, 'pellet'),
+  },
+  horn: {
+    name: 'pilot:horn', windup: 0.8, fire: 2,
+    tick: ({ w, api, e }) => volleys(e, 0.65, 3 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e), 5, 0.14, 205)),
+  },
+};
+
+/** The Bookmaker runs a race: lanes fill, one stays open, and he rides you down between heats. */
+const BOOKMAKER: Record<string, Pattern> = {
+  heats: {
+    name: 'bookmaker:heats', windup: 1.1, fire: 3.6,
+    start: ({ w, e }) => {
+      e.data.side = w.player.x < w.arena.w / 2 ? 1 : 0;
+      e.data.lane = int(w, 0, 4);
+    },
+    tick: (c) => {
+      const { w, api, e } = c;
+      const tall = w.arena.h / 5;
+      volleys(e, 1.2, 3, () => {
+        // The open lane moves one over at most, so it can always be reached.
+        e.data.lane = clamp(e.data.lane! + int(w, -1, 1), 0, 4);
+        for (let lane = 0; lane < 5; lane++) {
+          if (lane === e.data.lane) continue;
+          for (let n = 0; n < 3; n++) {
+            shoot(w, api, e.data.side ? w.arena.w - 8 : 8, (lane + 0.25 + n * 0.25) * tall, e.data.side ? Math.PI : 0, 240, 'slug', 7, 8);
+          }
+        }
+      });
+    },
+  },
+  odds: {
+    name: 'bookmaker:odds', windup: 0.8, fire: 2.2,
+    tick: ({ w, api, e }) => volleys(e, 0.4, 5 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 240) : aimed(w, e), 3 + (k % 2) * 2, 0.12, 240)),
+  },
+  finish: { name: 'bookmaker:finish', windup: 0.8, fire: 0.45, dashes: 3 },
+  runners: {
+    name: 'bookmaker:runners', windup: 0.9, fire: 0.4,
+    start: ({ w, api, e }) => {
+      for (let i = 0; i < 3 + phase(e) && living(w) <= BOSS.maxAdds; i++) spawnAdd(w, api, i ? 'chip' : 'die', 16, e);
+    },
+  },
+};
+
+/** The second boss of an act, kept under the first one's kind until it can have its own. */
+const SECOND: Partial<Record<BossKind, Record<string, Pattern>>> = { dealer: PILOT, snakeEyes: BOOKMAKER };
+
 const DEALER_DECK = [['fan', 'rings', 'dealt'], ['fan', 'rings', 'dealt', 'riffle', 'summon'], ['fan', 'rings', 'dealt', 'riffle', 'summon']];
 const HOUSE_DECK = [['roulette', 'shuffle', 'wall'], ['roulette', 'shuffle', 'wall', 'grid', 'summon'], ['roulette', 'wall', 'grid', 'jackpot', 'summon']];
 const DECKS: Record<BossKind, Record<string, Pattern>> = { dealer: DEALER, snakeEyes: DIE, house: HOUSE };
+const patterns = (e: Enemy): Record<string, Pattern> => (e.data.alt ? SECOND[e.kind as BossKind]! : DECKS[e.kind as BossKind]);
 
 // ---------- Behaviour ----------
+
+/** Whether this act is run by its second boss. Fixed by the seed, so a map may say so beforehand. */
+export function hasSecondBoss(run: Pick<World['run'], 'seed' | 'act'>): boolean {
+  return BOSS.alternates && run.act < 3 && chance({ rng: hashSeed(`${run.seed}:${run.act}:boss`) }, BOSS.alternate.chance);
+}
 
 export function initBoss(w: World, e: Enemy): void {
   const s = BOSS_STATS[e.kind as BossKind];
@@ -471,8 +605,12 @@ export function initBoss(w: World, e: Enemy): void {
   e.maxHp = e.hp = Math.round(s.hp * (1 + SCALE.hpPerStake * w.run.stake));
   e.data.phase = 0;
   e.data.ruleCd = 7;
+  if (hasSecondBoss(w.run) && SECOND[e.kind as BossKind]) {
+    e.data.alt = 1;
+    if (e.kind === 'snakeEyes') e.maxHp = e.hp = Math.round(BOSS.alternate.bookmakerHp * (1 + SCALE.hpPerStake * w.run.stake));
+  }
   // Split between the two dice.
-  e.gold = Math.round((AI.gold.boss + AI.gold.bossPerAct * w.run.act) / (e.kind === 'snakeEyes' ? 2 : 1));
+  e.gold = Math.round((AI.gold.boss + AI.gold.bossPerAct * w.run.act) / (e.kind === 'snakeEyes' && !e.data.alt ? 2 : 1));
   enter(e, 'spawn', AI.spawnT);
 }
 
@@ -487,30 +625,30 @@ const partnerOf = (w: World, e: Enemy): Enemy | undefined => w.enemies.find((o) 
 
 function phaseFor(w: World, e: Enemy): number {
   const f = e.hp / e.maxHp;
-  if (e.kind === 'snakeEyes') return !partnerOf(w, e) ? 2 : f < BOSS.snake.secondPhase ? 1 : 0;
+  if (e.kind === 'snakeEyes' && !e.data.alt) return !partnerOf(w, e) ? 2 : f < BOSS.snake.secondPhase ? 1 : 0;
   return BOSS.phases.filter((t) => f <= t).length;
 }
 
 const haste = (e: Enemy): number =>
-  e.kind === 'snakeEyes' && phase(e) === 2 ? BOSS.snake.enrageHaste : BOSS.phaseHaste[phase(e)]!;
+  e.kind === 'snakeEyes' && !e.data.alt && phase(e) === 2 ? BOSS.snake.enrageHaste : BOSS.phaseHaste[phase(e)]!;
 
 function begin(c: Ctx, id: string): void {
   const { w, e } = c;
-  const p = DECKS[e.kind as BossKind][id]!;
-  e.data.pattern = Object.keys(DECKS[e.kind as BossKind]).indexOf(id);
+  const p = patterns(e)[id]!;
+  e.data.pattern = Object.keys(patterns(e)).indexOf(id);
   e.data.dashes = p.dashes ?? 0;
   aimed(w, e);
   enter(e, 'windup', Math.max(0.7, p.windup));
   telegraph(w, e, p.name);
 }
 
-const patternOf = (e: Enemy): Pattern => Object.values(DECKS[e.kind as BossKind])[e.data.pattern!]!;
+const patternOf = (e: Enemy): Pattern => Object.values(patterns(e))[e.data.pattern!]!;
 
 function choose(c: Ctx): void {
   const { w, e } = c;
   if (e.kind === 'house' && !w.rule && e.data.ruleCd! <= 0) return begin(c, 'edict');
-  const deck = (e.kind === 'house' ? HOUSE_DECK : DEALER_DECK)[phase(e)]!;
-  const ids = Object.keys(DECKS[e.kind as BossKind]);
+  const ids = Object.keys(patterns(e));
+  const deck = e.data.alt ? ids : (e.kind === 'house' ? HOUSE_DECK : DEALER_DECK)[phase(e)]!;
   const fresh = deck.filter((id) => ids.indexOf(id) !== e.data.pattern);
   begin(c, pick(w, fresh));
 }
@@ -573,7 +711,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   if (e.state === 'idle') {
     drift(c);
     if (e.stateT > 0) return;
-    if (e.kind === 'snakeEyes') roll(c);
+    if (e.kind === 'snakeEyes' && !e.data.alt) roll(c);
     else choose(c);
   } else if (e.state === 'windup') {
     stop(e);
@@ -594,6 +732,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     patternOf(e).tick?.(c);
     if (e.stateT <= 0) enter(e, 'recover', BOSS.recover[e.kind as BossKind] * haste(e));
   } else if (e.state === 'dash') {
+    const p = patternOf(e);
     e.vx = Math.cos(e.angle) * 520;
     e.vy = Math.sin(e.angle) * 520;
     if (e.stateT > 0) return;
@@ -602,7 +741,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     e.data.dashes!--;
     if (e.data.dashes! > 0) {
       enter(e, 'windup', 0.7);
-      telegraph(w, e, 'snakeEyes:dash');
+      telegraph(w, e, p.name);
     } else enter(e, 'recover', BOSS.recover[e.kind as BossKind] * haste(e));
   } else {
     stop(e);

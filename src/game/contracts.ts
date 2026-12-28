@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
+import type { MasteryGain } from '../run/mastery';
 import type {
-  CardPick, CharacterId, EventOutcome, EventView, GameEvent, MetaState, Offer, RunState, Settings, ShopState, Vec, World,
+  CardPick, CharacterId, EventOutcome, EventView, GameEvent, MetaState, Offer, RunState, Settings, ShopState, SidearmId, Vec, World,
 } from '../shared/types';
 
 export interface GameRenderer {
@@ -29,13 +30,20 @@ export type Screen =
   | { id: 'setup' }
   | { id: 'perks' }
   | { id: 'codex' }
+  | { id: 'board' }
+  | { id: 'parlour' }
+  | { id: 'bar' }
+  | { id: 'gunsmith' }
   | { id: 'map' }
   | { id: 'combat' }
   | { id: 'reward'; gold: number; choices: Offer[]; taken: boolean; message?: string }
   | { id: 'shop'; shop: ShopState; message?: string }
   | { id: 'rest'; outcome?: EventOutcome }
   | { id: 'event'; event: EventView; outcome?: EventOutcome }
-  | { id: 'end'; won: boolean; markers: number; unlocked: string[] };
+  | { id: 'end'; won: boolean; markers: number; unlocked: string[]; done: string[]; mastery?: MasteryGain | null };
+
+/** A contract just completed, for the toast. */
+export interface Unlock { id: string; name: string; prize: string; markers: number }
 
 /** What combat HUD components read each frame. A fresh object per frame; keep components cheap. */
 export interface HudFrame { world: World; tick: number }
@@ -59,8 +67,17 @@ export interface GameController {
   /** Card pick waiting for the player, shown as a modal deck picker over the current screen. */
   pick: ReadonlySignal<CardPick | null>;
 
-  goto(id: 'title' | 'setup' | 'perks' | 'codex'): void;
-  startRun(o: { character: CharacterId; stake: number; seed?: string; daily?: boolean }): void;
+  /** Contracts completed by the last thing that happened; replaced, never appended to. */
+  unlocks: ReadonlySignal<readonly Unlock[]>;
+
+  goto(id: 'title' | 'setup' | 'perks' | 'codex' | 'board' | 'parlour' | 'bar' | 'gunsmith'): void;
+  pinContract(id: string): void;
+  restoreRoom(id: 'bar' | 'gunsmith'): void;
+  pour(drink: string | null): void;
+  fitGrip(grip: string | null): void;
+  /** Marks a line of the Parlour's talk as said. */
+  hear(line: string): void;
+  startRun(o: { character: CharacterId; stake: number; seed?: string; daily?: boolean; sidearm?: SidearmId; deckId?: string; sidegrade?: boolean }): void;
   continueRun(): void;
   abandonRun(): void;
   chooseNode(id: number): void;

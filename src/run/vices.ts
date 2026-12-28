@@ -5,10 +5,8 @@ import type { Card, Rank, Suit, World } from '../shared/types';
 import type { Rarity, ScoreCtx, ViceDef, ViceHooks } from '../sim/api';
 import { TUNING } from '../sim/config';
 
-export type Vice = ViceDef & {
-  /** Contract id that must be completed before the vice can be offered. None are locked yet. */
-  unlock?: string;
-};
+/** Some are earned first: see run/contracts.ts. */
+export type Vice = ViceDef;
 
 export const VICE_PRICE: Record<Rarity, number> = { common: 40, uncommon: 65, rare: 95 };
 
@@ -61,7 +59,7 @@ const COMMON: Vice[] = [
   vice('knuckles', 'Brass Knuckles', 'common', 'fist', 'Pairs and Two Pairs get +8 mult.', {
     score(c) { if (c.type === 'pair' || c.type === 'twoPair') c.mult += 8; },
   }),
-  vice('sawed_off', 'Sawed-Off', 'common', 'shell', 'Three of a Kind and Full House get +60 chips and +3 mult.', {
+  vice('sawed_off', 'Double Barrel', 'common', 'shell', 'Three of a Kind and Full House get +60 chips and +3 mult.', {
     score(c) { if (c.type === 'three' || c.type === 'fullHouse') { c.chips += 60; c.mult += 3; } },
   }),
   vice('razor', 'Straight Razor', 'common', 'knife', 'Straights and Flushes get +50 chips and +5 mult.', {
