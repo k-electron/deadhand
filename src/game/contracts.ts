@@ -1,0 +1,90 @@
+import type { ReadonlySignal } from '@preact/signals';
+import type {
+  CardPick, CharacterId, EventOutcome, EventView, GameEvent, MetaState, Offer, RunState, Settings, ShopState, Vec, World,
+} from '../shared/types';
+
+export interface GameRenderer {
+  /** Called when a room begins or ends (null shows the idle table behind menus). */
+  setWorld(w: World | null): void;
+  /** Draw one frame. realDt drives camera and particles that ignore world time. */
+  frame(w: World | null, events: readonly GameEvent[], realDt: number): void;
+  screenToWorld(x: number, y: number): Vec;
+  worldToScreen(x: number, y: number): Vec;
+  applySettings(s: Settings): void;
+  resize(): void;
+}
+
+export interface GameAudio {
+  /** Must be called from a user gesture before anything is heard. */
+  unlock(): void;
+  /** Once per frame. timeScale muffles and slows the music. */
+  frame(w: World | null, events: readonly GameEvent[], realDt: number): void;
+  ui(sound: 'hover' | 'click' | 'deny' | 'buy' | 'reward' | 'card' | 'victory' | 'defeat'): void;
+  setScene(scene: 'menu' | 'map' | 'fight' | 'elite' | 'boss' | 'shop' | 'end'): void;
+  applySettings(s: Settings): void;
+}
+
+export type Screen =
+  | { id: 'title' }
+  | { id: 'setup' }
+  | { id: 'perks' }
+  | { id: 'codex' }
+  | { id: 'map' }
+  | { id: 'combat' }
+  | { id: 'reward'; gold: number; choices: Offer[]; taken: boolean; message?: string }
+  | { id: 'shop'; shop: ShopState; message?: string }
+  | { id: 'rest'; outcome?: EventOutcome }
+  | { id: 'event'; event: EventView; outcome?: EventOutcome }
+  | { id: 'end'; won: boolean; markers: number; unlocked: string[] };
+
+/** What combat HUD components read each frame. A fresh object per frame; keep components cheap. */
+export interface HudFrame { world: World; tick: number }
+
+/** The UI reads signals and calls actions. It never mutates run, world or meta itself. */
+export interface GameController {
+  screen: ReadonlySignal<Screen>;
+  run: ReadonlySignal<RunState | null>;
+  /** Bumped after every run mutation, since run is mutated in place. Read it to subscribe. */
+  rev: ReadonlySignal<number>;
+  meta: ReadonlySignal<MetaState>;
+  settings: ReadonlySignal<Settings>;
+  hud: ReadonlySignal<HudFrame | null>;
+  /** Recent events for HUD toasts; replaced each frame that has any. */
+  events: ReadonlySignal<readonly GameEvent[]>;
+  paused: ReadonlySignal<boolean>;
+  touch: ReadonlySignal<boolean>;
+  hasSavedRun: ReadonlySignal<boolean>;
+  /** Card pick waiting for the player, shown as a modal deck picker over the current screen. */
+  pick: ReadonlySignal<CardPick | null>;
+
+  goto(id: 'title' | 'setup' | 'perks' | 'codex'): void;
+  startRun(o: { character: CharacterId; stake: number; seed?: string; daily?: boolean }): void;
+  continueRun(): void;
+  abandonRun(): void;
+  chooseNode(id: number): void;
+  takeReward(index: number): void;
+  /** Leaves reward, shop, rest or event for the map (or the next act, or the end screen). */
+  leave(): void;
+  buy(index: number): void;
+  reroll(): void;
+  buyRemoval(): void;
+  sellVice(index: number): void;
+  restChoice(index: number): void;
+  eventChoice(index: number): void;
+  pickCard(cardId: number): void;
+  buyPerk(id: string): void;
+  setPaused(p: boolean): void;
+  setSettings(patch: Partial<Settings>): void;
+  uiSound(s: Parameters<GameAudio['ui']>[0]): void;
+
+  /** Combat actions from clicks and taps; merged into the next FrameInput. */
+  toggleCard(index: number): void;
+  playHand(): void;
+  discardHand(): void;
+  bestHand(): void;
+  clearSelection(): void;
+  sortHand(by: 'rank' | 'suit'): void;
+  dash(): void;
+  /** Touch stick, each -1..1. */
+  setStick(x: number, y: number): void;
+}
