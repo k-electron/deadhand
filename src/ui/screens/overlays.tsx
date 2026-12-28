@@ -125,33 +125,54 @@ export function PickModal({ pick }: { pick: CardPick }) {
   const { game } = useUi();
   void game.rev.value;
   const chosen = useSignal<number | null>(null);
-  const run = game.run.value;
-  if (!run) return null;
+  const real = game.run.value;
+  const draft = game.draft.value;
+  const run = draft ?? real;
+  if (!run || !real) return null;
   const [title, verb] = PICK[pick.action];
   const card = run.deck.find((c) => c.id === chosen.value);
+  /** Has this foil already, so choosing it would change nothing. */
+  const same = (c: Card): boolean => pick.action === 'foil' && !!pick.foil && c.foil === pick.foil;
+  const cost = draft ? [
+    real.gold > draft.gold && `${real.gold - draft.gold} gold`,
+    real.hp > draft.hp && `${real.hp - draft.hp} health`,
+    real.maxHp > draft.maxHp && `${real.maxHp - draft.maxHp} maximum health`,
+  ].filter(Boolean).join(' and ') : '';
   return (
     <Modal title={title} class="deck pick">
       <p class="note">
         {pick.foil ? `${foilName(pick.foil)}: ${foilText(pick.foil)}. ` : ''}
         {pick.count > 1 ? `${pick.count} left to choose.` : 'Choose one.'}
+        {cost && ` Costs ${cost}, paid when you confirm.`}
       </p>
       <ul class="deck-grid">
         {sorted(run.deck).map((c, i) => (
           <li key={c.id}>
-            <button type="button" class={`card-button${chosen.value === c.id ? ' on' : ''}`} aria-pressed={chosen.value === c.id} aria-label={cardLabel(c)} title={cardLabel(c)} data-autofocus={i === 0 || undefined} onClick={() => { game.uiSound('card'); chosen.value = c.id; }}>
+            <button
+              type="button" class={`card-button${chosen.value === c.id ? ' on' : ''}`} aria-pressed={chosen.value === c.id} aria-disabled={same(c) || undefined}
+              aria-label={`${cardLabel(c)}${same(c) ? ', has it already' : ''}`} title={same(c) ? 'Has it already' : cardLabel(c)} data-autofocus={i === 0 || undefined}
+              onClick={() => {
+                if (same(c)) { game.uiSound('deny'); return; }
+                game.uiSound('card');
+                chosen.value = c.id;
+              }}
+            >
               <CardFace card={c} />
             </button>
           </li>
         ))}
       </ul>
-      <Button
-        kind={card ? 'primary' : undefined}
-        class="big confirm-pick"
-        off={!card}
-        onClick={() => { if (card) { chosen.value = null; game.pickCard(card.id); } }}
-      >
-        <Cut text={card ? `${verb} ${cardLabel(card).split(',')[0]!}` : 'Choose a card'} />
-      </Button>
+      <div class="pick-foot">
+        {draft && <Button class="big cancel-pick" onClick={() => game.cancelPick()}><Cut text="Cancel" /></Button>}
+        <Button
+          kind={card ? 'primary' : undefined}
+          class="big confirm-pick"
+          off={!card}
+          onClick={() => { if (card) { chosen.value = null; game.pickCard(card.id); } }}
+        >
+          <Cut text={card ? `${verb} ${cardLabel(card).split(',')[0]!}` : 'Choose a card'} />
+        </Button>
+      </div>
     </Modal>
   );
 }

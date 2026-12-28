@@ -40,6 +40,7 @@ function assert(ok, what) {
   const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
   const button = (name) => page.getByRole('button', { name }).first();
   const saved = () => ev(() => localStorage.getItem('deadhand.run'));
+  const purse = () => ev(() => { const r = window.deadhand.run.value; return JSON.stringify([r.gold, r.hp, r.maxHp, r.deck.length, r.removalsBought]); });
   const step = (name) => console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${name}`);
 
   async function expectScreen(id) {
@@ -203,22 +204,39 @@ function assert(ok, what) {
         await reload('shop');
         assert(await ev((i) => window.deadhand.screen.value.shop.items[i].sold, trick), 'the purchase survives a reload');
         const cut = await ev(() => window.deadhand.run.value.deck.length);
+        const before = await purse();
+        // Nothing is paid for a removal until the card is confirmed: back out by Escape and by the button.
+        for (const back of [() => page.keyboard.press('Escape'), () => button('Cancel').click()]) {
+          await page.getByRole('button', { name: /^Remove a card/ }).click();
+          await page.locator('.pick .card-button').first().click();
+          assert((await purse()) === before, 'choosing costs nothing');
+          await back();
+          await page.locator('.pick').waitFor({ state: 'detached' });
+          assert((await purse()) === before, 'cancel costs nothing');
+        }
         await page.getByRole('button', { name: /^Remove a card/ }).click();
         await page.locator('.pick .card-button').first().click();
+        const gold = await ev(() => window.deadhand.run.value.gold);
+        const price = await ev(() => window.deadhand.screen.value.shop.removalPrice);
         await page.locator('.confirm-pick').click();
         assert((await ev(() => window.deadhand.run.value.deck.length)) === cut - 1, 'removal cuts one card');
+        assert((await ev(() => window.deadhand.run.value.gold)) === gold - price, 'the confirm pays for it');
         await page.getByRole('button', { name: /^Reroll/ }).click();
+      }
+      // Healing is not for sale at full health, and trying costs nothing.
+      const heal = await ev(() => { const d = window.deadhand; const run = d.run.value; run.gold = 900; run.hp = run.maxHp; d.rev.value++; return d.screen.value.shop.items.findIndex((it) => it.offer.kind === 'heal' && !it.sold); });
+      if (heal >= 0) {
+        assert(/not for sale\. You are at full health/.test(await stock.nth(heal).getAttribute('aria-label')), 'the heal says why it is not for sale');
+        await stock.nth(heal).click({ force: true });
+        assert((await ev(() => window.deadhand.run.value.gold)) === 900, 'a refused purchase takes nothing');
       }
       // Buy it out, selling vices as the slots fill.
       for (let i = 0; i < 16; i++) {
-        const want = await ev(() => {
-          const d = window.deadhand;
-          const run = d.run.value;
-          if (run.gold < 300) { run.gold = 900; d.rev.value++; }
-          const items = d.screen.value.shop.items;
-          const full = run.vices.length >= run.viceSlots;
-          const at = items.findIndex((it) => !it.sold && (it.offer.kind !== 'heal' || run.hp < run.maxHp));
-          return { at, full: full && at >= 0 && items[at].offer.kind === 'vice' };
+        await ev(() => { const d = window.deadhand; if (d.run.value.gold < 300) { d.run.value.gold = 900; d.rev.value++; } });
+        const want = await stock.evaluateAll((all) => {
+          const labels = all.map((el) => el.getAttribute('aria-label'));
+          const at = labels.findIndex((l) => l.startsWith('Buy ') || l.includes('No empty vice slot'));
+          return { at, full: at >= 0 && !labels[at].startsWith('Buy ') };
         });
         if (want.at < 0) break;
         if (want.full) await page.getByRole('button', { name: /^Sell / }).first().click();
@@ -238,11 +256,17 @@ function assert(ok, what) {
       // Take a choice that needs a card picked if there is one, else the first open one.
       const open = page.locator('.choice:not([aria-disabled])');
       const picky = open.filter({ hasText: /card/i });
-      if (room_ === 'rest' && (await picky.count())) await picky.first().click();
-      else if (await picky.count()) await picky.first().click();
-      else await open.first().click();
+      const choose = async () => ((await picky.count()) ? picky : open).first().click();
+      const before = await purse();
+      await choose();
       const pending = await ev(() => window.deadhand.pick.value);
-      if (pending && once(`pick-${room_}`)) { await reload(room_); step(`${room_} reload with a pick pending`); }
+      if (pending && once(`pick-${room_}`)) {
+        await reload(room_);
+        assert(!(await ev(() => window.deadhand.pick.value)) && (await purse()) === before, 'a reload over a pick costs and gives nothing');
+        await choose();
+        assert(await ev(() => window.deadhand.pick.value), 'and it can be chosen again');
+        step(`${room_} reload with a pick pending`);
+      }
       while (await ev(() => window.deadhand.pick.value)) {
         await page.locator('.pick .card-button').first().click();
         await page.locator('.confirm-pick').click();

@@ -9,6 +9,7 @@ import { ACES } from '../../run/run';
 import './late.css';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
+import { Intro } from '../intro';
 import { Button, Screen, ViceBar } from '../widgets';
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -54,11 +55,11 @@ function wonStory(screen: Extract<ScreenState, { id: 'end' }>, run: RunState | n
   if (screen.won) {
     if (run && run.aces.length >= ACES) return 'Soul returned. Three Aces in your pocket, and behind the counter there is a stair nobody mentioned.';
     if (run?.weekly) return `Soul returned, slightly used. This week’s table is beaten: ${clock(run.stats.worldTime)} in fights.`;
-    const held = run ? ` The stairs stayed shut: ${run.aces.length} of ${ACES} Aces.` : '';
+    const held = run ? ` The stairs stayed shut: ${run.aces.length} of ${ACES} Aces, won behind marked doors.` : '';
     return `Soul returned, slightly used. Do not sit down again.${held}`;
   }
   if (run?.beyond?.mode === 'endless') return `You had already walked out, and sat back down for ${run.beyond.floor} more ${run.beyond.floor === 1 ? 'floor' : 'floors'}. The table remembers that.`;
-  return run?.beyond ? 'You had already walked out. You came back up. The House has a long memory for that.' : 'Your marker is still on the table. It can be bought down.';
+  return run?.beyond ? 'You had already walked out. You came back up. The House has a long memory for that.' : 'Your debt is still on the table. It can be bought down.';
 }
 
 /** What the three downstairs get when the man upstairs is done. */
@@ -94,10 +95,22 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
     ['Your time', clock(s.realTime)],
     ['Seed', run.seed],
   ] : [];
+  const meta = game.meta.value;
+  // The first run levels nobody up, and XP means nothing yet.
+  const mastery = screen.mastery && !(meta.runs <= 1 && screen.mastery.to === screen.mastery.from) ? screen.mastery : null;
+  const sidegrade = !!mastery && mastery.to > mastery.from && mastery.prizes.some((x) => x.startsWith('Side-grade'));
   const again = (): void => { if (run) game.startRun({ character: run.character, stake: run.stake, weekly: !!run.weekly }); };
 
   return (
-    <Screen name={screen.won ? 'end won' : 'end lost'}>
+    <Screen name={screen.won ? 'end won' : 'end lost'} foot={(
+      <div class="end-actions">
+        {screen.stairs && <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text={run && run.aces.length >= ACES ? 'To the stairs' : 'Keep playing'} /></Button>}
+        <Button kind={screen.stairs ? undefined : 'primary'} class="big" autofocus={!screen.stairs} onClick={again}><Cut text="Play again" /></Button>
+        <Button onClick={() => game.goto('setup')}>{meta.characters.length > 1 ? 'Change character' : 'Change sidearm'}</Button>
+        <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
+        <Button onClick={() => game.goto('title')}>Title</Button>
+      </div>
+    )}>
       <div class="obituary">
         <h1><Cut text={ended ? 'The watch stops' : screen.won ? 'You walked out' : run?.beyond ? 'The stairs keep you' : 'The House keeps you'} /></h1>
         {ended ? <Ending /> : <p class="story">{wonStory(screen, run)}</p>}
@@ -108,42 +121,46 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
               <b><Cut text={s.bestHit} /></b>
             </div>
           )}
-          {screen.done.length > 0 && (
-            <section class="done-list" aria-label="Contracts completed">
-              <h2>Contracts completed</h2>
-              <ul>
-                {screen.done.map((id) => {
-                  const x = contractById(id);
-                  return x && <li key={id}><b>{x.name}</b><span>Unlocked {x.prize}. +{x.markers} markers.</span></li>;
-                })}
-              </ul>
-            </section>
-          )}
-          {screen.mastery && (
-            <p class="mastery-gain">
-              <b>{characterById(screen.mastery.character).name}: +{screen.mastery.gained} XP.</b>{' '}
-              {screen.mastery.to > screen.mastery.from
-                ? `Level ${screen.mastery.to}. ${screen.mastery.prizes.join(', ')}.`
-                : screen.mastery.to < MAX_LEVEL
-                  ? `Level ${screen.mastery.to}, ${screen.mastery.xp} of ${LEVEL_XP[screen.mastery.to]} XP.`
-                  : 'Mastered.'}
-            </p>
-          )}
+          <div class="news">
+            {screen.done.length > 0 && (
+              <section class="done-list" aria-label="Contracts completed">
+                <h2>Contracts completed</h2>
+                <Intro id="contracts" />
+                <ul>
+                  {screen.done.map((id) => {
+                    const x = contractById(id);
+                    return x && <li key={id}><b>{x.name}</b><span>Unlocked {x.prize}. +{x.markers} markers.</span></li>;
+                  })}
+                </ul>
+              </section>
+            )}
+            {mastery && (
+              <p class="mastery-gain">
+                <b>{characterById(mastery.character).name}: +{mastery.gained} XP.</b>{' '}
+                {mastery.to > mastery.from
+                  ? `Level ${mastery.to}: ${mastery.prizes.join(', ')}.`
+                  : mastery.to < MAX_LEVEL
+                    ? `Level ${mastery.to}, ${mastery.xp} of ${LEVEL_XP[mastery.to]} XP.`
+                    : 'Mastered.'}
+              </p>
+            )}
+            {sidegrade && <Intro id="sidegrade" />}
+            {run && run.vices.length > 0 && (
+              <div class="held-vices">
+                <h2>Vices you held</h2>
+                <ViceBar run={run} />
+              </div>
+            )}
+            <div class="earned">
+              <p><b><Cut text={`+${screen.markers}`} /></b> markers earned</p>
+              {screen.unlocked.map((u) => <span key={u} class="stamp">Unlocked: {u}</span>)}
+            </div>
+            {screen.markers > 0 && <Intro id="markers" />}
+            {screen.unlocked.some((u) => u.startsWith('Stake')) && <Intro id="stake" />}
+          </div>
           <dl>
             {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          {run && run.vices.length > 0 && <ViceBar run={run} />}
-          <div class="earned">
-            <p><b><Cut text={`+${screen.markers}`} /></b> markers earned</p>
-            {screen.unlocked.map((u) => <span key={u} class="stamp">Unlocked: {u}</span>)}
-          </div>
-        </div>
-        <div class="end-actions">
-          {screen.stairs && <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text={run && run.aces.length >= ACES ? 'To the stairs' : 'Keep playing'} /></Button>}
-          <Button kind={screen.stairs ? undefined : 'primary'} class="big" autofocus={!screen.stairs} onClick={again}><Cut text="Play again" /></Button>
-          <Button onClick={() => game.goto('setup')}>Change character</Button>
-          <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
-          <Button onClick={() => game.goto('title')}>Title</Button>
         </div>
       </div>
     </Screen>

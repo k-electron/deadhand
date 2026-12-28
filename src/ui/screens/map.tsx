@@ -6,7 +6,9 @@ import { objectiveFor, type Objective } from '../../sim/director';
 import { ENEMY_INFO } from '../../sim/enemies';
 import type { MapNode, NodeKind, RunState } from '../../shared/types';
 import { useUi } from '../context';
+import { worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
+import { Intro } from '../intro';
 import { Icon, NodeIcon } from '../icons';
 import { Button, HpPips, Screen, Stat, ViceBar } from '../widgets';
 import './late.css';
@@ -44,9 +46,8 @@ function layout(nodes: MapNode[], rows: number): Map<number, { x: number; y: num
   }));
 }
 
-function Board({ run }: { run: RunState }) {
+function Board({ run, marked }: { run: RunState; marked: ReadonlySet<number> }) {
   const { game, open: show } = useUi();
-  const marked = new Set(markedDoors(run));
   const { nodes, rows } = run.map;
   const at = layout(nodes, rows);
   const open = new Set(reachable(run));
@@ -179,6 +180,15 @@ export function MapScreen() {
   if (run.beyond?.mode === 'stairs') return <Stairs run={run} />;
   if (run.beyond?.choosing) return <Laws run={run} />;
   const perHeal = TUNING.blood.perHeal;
+  const meta = game.meta.value;
+  const learned = game.learned.value;
+  const doors = markedDoors(run);
+  const inReach = reachable(run).some((id) => doors.includes(id));
+  // Until one is within reach, a first run is not shown doors it can do nothing about.
+  const showDoors = worthShowing(meta, learned, 'aces', inReach || run.aces.length > 0 || doors.some((id) => run.visited.includes(id)));
+  const showBlood = worthShowing(meta, learned, 'blood', run.blood > 0);
+  const showVices = worthShowing(meta, learned, 'vices', run.vices.length > 0);
+  const showAces = !run.beyond && showDoors;
   // Every word written on this map, explained where all three kinds of player can read it.
   const goals = (Object.keys(OBJECTIVES) as Objective[])
     .filter((kind) => run.map.nodes.some((n) => !run.visited.includes(n.id) && objectiveFor(run, n) === kind));
@@ -193,36 +203,48 @@ export function MapScreen() {
             {ENEMY_INFO[bossFor(run)].name} waits at the top.
           </p>
         </header>
-        {!run.beyond && (
-          <p class="aces" aria-label={`Aces held: ${run.aces.length} of ${ACES}`}>
-            <b>Aces {run.aces.length} of {ACES}.</b> {run.aces.length >= ACES ? 'Beat the House and the stairs go up.'
-              : run.aces.includes(run.act) ? 'This act’s Ace is yours.'
-                : markedDoors(run).length > 0 ? 'A marked door (A) is a harder table with a better prize.' : ''}
-            {run.aces.length < ACES && ' Hold all three when the House falls and the stairs go up.'}
-          </p>
-        )}
-        {run.laws.length > 0 && <LawList run={run} />}
-        {goals.length > 0 && (
-          <ul class="objective-key" aria-label="Fights with a catch">
-            {goals.map((kind) => <li key={kind}><b>{OBJECTIVES[kind][0]}</b> {OBJECTIVES[kind][1]}</li>)}
-          </ul>
-        )}
         <div class="vitals">
           <HpPips hp={run.hp} max={run.maxHp} />
-          <div class="blood-line">
-            <span>Blood {run.blood}/{perHeal}</span>
-            <i><b style={{ width: `${Math.min(100, (run.blood / perHeal) * 100)}%` }} /></i>
+          <Stat icon="coin" value={run.gold} label="gold" />
+          {showBlood && (
+            <div class="blood-line">
+              <span>Blood {run.blood}/{perHeal}</span>
+              <i><b style={{ width: `${Math.min(100, (run.blood / perHeal) * 100)}%` }} /></i>
+            </div>
+          )}
+        </div>
+        {showVices && (
+          <div class="dossier-vices">
+            <h2>Vices {run.vices.length}/{run.viceSlots}</h2>
+            <ViceBar run={run} drop="down" />
           </div>
+        )}
+        {/* What needs reading gives way and scrolls; what needs pressing never moves off the panel. */}
+        <div class="notes">
+          {showBlood && run.blood > 0 && <Intro id="blood" />}
+          {showVices && run.vices.length > 0 && <Intro id="vices" />}
+          {showAces && (
+            <div class="aces" role="group" aria-label={`Aces held: ${run.aces.length} of ${ACES}`}>
+              <p>
+                <b>Aces {run.aces.length} of {ACES}.</b> {run.aces.length >= ACES ? 'Beat the House and the stairs go up.'
+                  : run.aces.includes(run.act) ? 'This act’s Ace is yours.' : 'All three open the stairs.'}
+              </p>
+              {run.aces.length < ACES && <Intro id="aces" />}
+            </div>
+          )}
+          {run.laws.length > 0 && <LawList run={run} />}
+          {goals.length > 0 && (
+            <ul class="objective-key" aria-label="Fights with a catch">
+              {goals.map((kind) => <li key={kind}><b>{OBJECTIVES[kind][0]}</b> {OBJECTIVES[kind][1]}</li>)}
+            </ul>
+          )}
         </div>
-        <Stat icon="coin" value={run.gold} label="gold" />
-        <Button class="deck-button" onClick={() => open({ id: 'deck' })}><Icon name="cards" /> Deck: {run.deck.length}</Button>
-        <div class="dossier-vices">
-          <h2>Vices {run.vices.length}/{run.viceSlots}</h2>
-          <ViceBar run={run} drop="down" />
+        <div class="dossier-actions">
+          <Button class="deck-button" onClick={() => open({ id: 'deck' })}><Icon name="cards" /> Deck: {run.deck.length}</Button>
+          <Button class="menu-button" onClick={() => open({ id: 'menu' })}><Icon name="gear" /> Menu</Button>
         </div>
-        <Button class="menu-button" onClick={() => open({ id: 'menu' })}><Icon name="gear" /> Menu</Button>
       </aside>
-      <Board run={run} />
+      <Board run={run} marked={new Set(showDoors ? doors : [])} />
       <ul class="legend" aria-label="Map legend">
         {(Object.keys(KINDS) as NodeKind[]).map((k) => (
           <li key={k} class={`k-${k}`}>
@@ -231,6 +253,9 @@ export function MapScreen() {
             <span>{k === 'boss' && run.beyond ? 'Ends the floor' : KINDS[k][1]}</span>
           </li>
         ))}
+        {showDoors && !run.beyond && doors.length > 0 && (
+          <li class="k-door"><i aria-hidden="true">A</i><b>Marked door</b><span>Much harder. Pays an Ace</span></li>
+        )}
       </ul>
     </Screen>
   );

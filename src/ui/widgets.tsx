@@ -58,27 +58,32 @@ export function useLayerFocus() {
   return ref;
 }
 
-export function Screen({ name, title, sub, onBack, aside, children }: {
+export function Screen({ name, title, sub, onBack, aside, foot, children }: {
   name: string; title?: string; sub?: string; onBack?(): void; aside?: ComponentChildren; children: ComponentChildren;
+  /** Kept in view under the rest, which scrolls above it rather than beneath it. */
+  foot?: ComponentChildren;
 }) {
   const ref = useLayerFocus();
+  const body = (
+    <div class="wrap">
+      {title && (
+        <header class="head">
+          {onBack && (
+            <Button kind="quiet" class="back" onClick={onBack} label="Back"><Icon name="back" /><span>Back</span></Button>
+          )}
+          <div class="head-title">
+            <h1><Cut text={title} /></h1>
+            {sub && <p class="sub">{sub}</p>}
+          </div>
+          {aside && <div class="head-aside">{aside}</div>}
+        </header>
+      )}
+      {children}
+    </div>
+  );
   return (
-    <div class={`screen screen-${name}`} ref={ref}>
-      <div class="wrap">
-        {title && (
-          <header class="head">
-            {onBack && (
-              <Button kind="quiet" class="back" onClick={onBack} label="Back"><Icon name="back" /><span>Back</span></Button>
-            )}
-            <div class="head-title">
-              <h1><Cut text={title} /></h1>
-              {sub && <p class="sub">{sub}</p>}
-            </div>
-            {aside && <div class="head-aside">{aside}</div>}
-          </header>
-        )}
-        {children}
-      </div>
+    <div class={`screen screen-${name}${foot ? ' has-foot' : ''}`} ref={ref}>
+      {foot ? <><div class="screen-body">{body}</div>{foot}</> : body}
     </div>
   );
 }

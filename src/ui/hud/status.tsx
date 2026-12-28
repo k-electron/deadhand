@@ -8,6 +8,7 @@ import { gunStatus } from '../../sim/player';
 import type { Rank, Suit } from '../../shared/types';
 import { useSignalEffect } from '@preact/signals';
 import { useUi } from '../context';
+import { worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
 import { Icon, SuitIcon, ViceIcon } from '../icons';
 import { HpPips } from '../widgets';
@@ -40,7 +41,9 @@ function GoldSkin() {
 }
 
 function Blood() {
+  const { game } = useUi();
   const blood = useHud((w) => Math.min(PER_HEAL, Math.floor(w.player.blood)), 0);
+  if (!worthShowing(game.meta.value, game.learned.value, 'blood', blood.value > 0)) return null;
   return (
     <div class="blood" role="img" aria-label={`Blood ${blood.value} of ${PER_HEAL}. A full meter heals 1.`}>
       <SuitIcon suit="H" />

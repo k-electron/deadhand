@@ -1,8 +1,9 @@
 import { batch, signal } from '@preact/signals';
 import { hashSeed } from '../shared/rng';
-import type { CardPick, GameEvent, MapNode, MetaState, Offer, RunState, Settings, World } from '../shared/types';
+import type { CardPick, EventOutcome, GameEvent, MapNode, MetaState, Offer, RunState, Settings, World } from '../shared/types';
 import { createWorld, finishRoom, step } from '../sim/combat';
 import * as runApi from '../run/run';
+import { cardName } from '../run/rewards';
 import * as save from '../run/save';
 import { completed, CONTRACTS, judge, togglePin, type Contract, type Facts, type RoomFacts } from '../run/contracts';
 import { closeRoom, newRoom, trackRoom } from '../run/tracker';
@@ -18,6 +19,19 @@ const LINGER = { cleared: 1.5, dead: 2 };
 const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'board', 'parlour', 'bar', 'gunsmith', 'end'];
 const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
 const UNSAVED = 'This browser can’t save right now, so anything new will be lost when the page closes.';
+/** Explanations already given. Outside the career, which has its own versions to keep. */
+const LEARNED = 'deadhand.learned';
+
+function readLearned(storage: Storage): ReadonlySet<string> {
+  try {
+    const v: unknown = JSON.parse(storage.getItem(LEARNED) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const PICKED: Record<CardPick['action'], string> = { remove: 'Removed', duplicate: 'Copied', foil: 'Foiled' };
 
 const isCombatNode = (k: string): boolean => k === 'fight' || k === 'elite' || k === 'boss';
 
@@ -59,7 +73,23 @@ export function createController(deps: {
     if (!blocked) notice.value = `New: contracts and sidearms. Everything you had is still yours${paid ? `, and ${paid} contracts you had already met are paid` : ''}.`;
   }
   const pick = signal<CardPick | null>(null);
+  const draft = signal<RunState | null>(null);
+  /** Where confirming the pick leads. Nothing about it is stored, so a reload costs and gives nothing. */
+  let drafted: { screen: Screen; done: string[] } | null = null;
+  const dropPick = (): void => {
+    drafted = null;
+    draft.value = null;
+    pick.value = null;
+  };
+  /** Tries something that ends in a card pick on a copy of the run, which the confirm then makes real. */
+  const offerPick = (trial: RunState, p: CardPick, then: Screen): void => {
+    drafted = { screen: then, done: [] };
+    draft.value = trial;
+    pick.value = { ...p };
+    audio.ui('click');
+  };
   const unlocks = signal<readonly Unlock[]>([]);
+  const learned = signal(readLearned(storage));
 
   let world: World | null = null;
   let room: RoomFacts | null = null;
@@ -77,7 +107,7 @@ export function createController(deps: {
   const remember = (s: Screen): void => {
     const r = run.value;
     if (r && (s.id === 'combat' || s.id === 'reward' || s.id === 'shop' || s.id === 'rest' || s.id === 'event')) {
-      save.saveSession(storage, r, s, pick.value);
+      save.saveSession(storage, r, s, drafted ? null : pick.value);
     }
   };
   const go = (s: Screen): void => {
@@ -139,7 +169,7 @@ export function createController(deps: {
   /** Lets go of the run without writing it: another tab is playing it now. */
   const yieldRun = (): void => {
     run.value = null;
-    pick.value = null;
+    dropPick();
     paused.value = false;
     meta.value = save.loadMeta(storage);
     hasSavedRun.value = save.loadRun(storage) !== null;
@@ -240,8 +270,17 @@ export function createController(deps: {
     audio.setScene(node.kind as 'fight' | 'elite' | 'boss');
   };
 
-  const outcome = (o: { text: string; pick?: CardPick }): void => {
-    if (o.pick) pick.value = { ...o.pick };
+  /** Takes a rest or event choice. One that asks for a card is not paid for until the card is confirmed. */
+  const choose = (r: RunState, apply: (on: RunState) => EventOutcome): void => {
+    const trial = structuredClone(r);
+    const o = apply(trial);
+    const s = screen.value;
+    if (o.pick) { offerPick(trial, o.pick, s.id === 'rest' || s.id === 'event' ? { ...s, outcome: o } : s); return; }
+    Object.assign(r, trial);
+    outcome(o);
+  };
+
+  const outcome = (o: EventOutcome): void => {
     const s = screen.value;
     if (s.id === 'rest') screen.value = { ...s, outcome: o };
     if (s.id === 'event') screen.value = { ...s, outcome: o };
@@ -253,11 +292,19 @@ export function createController(deps: {
   const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value) f(); };
 
   const api: ReturnType<typeof createController> = {
-    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick, unlocks,
+    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick, draft, unlocks, learned,
     get world() { return world; },
 
+    learn(id) {
+      if (learned.peek().has(id)) return;
+      // Read first, so another tab's are kept.
+      const next = new Set([...readLearned(storage), ...learned.peek(), id]);
+      learned.value = next;
+      try { storage.setItem(LEARNED, JSON.stringify([...next])); } catch { /* told again next visit */ }
+    },
+
     goto(id) {
-      pick.value = null;
+      dropPick();
       paused.value = false;
       meta.value = save.loadMeta(storage);
       hasSavedRun.value = save.loadRun(storage) !== null;
@@ -280,7 +327,7 @@ export function createController(deps: {
       save.claimRun(storage, tab);
       meta.value = save.loadMeta(storage);
       notice.value = null;
-      pick.value = null;
+      dropPick();
       paused.value = false;
       const last = meta.value.last;
       // What is not said is what was brought last time; a deck and side-grade belong to their character.
@@ -305,6 +352,8 @@ export function createController(deps: {
       rev.value++;
       const node = r.map.nodes.find((n) => n.id === r.nodeId);
       const session = save.loadSession(storage, r);
+      dropPick();
+      // Only a pick paid for before it was chosen is ever stored.
       pick.value = session?.pick ?? null;
       if (session && session.screen.id !== 'combat') go(session.screen);
       // The room was entered and never decided (or a boss room with nothing to fall back on): play it.
@@ -317,7 +366,7 @@ export function createController(deps: {
       // A decided room has already been booked.
       if (!r || reveal) return;
       paused.value = false;
-      pick.value = null;
+      dropPick();
       // Walking away from the stairs loses nothing: the House is already beaten and paid.
       if (r.beyond?.mode === 'stairs') { bookEnd(r, false); api.goto('title'); return; }
       showEnd(bookEnd(r, false), false);
@@ -397,11 +446,12 @@ export function createController(deps: {
       const s = screen.value;
       const r = held();
       if (!r || s.id !== 'shop') return;
-      const res = runApi.buyRemoval(r, s.shop);
-      audio.ui(res.ok ? 'buy' : 'deny');
-      if (res.ok) pick.value = { action: 'remove', count: 1 };
-      screen.value = { ...s, shop: { ...s.shop }, message: res.reason };
-      persist();
+      const trial = structuredClone(r);
+      const shop = structuredClone(s.shop);
+      const res = runApi.buyRemoval(trial, shop);
+      if (res.ok) { offerPick(trial, { action: 'remove', count: 1 }, { id: 'shop', shop }); return; }
+      audio.ui('deny');
+      screen.value = { ...s, message: res.reason };
     },
     sellVice(i) {
       const r = held();
@@ -416,21 +466,46 @@ export function createController(deps: {
     restChoice(i) {
       const s = screen.value;
       const r = held();
-      if (r && s.id === 'rest' && !s.outcome) outcome(runApi.rest(r, i));
+      if (r && s.id === 'rest' && !s.outcome && !pick.value) choose(r, (on) => runApi.rest(on, i));
     },
     eventChoice(i) {
       const s = screen.value;
       const r = held();
-      if (r && s.id === 'event' && !s.outcome) outcome(runApi.chooseEvent(r, s.event, i));
+      if (r && s.id === 'event' && !s.outcome && !pick.value) choose(r, (on) => runApi.chooseEvent(on, s.event, i));
     },
     pickCard(cardId) {
       const p = pick.value;
       const r = held();
       if (!r || !p) return;
-      runApi.resolvePick(r, p, cardId);
+      const on = draft.value ?? r;
+      const card = on.deck.find((c) => c.id === cardId);
+      // Paying to put on a card the foil it already wears would buy nothing.
+      if (!card || (p.action === 'foil' && p.foil && card.foil === p.foil)) return;
+      const done = `${PICKED[p.action]} ${cardName(card)}.`;
+      runApi.resolvePick(on, p, cardId);
       audio.ui('card');
-      pick.value = p.count > 1 ? { ...p, count: p.count - 1 } : null;
+      drafted?.done.push(done);
+      if (p.count > 1) {
+        pick.value = { ...p, count: p.count - 1 };
+        if (!drafted) persist();
+        return;
+      }
+      const confirmed = drafted;
+      drafted = null;
+      draft.value = null;
+      pick.value = null;
+      if (confirmed) {
+        Object.assign(r, on);
+        const said = confirmed.done.join(' ');
+        const s = confirmed.screen;
+        screen.value = s.id === 'shop' ? { ...s, message: said } : s.id === 'rest' || s.id === 'event' ? { ...s, outcome: { text: said } } : s;
+      }
       persist();
+    },
+    cancelPick() {
+      if (!draft.value) return;
+      dropPick();
+      audio.ui('click');
     },
     pinContract(id) {
       updateMeta((m) => togglePin(m, id));
@@ -462,6 +537,7 @@ export function createController(deps: {
     sync(key) {
       if (run.value && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
       meta.value = save.loadMeta(storage);
+      if (key === LEARNED) learned.value = readLearned(storage);
       if (MENUS.includes(screen.value.id)) hasSavedRun.value = save.loadRun(storage) !== null;
       if (key === 'deadhand.settings') {
         settings.value = save.loadSettings(storage);

@@ -110,33 +110,42 @@ describe('reloading', () => {
     expect(screenId(reload(storage))).toBe('reward');
   });
 
-  it('keeps a shop with what was sold, and a removal still owed', () => {
+  it('keeps a shop with what was sold, and takes nothing for a removal left unconfirmed', () => {
     const { g, storage } = start();
     state(g).gold = 500;
     enter(g, 'shop');
     g.buy(3);
-    g.buyRemoval();
     const gold = state(g).gold;
+    const size = state(g).deck.length;
+    g.buyRemoval();
     const again = reload(storage);
     const s = again.screen.value;
-    expect(s.id === 'shop' && s.shop.items[3]!.sold && s.shop.removalUsed).toBe(true);
-    expect(again.pick.value).toEqual({ action: 'remove', count: 1 });
+    expect(s.id === 'shop' && s.shop.items[3]!.sold && !s.shop.removalUsed).toBe(true);
+    expect(again.pick.value).toBeNull();
     expect(state(again).gold).toBe(gold);
+    expect(state(again).deck.length).toBe(size);
     again.leave();
-    expect(screenId(again)).toBe('shop');
+    expect(screenId(again)).toBe('map');
   });
 
-  it('keeps a rest outcome and its pick, without offering the choices again', () => {
+  it('offers a rest again after a reload with the pick unconfirmed, and keeps it once confirmed', () => {
     const { g, storage } = start();
     enter(g, 'rest');
+    const size = state(g).deck.length;
     g.restChoice(1);
     const again = reload(storage);
-    const size = state(again).deck.length;
-    expect(again.screen.value).toMatchObject({ id: 'rest', outcome: { text: expect.any(String) } });
-    again.restChoice(2);
+    expect(again.screen.value).toEqual({ id: 'rest' });
+    expect(again.pick.value).toBeNull();
+    expect(state(again).deck.length).toBe(size);
+    again.restChoice(1);
     again.pickCard(state(again).deck[0]!.id);
     expect(state(again).deck.length).toBe(size - 1);
-    again.leave();
+    const settled = reload(storage);
+    expect(settled.screen.value).toMatchObject({ id: 'rest', outcome: { text: expect.any(String) } });
+    settled.restChoice(1);
+    expect(settled.pick.value).toBeNull();
+    expect(state(settled).deck.length).toBe(size - 1);
+    settled.leave();
     expect(screenId(reload(storage))).toBe('map');
   });
 
@@ -245,7 +254,12 @@ describe('events at the controller', () => {
           const before = JSON.stringify(state(g));
           g.eventChoice(i);
           if (disabled) expect(JSON.stringify(state(g)), where).toBe(before);
-          while (g.pick.value) g.pickCard(state(g).deck[0]!.id);
+          // A card that already wears the foil cannot be picked for it again. Bounded, so a refused pick fails rather than hangs.
+          for (let n = 0; g.pick.value && n < 8; n++) {
+            const { foil } = g.pick.value;
+            g.pickCard((g.draft.value ?? state(g)).deck.find((c) => !foil || c.foil !== foil)!.id);
+          }
+          expect(g.pick.value, `${where}: the pick is settled`).toBeNull();
           const run = state(g);
           expect(run.hp, where).toBeGreaterThanOrEqual(1);
           expect(run.hp, where).toBeLessThanOrEqual(run.maxHp);

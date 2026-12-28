@@ -4,12 +4,14 @@ import { characterById } from '../../run/characters';
 import { contractFor, posted } from '../../run/contracts';
 import { deckOf, EXTRA_DECKS, SIDEGRADES, standardDeck, type Deck } from '../../run/decks';
 import {
-  deckLevel, LEVEL_XP, levelOf, levelPrize, MAX_LEVEL, ownsDeck, ownsSidegrade, SIDEGRADE_LEVEL,
+  deckLevel, LEVEL_XP, levelOf, levelPrize, MAX_LEVEL, ownsDeck, ownsSidegrade,
 } from '../../run/mastery';
 import { CHARACTERS, ownsSidearm, SIDEARMS, sidearmById, STAKES } from '../../run/run';
 import type { CharacterId, SidearmId } from '../../shared/types';
 import { useUi } from '../context';
+import { newcomer } from '../disclose';
 import { Cut } from '../glyphs';
+import { Intro } from '../intro';
 import { Icon } from '../icons';
 import { Button, HpPips, Screen } from '../widgets';
 
@@ -25,6 +27,10 @@ export function Setup() {
   const stake = useSignal(0);
   const seed = useSignal('');
 
+  const fresh = newcomer(meta);
+  // Before the first run ends there is nothing to choose between locks, so they are not drawn.
+  const seats = fresh ? CHARACTERS.filter((c) => meta.characters.includes(c.id)) : CHARACTERS;
+  const anyStake = Object.values(meta.stakes).some((n) => n > 0);
   const top = meta.stakes[chosen.value] ?? 0;
   const level = Math.min(stake.value, top);
   const who = chosen.value;
@@ -41,9 +47,14 @@ export function Setup() {
   const locked = SIDEARMS.filter((g) => !ownsSidearm(meta, g.id) && up.some((x) => x.reward === `sidearm:${g.id}`));
 
   return (
-    <Screen name="setup" title="New run" sub="Pick who sits down." onBack={() => game.goto('title')}>
+    <Screen name="setup" title="New run" sub="Pick who sits down." onBack={() => game.goto('title')} foot={(
+      <div class="start-bar">
+        {game.hasSavedRun.value && <p class="warn">Starting abandons your saved run.</p>}
+        <Button kind="primary" class="big start" autofocus onClick={start}><Cut text="Start run" /></Button>
+      </div>
+    )}>
       <div class="characters" role="group" aria-label="Character">
-        {CHARACTERS.map((c) => {
+        {seats.map((c) => {
           const locked = !meta.characters.includes(c.id);
           const on = chosen.value === c.id;
           return (
@@ -65,7 +76,7 @@ export function Setup() {
                 <span class="unlock"><b>Locked</b>{contractFor(`character:${c.id}`)?.goal}</span>
               ) : (
                 <>
-                  <span class="level">Level {levelOf(meta, c.id)}</span>
+                  {!fresh && <span class="level">Level {levelOf(meta, c.id)}</span>}
                   <HpPips hp={c.hp} max={c.hp} label={`${c.hp} health`} />
                   <span class="passive">{c.passive}</span>
                   <span class="blurb">{c.blurb}</span>
@@ -75,11 +86,13 @@ export function Setup() {
           );
         })}
       </div>
+      {seats.length < CHARACTERS.length && <p class="note more">More take a seat as you play.</p>}
 
       <fieldset class="loadout">
         <legend>Sidearm</legend>
+        <p class="pick-lead">Your gun. It fires by itself.</p>
         <div class="pick-row">
-          {SIDEARMS.map((g) => {
+          {SIDEARMS.filter((g) => !fresh || ownsSidearm(meta, g.id)).map((g) => {
             const locked = !ownsSidearm(meta, g.id);
             const on = sidearm.value === g.id;
             return (
@@ -103,7 +116,7 @@ export function Setup() {
           })}
         </div>
         <p class="pick-text" aria-live="polite"><b>{gun.name}.</b> {gun.desc} <em>{gun.tip}</em></p>
-        {SIDEARMS.some((g) => !ownsSidearm(meta, g.id)) && (
+        {!fresh && SIDEARMS.some((g) => !ownsSidearm(meta, g.id)) && (
           <ul class="pick-locked">
             {locked.map((g) => <li key={g.id}><b>{g.name}:</b> {contractFor(`sidearm:${g.id}`)?.goal}</li>)}
             {locked.length < SIDEARMS.filter((g) => !ownsSidearm(meta, g.id)).length && (
@@ -113,17 +126,18 @@ export function Setup() {
         )}
       </fieldset>
 
-      <Loadout
+      {!fresh && <Loadout
         who={who}
         deck={deck.id}
         side={side}
         onDeck={(id) => { decks.value = { ...decks.peek(), [who]: id }; }}
         onSide={(on) => { sides.value = { ...sides.peek(), [who]: on }; }}
-      />
+      />}
 
       <div class="setup-foot">
-        <fieldset class="stakes">
+        {anyStake && <fieldset class="stakes">
           <legend>Stake</legend>
+          <Intro id="stake" />
           <div class="stake-row">
             {STAKES.map((s) => (
               <button
@@ -148,7 +162,7 @@ export function Setup() {
             {level > 1 && ' Every lower stake applies too.'}
             {top < STAKES.length - 1 && <em> Win at stake {top} to unlock the next.</em>}
           </p>
-        </fieldset>
+        </fieldset>}
 
         <div class="deal">
           {(drink || grip) && (
@@ -163,10 +177,6 @@ export function Setup() {
             />
           </label>
         </div>
-      </div>
-      <div class="start-bar">
-        {game.hasSavedRun.value && <p class="warn">Starting abandons your saved run.</p>}
-        <Button kind="primary" class="big start" autofocus onClick={start}><Cut text="Start run" /></Button>
       </div>
     </Screen>
   );
@@ -193,6 +203,8 @@ function Loadout(p: {
   const side = SIDEGRADES[p.who];
   const sideOpen = ownsSidegrade(meta, p.who);
   const locked = all.filter((d) => !ownsDeck(meta, p.who, d.id) && how(d));
+  // With one deck and no side-grade there is nothing to pick, only a level to watch.
+  const choice = sideOpen || all.some((d) => d.id !== 'standard' && ownsDeck(meta, p.who, d.id));
 
   return (
     <fieldset class="loadout">
@@ -202,7 +214,8 @@ function Loadout(p: {
           ? `${xp} of ${LEVEL_XP[level]} XP. Level ${level + 1} gives ${levelPrize(p.who, level + 1)}.`
           : 'Mastered.'}
       </p>
-      <div class="pick-row">
+      {sideOpen && <Intro id="sidegrade" />}
+      {choice && <><div class="pick-row">
         {all.filter((d) => ownsDeck(meta, p.who, d.id) || how(d)).map((d) => {
           const shut = !ownsDeck(meta, p.who, d.id);
           return (
@@ -224,32 +237,29 @@ function Loadout(p: {
             </button>
           );
         })}
-        <button
+        {sideOpen && <button
           type="button"
           class={`pick-chip side${p.side ? ' on' : ''}`}
           aria-pressed={p.side}
-          aria-disabled={!sideOpen || undefined}
-          aria-label={`Side-grade ${side.name}${sideOpen ? '' : ', locked'}`}
+          aria-label={`Side-grade ${side.name}`}
           onClick={() => {
-            if (!sideOpen) { game.uiSound('deny'); return; }
             game.uiSound('card');
             p.onSide(!p.side);
           }}
         >
-          <Icon name={sideOpen ? 'star' : 'lock'} />
+          <Icon name="star" />
           <span>{side.name}</span>
-        </button>
+        </button>}
       </div>
       <p class="pick-text" aria-live="polite">
         <b>{shown.name}.</b> {shown.desc}
-        <em> Side-grade {p.side ? 'on' : 'off'}: {side.desc}</em>
+        {sideOpen && <em> Side-grade {p.side ? 'on' : 'off'}: {side.desc}</em>}
       </p>
-      {(locked.length > 0 || !sideOpen) && (
+      {locked.length > 0 && (
         <ul class="pick-locked">
           {locked.map((d) => <li key={d.id}><b>{d.name}:</b> {how(d)}</li>)}
-          {!sideOpen && <li><b>{side.name}:</b> Reach level {SIDEGRADE_LEVEL}.</li>}
         </ul>
-      )}
+      )}</>}
     </fieldset>
   );
 }

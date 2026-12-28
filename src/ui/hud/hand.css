@@ -1,0 +1,24 @@
+/* The hand's arithmetic, with nothing left out: chips x mult, the share each hit takes, and what lands. */
+.deadhand .preview .share { align-self: center; padding: 0 7px; font-size: 14px; font-weight: 900; color: var(--bone); white-space: nowrap; }
+.deadhand .preview .preview-sum .total { flex-direction: column; gap: 2px; min-width: 76px; }
+.deadhand .preview .preview-sum .total b { display: flex; font-size: 23px; line-height: 1; font-weight: 400; }
+.deadhand .preview .preview-sum .total em { font-style: normal; font-size: 10px; line-height: 1; font-weight: 900; color: var(--bone-dim); white-space: nowrap; }
+.deadhand .preview .preview-name small { white-space: normal; max-width: 300px; }
+/* A narrow screen has no room for it all in one line: the name and what comes with the hand go above the sum. */
+@media (max-width: 640px) {
+  .deadhand .preview-slot .preview { flex-direction: column; align-items: center; height: auto; }
+  .deadhand .preview .preview-name { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 6px; padding: 4px 8px 2px; }
+  .deadhand .preview .preview-name small { max-width: 100%; text-align: center; }
+  .deadhand .preview .preview-sum { height: 34px; }
+}
+@media (max-width: 640px), (max-height: 560px) {
+  .deadhand .preview .share { padding: 0 4px; font-size: 11px; }
+  .deadhand .preview .preview-sum .total { min-width: 0; }
+  .deadhand .preview .preview-sum .total b { font-size: 18px; }
+  .deadhand .preview .preview-sum .total em { font-size: 9px; }
+}
+
+/* The one rule that weakens a hand: it must be seen before the throw. */
+.deadhand .preview small .repeat {
+  color: var(--red-hi);
+}

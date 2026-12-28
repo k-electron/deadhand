@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { emptyPress } from '../../game/input';
 import { useUi } from '../context';
+import { emptyHandText } from '../disclose';
 import { Toasts, Tutorial, useToasts } from './feed';
 import { Actions, DrawPile, drawState, Hand, Preview, SortButtons } from './hand';
 import { Purse, Vitals, WaveOrBoss } from './status';
 import { Stick } from './stick';
-
-const EMPTY_HAND: Partial<Record<ReturnType<typeof drawState>, string>> = { frozen: 'No cards. The draw is frozen', empty: 'No cards left' };
 
 export function Hud() {
   const { game } = useUi();
@@ -23,7 +22,8 @@ export function Hud() {
     const w = game.hud.peek()?.world;
     if (!n || !w || performance.now() - told.current < 1500) return;
     told.current = performance.now();
-    toasts.push({ text: EMPTY_HAND[drawState(w)] ?? 'No cards yet. Move to draw', tone: 'bad' });
+    const state = drawState(w);
+    toasts.push({ text: emptyHandText(w.run.character, state === 'frozen' || state === 'empty' ? state : 'other'), tone: 'bad' });
   }), []);
 
   return (

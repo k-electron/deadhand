@@ -66,6 +66,15 @@ export interface GameController {
   notice: ReadonlySignal<string | null>;
   /** Card pick waiting for the player, shown as a modal deck picker over the current screen. */
   pick: ReadonlySignal<CardPick | null>;
+  /**
+   * The run as it will stand if the pending pick is confirmed: what it costs is paid then, and until then it can be
+   * cancelled. Null when there is nothing left to back out of, as for a pick saved already paid for.
+   */
+  draft: ReadonlySignal<RunState | null>;
+
+  /** One-off explanations already given, so none is given twice. */
+  learned: ReadonlySignal<ReadonlySet<string>>;
+  learn(id: string): void;
 
   /** Contracts completed by the last thing that happened; replaced, never appended to. */
   unlocks: ReadonlySignal<readonly Unlock[]>;
@@ -96,6 +105,7 @@ export interface GameController {
   restChoice(index: number): void;
   eventChoice(index: number): void;
   pickCard(cardId: number): void;
+  cancelPick(): void;
   buyPerk(id: string): void;
   setPaused(p: boolean): void;
   setSettings(patch: Partial<Settings>): void;

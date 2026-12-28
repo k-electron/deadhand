@@ -7,8 +7,7 @@
 .deadhand .aces b { font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
 
 @media (max-width: 900px) {
-  .deadhand .dossier .aces { grid-area: aces; font-size: 11.5px; }
-  .deadhand .screen-map .dossier { grid-template-areas: 'head head vitals vitals' 'aces aces aces aces' 'goals goals goals goals' 'vices vices vices vices' 'stat . deck menu'; }
+  .deadhand .dossier .aces { font-size: 11.5px; }
 }
 
 .deadhand .stairs-ways { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 22px; }
@@ -27,5 +26,5 @@
 .deadhand .screen-stairs .law-list b { color: var(--bone); }
 
 @media (max-width: 900px) {
-  .deadhand .screen-map .dossier .law-list { grid-column: 1 / -1; font-size: 11px; }
+  .deadhand .screen-map .dossier .law-list { font-size: 11px; }
 }

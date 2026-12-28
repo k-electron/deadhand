@@ -3,6 +3,7 @@ import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
 import { CardBack, CardFace } from '../card';
 import { useUi } from '../context';
+import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
 import { Cut } from '../glyphs';
 import { Button, Screen } from '../widgets';
 
@@ -32,6 +33,7 @@ export function Title() {
   const table = weeklyTable(week);
   const host = characterById(table.character).name;
   const showing = meta.weekly[week];
+  const weekly = weeklyOpen(meta);
 
   return (
     <Screen name="title">
@@ -66,6 +68,7 @@ export function Title() {
           </Button>
           <Button
             class="big daily weekly"
+            off={!weekly}
             onClick={() => open({
               id: 'confirm', title: `Weekly table, ${week}`, yes: 'Sit down',
               text: `This week everyone plays ${host} on one seed, under ${table.law.name}. ${table.law.cost} ${table.law.gift} ` +
@@ -74,17 +77,22 @@ export function Title() {
             })}
           >
             <Cut text="Weekly table" />
-            <small>{showing ? `Your best: ${showing.won ? 'walked out' : `${showing.rooms} rooms`}. ${host}, ${table.law.name}` : `${host}, ${table.law.name}`}</small>
+            <small>
+              {!weekly ? `Opens after ${WEEKLY_AFTER} runs. ${meta.runs} so far.`
+                : showing ? `Your best: ${showing.won ? 'walked out' : `${showing.rooms} rooms`}. ${host}, ${table.law.name}` : `${host}, ${table.law.name}`}
+            </small>
           </Button>
           <div class="menu-row">
             <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
             <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
           </div>
-          <p class="record">
-            <span>Runs <b>{meta.runs}</b></span>
-            <span>Wins <b>{meta.wins}</b></span>
-            <span>Markers <b>{meta.markers}</b></span>
-          </p>
+          {!newcomer(meta) && (
+            <p class="record">
+              <span>Runs <b>{meta.runs}</b></span>
+              <span>Wins <b>{meta.wins}</b></span>
+              <span>Markers <b>{meta.markers}</b></span>
+            </p>
+          )}
         </nav>
       </div>
     </Screen>

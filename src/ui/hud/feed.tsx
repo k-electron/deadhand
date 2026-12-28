@@ -1,12 +1,15 @@
 import { useSignal, useSignalEffect, type Signal } from '@preact/signals';
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { cardName } from '../../run/rewards';
 import { viceById } from '../../run/vices';
-import type { GameEvent } from '../../shared/types';
+import { hitPrice } from '../../sim/enemyConfig';
+import type { CharacterId, GameEvent } from '../../shared/types';
 import { comfort } from '../comfort';
 import { useUi } from '../context';
+import { characterHint, INTRO, stepHint, type Step } from '../disclose';
 import { device, mouseSeen } from '../../game/input';
 import { movePrompt, playPrompt, prompt } from '../prompts';
+import { drawState } from './hand';
 import { useHudEffect } from './use-hud';
 
 interface Toast { id: number; text: string; tone: 'info' | 'bad' | 'good' }
@@ -62,29 +65,58 @@ export function Toasts({ list }: { list: Signal<readonly Toast[]> }) {
   );
 }
 
-type Step = 'move' | 'pick' | 'play' | 'dash';
+/** Real seconds a hint that asks nothing of the player stays up. */
+const READ = { deal: 5, dash: 6, who: 9, blood: 7 };
+type Note = 'who' | 'blood';
 
-/** One hint at a time on the very first fight; each goes away once the player does it. */
+/**
+ * One hint at a time. The first fight walks through moving, picking and playing, each going away once done.
+ * Apart from that, a character with other rules, and the first drop of blood, are explained when they turn up.
+ */
 export function Tutorial() {
   const { game } = useUi();
-  const done = useSignal<Record<Step, boolean>>({ move: false, pick: false, play: false, dash: false });
+  const done = useSignal<Record<Step, boolean>>({ move: false, pick: false, play: false, deal: false, dash: false });
   const movedAt = useRef<number | null>(null);
-  const dashShownAt = useRef<number | null>(null);
-  const handSize = useSignal(7);
+  const shownAt = useRef<Partial<Record<keyof typeof READ, number>>>({});
+  const held = useSignal(game.hud.peek()?.world.hand.cards.length ?? 0);
+  const full = useSignal(true);
+  const character = useSignal<CharacterId>(game.run.peek()?.character ?? 'gunslinger');
+  const price = useSignal(0);
+  const note = useSignal<Note | null>(null);
   const mark = (step: Step): void => { if (!done.peek()[step]) done.value = { ...done.peek(), [step]: true }; };
+  /** True once `id` has been up for its time. */
+  const read = (id: keyof typeof READ, now: number): boolean => now - (shownAt.current[id] ??= now) > READ[id];
+  // A note cut short by the end of the fight has still been seen.
+  useEffect(() => () => {
+    if (note.peek() === 'who') game.learn(`who:${character.peek()}`);
+    if (note.peek() === 'blood') game.learn('blood');
+  }, []);
 
   useHudEffect((w) => {
-    handSize.value = w.hand.cards.length;
+    held.value = w.hand.cards.length;
+    full.value = drawState(w) === 'full';
+    character.value = w.run.character;
+    price.value = hitPrice(w.run) * (w.run.laws.includes('double') ? 2 : 1);
     if (Math.hypot(w.player.vx, w.player.vy) > 60) {
       movedAt.current ??= w.time;
       if (w.time - movedAt.current > 0.6) mark('move');
     }
     if (w.hand.selected.length > 0) mark('pick');
-    // The last hint is advice, not a task: it leaves on its own.
-    if (done.peek().play) {
-      dashShownAt.current ??= w.realTime;
-      if (w.realTime - dashShownAt.current > 6) mark('dash');
+
+    const learned = game.learned.peek();
+    if (note.peek() === null) {
+      if (price.value > 0 || w.run.character === 'undertaker') { if (!learned.has(`who:${w.run.character}`)) note.value = 'who'; }
+      if (note.peek() === null && w.player.blood >= 1 && !learned.has('blood')) note.value = 'blood';
     }
+    const up = note.peek();
+    if (up && read(up, w.realTime)) {
+      note.value = null;
+      game.learn(up === 'who' ? `who:${w.run.character}` : 'blood');
+    }
+    // The last two hints are advice, not tasks: they leave on their own.
+    if (up || !done.peek().play) return;
+    if (!done.peek().deal && !full.value) { if (read('deal', w.realTime)) mark('deal'); }
+    else if (!done.peek().dash && read('dash', w.realTime)) mark('dash');
   });
   useSignalEffect(() => {
     for (const e of game.events.value) {
@@ -93,29 +125,21 @@ export function Tutorial() {
     }
   });
 
+  const say = (key: string, text: string) => <p key={key} class="hint" role="status">{text}</p>;
+  if (note.value === 'who') return say('who', characterHint(character.value, price.value) ?? '');
+  if (note.value === 'blood') return say('blood', `Blood: ${INTRO.blood}`);
   if (game.meta.value.tutorialDone) return null;
   const d = done.value;
-  const step: Step | null = !d.move ? 'move' : !d.play ? (d.pick ? 'play' : 'pick') : !d.dash ? 'dash' : null;
+  const step: Step | null = !d.move ? 'move' : !d.play ? (d.pick ? 'play' : 'pick') : !d.deal && !full.value ? 'deal' : !d.dash ? 'dash' : null;
   if (!step) return null;
-  const touch = game.touch.value;
   const pad = device.value === 'pad';
-  const text: Record<Step, string> = {
-    move: touch
-      ? `Time only moves when you do. Drag ${comfort.value.thumb === 'both' ? 'on the left' : 'the table'} to move, and moving deals you cards.`
-      : `Time only moves when you do. Move with ${movePrompt()}, and moving deals you cards.`,
-    pick: touch
-      ? 'Stand still to think. Tap matching cards, or tap Best.'
-      : pad
-        ? `Stand still to think. Choose with ${prompt('cardPrev')} and ${prompt('cardNext')}, pick with ${prompt('cardToggle')}, or ${prompt('best')} for the best.`
-        : `Stand still to think. Pick matching cards (1-${handSize.value}${mouseSeen.value ? ' or click' : ''}), or press ${prompt('best')} for the best.`,
-    play: touch
-      ? 'Now tap Play to throw the hand at the nearest enemy.'
-      : pad
-        ? `Now press ${playPrompt()} to throw it. The right stick aims.`
-        : mouseSeen.value
-          ? `Now aim with the mouse and click the table (or press ${prompt('play')}) to throw it.`
-          : `Now press ${prompt('play')} to throw the hand at the nearest enemy.`,
-    dash: touch ? 'Cornered? Dash goes straight through bullets.' : `Cornered? ${prompt('dash')} dashes straight through bullets.`,
-  };
-  return <p key={step} class="hint" role="status">{text[step]}</p>;
+  return say(step, stepHint(step, {
+    character: character.value,
+    held: held.value,
+    device: game.touch.value ? 'touch' : pad ? 'pad' : 'keys',
+    drag: comfort.value.thumb === 'both' ? 'on the left' : 'the table',
+    move: movePrompt(), prev: prompt('cardPrev'), next: prompt('cardNext'), toggle: prompt('cardToggle'),
+    best: prompt('best'), play: pad ? playPrompt() : prompt('play'), dash: prompt('dash'),
+    mouse: mouseSeen.value,
+  }));
 }

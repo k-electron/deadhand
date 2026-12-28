@@ -30,7 +30,8 @@ const ARROWS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLef
 function back(ui: Ui): void {
   const { game } = ui;
   const screen = game.screen.peek().id;
-  if (game.pick.peek()) return;
+  // The picker lies over everything; backing out of it costs nothing while it has not been confirmed.
+  if (game.pick.peek()) { game.cancelPick(); return; }
   if (ui.overlays.peek().length) ui.close();
   else if (game.paused.peek()) game.setPaused(false);
   else if (screen === 'setup' || screen === 'parlour') game.goto('title');
@@ -90,7 +91,7 @@ function onPad(ui: Ui, command: MenuCommand): void {
 /** The right stick reads on through long lists and text that focus alone would not reach. */
 function scrollTop(amount: number): void {
   const top = topLayer();
-  const box = top && [...top.querySelectorAll<HTMLElement>('.deck-grid, .board-scroll, .modal, .screen')]
+  const box = top && [...top.querySelectorAll<HTMLElement>('.deck-grid, .board-scroll, .notes, .modal, .screen-body, .screen')]
     .find((el) => el.scrollHeight > el.clientHeight + 4);
   box?.scrollBy(0, amount * 14);
 }
