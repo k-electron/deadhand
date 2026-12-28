@@ -1,7 +1,11 @@
-import { BitmapFont, BitmapText, Container } from 'pixi.js';
+import { Container, Sprite } from 'pixi.js';
+import { letterTexture } from './lettering';
 import { C } from './palette';
 
-const FONT = 'deadhand-numbers';
+/** Baked cap height and ink edge of a figure, then the cap height a plain hit is shown at. */
+const FACE = 24;
+const EDGE = 3.6;
+const SHOWN = 15.5;
 const CAP = 64;
 const LIFE = 0.75;
 
@@ -16,7 +20,7 @@ function abbreviate(n: number): string {
   return `${v >= 99.95 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')}${units[u]}`;
 }
 
-interface Num { t: BitmapText; enemy: number; value: number; crit: boolean; age: number; since: number; vx: number; size: number }
+interface Num { t: Container; text: string; enemy: number; value: number; crit: boolean; age: number; since: number; vx: number; size: number }
 
 /** Floating damage, with rapid hits on one enemy rolled into one figure. */
 export class DamageNumbers {
@@ -24,17 +28,25 @@ export class DamageNumbers {
   private readonly pool: Num[] = [];
   private next = 0;
 
-  constructor() {
-    BitmapFont.install({
-      name: FONT,
-      style: {
-        fontFamily: ['Georgia', 'DejaVu Serif', 'serif'], fontWeight: 'bold', fontSize: 44,
-        fill: 0xffffff, stroke: { color: C.ink, width: 9, join: 'round' },
-      },
-      chars: [['0', '9'], '.kMBTe!'],
-      resolution: 2,
-      padding: 8,
-    });
+  /** Sets one figure in the cut lettering, centred on its container. */
+  private set(n: Num, text: string): void {
+    if (n.text === text) return;
+    n.text = text;
+    let x = 0;
+    for (let i = 0; i < Math.max(text.length, n.t.children.length); i++) {
+      let s = n.t.children[i] as Sprite | undefined;
+      if (!s) {
+        s = new Sprite();
+        s.anchor.set(0, 0.5);
+        n.t.addChild(s);
+      }
+      s.visible = i < text.length;
+      if (!s.visible) continue;
+      s.texture = letterTexture(text[i], FACE, 0, EDGE);
+      s.x = x;
+      x += s.texture.width - (EDGE + 2) * 2 + 2.5;
+    }
+    n.t.pivot.x = x / 2 + EDGE;
   }
 
   clear(): void {
@@ -50,10 +62,9 @@ export class DamageNumbers {
     } else {
       n = this.pool[this.next];
       if (!n) {
-        const t = new BitmapText({ text: '', style: { fontFamily: FONT, fontSize: 24 } });
-        t.anchor.set(0.5);
+        const t = new Container();
         this.root.addChild(t);
-        n = { t, enemy, value: 0, crit: false, age: 0, since: 0, vx: 0, size: 1 };
+        n = { t, text: '', enemy, value: 0, crit: false, age: 0, since: 0, vx: 0, size: 1 };
         this.pool.push(n);
       }
       this.next = (this.next + 1) % CAP;
@@ -66,7 +77,7 @@ export class DamageNumbers {
       n.t.visible = true;
     }
     n.since = 0;
-    n.t.text = n.crit ? `${abbreviate(n.value)}!` : abbreviate(n.value);
+    this.set(n, n.crit ? `${abbreviate(n.value)}!` : abbreviate(n.value));
     // Bigger figures print bigger, so a great hand reads at a glance.
     n.size = Math.min(1.7, 0.62 + Math.log10(1 + n.value) * 0.17) * (n.crit ? 1.35 : 1);
     n.t.tint = n.crit ? C.gold : C.bone;
@@ -79,7 +90,7 @@ export class DamageNumbers {
       n.since += dt;
       if (n.age >= LIFE) { n.t.visible = false; continue; }
       const pop = 1 + Math.max(0, 1 - n.age / 0.13) * 0.55;
-      n.t.scale.set(((n.size * 22) / 24) * pop);
+      n.t.scale.set(((n.size * SHOWN) / FACE) * pop);
       n.t.y -= 46 * dt * (1 - n.age / LIFE);
       n.t.x += n.vx * dt;
       n.t.alpha = Math.min(1, (LIFE - n.age) / 0.22);

@@ -1,8 +1,5 @@
-// Visual review harness: play-size worlds per ?scene=&act=. ?step=N advances frames on demand via window.vis. Not part of the game build.
+// Visual review harness: play-size worlds per ?scene=&act=. Frames advance on demand via window.vis. Not part of the game build.
 import { createRenderer } from '../src/render';
-import { createPrintFilter } from './visual-print';
-import { paintTable } from './visual-tables';
-import type { Filter, Container } from 'pixi.js';
 import type { BossKind, Bullet, Card, Effect, Enemy, EnemyKind, GameEvent, HandType, Settings, Suit, World } from '../src/shared/types';
 
 const params = new URLSearchParams(location.search);
@@ -135,6 +132,39 @@ const build: Record<string, () => Built> = {
   calmstop() { const w = world(act); calm(w); w.timeScale = 0.04; w.player.vx = 0; w.player.vy = 0; return { w }; },
   crowd() { const w = world(act); packed(w); return { w }; },
   stop() { const w = world(act); packed(w); w.timeScale = 0.04; w.player.vx = 0; w.player.vy = 0; return { w }; },
+  // Wind-ups and the release that follows, starting at frame 45 (about 0.6 s of wind-up).
+  windup() {
+    const w = world(act); const p = w.player;
+    const list = (['die', 'bouncer', 'shark', 'croupier'] as const).map((k, i) => {
+      const x = p.x + (i % 2 ? 220 : -220), y = p.y + (i < 2 ? -130 : 130);
+      return enemy(k, x, y, { state: 'windup', stateLen: 0.6, stateT: 0.6, angle: Math.atan2(p.y - y, p.x - x) });
+    });
+    w.enemies.push(...list);
+    return {
+      w,
+      fx: (_w, f) => {
+        for (const e of list) {
+          if (f <= 45) continue;
+          e.stateT = Math.max(0, e.stateT - 1 / 60);
+          if (e.stateT > 0) continue;
+          e.state = e.kind === 'shark' ? 'lunge' : e.kind === 'croupier' ? 'fire' : 'dash';
+          e.x += Math.cos(e.angle) * 5; e.y += Math.sin(e.angle) * 5;
+        }
+        return [];
+      },
+    };
+  },
+  death() {
+    const w = world(act); calm(w);
+    return {
+      w,
+      fx: (wd, f) => {
+        if (f !== 45) return [];
+        wd.status = 'dead';
+        return [{ t: 'playerDied' } as GameEvent];
+      },
+    };
+  },
   straight: () => big('straight', 'S', (w) => [effect('beam', w.player.x, w.player.y, { angle: -0.42, len: 1500, r: 22, t: 0, dur: 0.28, suit: 'S' })], -0.42),
   flush: () => big('flush', 'H', (w) => [effect('nova', w.player.x, w.player.y, { r: 1, t: 0, dur: 0.45, suit: 'H', data: { maxR: 290 } })], -0.3),
   four: () => big('four', 'D', (w) => [0, 1, 2, 3].map((i) => effect('meteor', w.player.x + 240 + (i ? Math.cos(i * 2.1) * 80 : 0), w.player.y - 60 + (i ? Math.sin(i * 2.1) * 80 : 0), { r: 82, t: 0, dur: 0.55 + i * 0.16, suit: 'D' })), -0.3),
@@ -179,40 +209,14 @@ const settings: Settings = { master: 1, music: 1, sfx: 1, shake: 0, reducedMotio
 async function main(): Promise<void> {
   const host = document.getElementById('stage')!;
   const renderer = await createRenderer(host, settings);
-  // Prototypes are patched in from outside so nothing under src/ changes.
-  const inner = renderer as unknown as {
-    timeFilter: unknown; vignette: { visible: boolean }; scene: Container; slow: number;
-    table: { root: Container; build(w: number, h: number, a: 1 | 2 | 3): void };
-  };
-  if (params.has('table')) inner.table.build = (w, h, a) => paintTable(inner.table.root, w, h, a);
-  const print = params.has('print') ? createPrintFilter() : null;
-  if (print) {
-    inner.timeFilter = null;
-    inner.vignette.visible = false;
-    inner.scene.filters = [print.filter as Filter];
-  }
   const s = (build[scene] ?? build.calm)();
   renderer.setWorld(s.w);
-  const tints: Record<1 | 2 | 3, [number, number, number]> = { 1: [1.0, 0.72, 0.42], 2: [0.75, 0.95, 0.62], 3: [0.93, 0.9, 0.82] };
-  const vis = { quality: Number(params.get('q') ?? 1), stall: null as number | null, cut: 0 };
-  const feed = (): void => {
-    if (!print) return;
-    const u = print.uniforms;
-    const p = renderer.worldToScreen(s.w.player.x, s.w.player.y);
-    const sw = innerWidth, sh = innerHeight;
-    const reach = Math.hypot(Math.max(p.x, sw - p.x), Math.max(p.y, sh - p.y)) + 8;
-    u.uState.set([vis.stall ?? inner.slow, vis.cut, vis.quality, s.w.time]);
-    u.uFocus.set([p.x, p.y, reach, Math.max(0.55, Math.min(sw / 1280, sh / 720))]);
-    u.uLamp.set([sw * 0.5 + (p.x - sw * 0.5) * 0.5, sh * 0.46 + (p.y - sh * 0.46) * 0.5, Math.max(sw, sh) * 0.46, Math.max(sh, sw * 0.62) * 0.52]);
-    u.uTint.set([...tints[s.w.run.act as 1 | 2 | 3], 0]);
-  };
   let f = 0;
   const one = (): void => {
     f++;
     s.w.realTime += 1 / 60;
     move(s.w, f < 30 ? 0 : 1 / 60);
     const ev = s.fx?.(s.w, f) ?? [];
-    feed();
     renderer.frame(s.w, ev, 1 / 60);
   };
   // Frames advance only when the capture script asks, so each shot lands on a known phase.
@@ -222,7 +226,7 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
   });
   await run(44);
-  Object.assign(window, { vis: { run, renderer, world: s.w, set: vis, one }, ready: true });
+  Object.assign(window, { vis: { run, renderer, world: s.w }, ready: true });
 }
 
 void main();

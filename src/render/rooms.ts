@@ -1,14 +1,14 @@
-// Prototype: three rooms instead of three recolours. Flat decals only inside the arena (nothing that reads as
-// an obstacle: no ink outline, value under the actors); solid props live on and beyond the rail.
-import { Container, Graphics, Text } from 'pixi.js';
-import { Cutter } from '../src/render/cutter';
-import { C } from '../src/render/palette';
+import type { Container } from 'pixi.js';
+import { Cutter } from './cutter';
+import { lettering } from './lettering';
+import { C } from './palette';
 
+// Three rooms, one per act. Inside the arena everything is a flat decal with no ink outline and a value well
+// under the actors, so nothing reads as an obstacle; solid props live on and beyond the rail.
 type Act = 1 | 2 | 3;
 
 function words(root: Container, text: string, x: number, y: number, size: number, color: number, rot = 0, alpha = 1): void {
-  const t = new Text({ text, style: { fontFamily: ['Georgia', 'DejaVu Serif', 'serif'], fontWeight: 'bold', fontSize: size, letterSpacing: size * 0.3, fill: color }, resolution: 2 });
-  t.anchor.set(0.5);
+  const t = lettering(text, size * 0.72, color, size * 0.22);
   t.position.set(x, y);
   t.rotation = rot;
   t.alpha = alpha;
@@ -20,7 +20,7 @@ const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 /** Back room: a worn poker table on a plank floor, glasses in the rail, cards and stains left lying. */
 function backRoom(root: Container, c: Cutter, w: number, h: number): void {
-  const g: Graphics = c.g;
+  const g = c.g;
   g.rect(-900, -700, w + 1800, h + 1400).fill(0x1c100c);
   for (let y = -700; y < h + 700; y += 46) {
     g.rect(-900, y, w + 1800, 3).fill(0x0a0504);
@@ -92,7 +92,7 @@ function dicePit(root: Container, c: Cutter, w: number, h: number): void {
   for (const s of [-1, 1]) {
     const x = w / 2 + s * 330;
     c.box(x, 400, 190, 130, 0, 0x2c1719, { line: 4, lineColor: line });
-    for (const dx of [-34, 34]) { c.box(x + dx, 388, 46, 46, dx * 0.006, 0x8b3a30, { line: 0 }, 7); c.circle(x + dx, 388, 6, 0xb9a988, { line: 0 }); }
+    for (const dx of [-34, 34]) { c.box(x + dx, 388, 46, 46, dx * 0.006, 0x4a2723, { line: 0 }, 7); c.circle(x + dx, 388, 6, 0x6a6045, { line: 0 }); }
     words(root, 'SNAKE EYES 30:1', x, 444, 14, 0x6a6045);
   }
   words(root, 'COME', w / 2, 400, 64, 0x4a2a27);
@@ -114,16 +114,16 @@ function theHouse(root: Container, c: Cutter, w: number, h: number): void {
   g.rect(w / 2 - 80, 0, 160, h).fill(0x3a1113);
   for (const s of [-1, 1]) g.rect(w / 2 + s * 66 - 3, 0, 6, h).fill(0x7a5c26);
   const cx = w / 2, cy = h / 2;
-  g.circle(cx, cy, 236).fill(0x100e0d).stroke({ width: 8, color: 0x3d3831 });
+  g.circle(cx, cy, 236).fill(0x100e0d).stroke({ width: 8, color: 0x322e28 });
   for (let i = 0; i < 48; i++) {
     const a = (i / 48) * Math.PI * 2;
-    g.moveTo(cx + Math.cos(a) * 180, cy + Math.sin(a) * 180).lineTo(cx + Math.cos(a) * (i % 2 ? 210 : 224), cy + Math.sin(a) * (i % 2 ? 210 : 224)).stroke({ width: 5, color: 0x322d27 });
+    g.moveTo(cx + Math.cos(a) * 180, cy + Math.sin(a) * 180).lineTo(cx + Math.cos(a) * (i % 2 ? 210 : 224), cy + Math.sin(a) * (i % 2 ? 210 : 224)).stroke({ width: 5, color: 0x2a2521 });
   }
-  c.poly([cx - 120, cy - 30, cx, cy - 140, cx + 120, cy - 30], 0x322d27, { line: 0 });
-  for (const x of [-84, -30, 30, 84]) c.box(cx + x, cy + 40, 24, 120, 0, 0x322d27, { line: 0 });
-  c.box(cx, cy + 112, 240, 20, 0, 0x322d27, { line: 0 });
+  c.poly([cx - 120, cy - 30, cx, cy - 140, cx + 120, cy - 30], 0x2a2521, { line: 0 });
+  for (const x of [-84, -30, 30, 84]) c.box(cx + x, cy + 40, 24, 120, 0, 0x2a2521, { line: 0 });
+  c.box(cx, cy + 112, 240, 20, 0, 0x2a2521, { line: 0 });
   c.ellipse(cx, cy - 66, 34, 18, 0x100e0d, { line: 0 });
-  c.circle(cx, cy - 66, 11, 0x7d2a24, { line: 0 });
+  c.circle(cx, cy - 66, 11, 0x4a201d, { line: 0 });
   // columns along both sides, shadows cast down and right onto the floor
   for (let y = 70; y < h; y += 220) for (const x of [-52, w + 52]) {
     g.poly([x - 30, y + 20, x + 30, y - 20, x + 190, y + 90, x + 130, y + 140]).fill({ color: 0x000000, alpha: 0.4 });
@@ -135,10 +135,10 @@ function theHouse(root: Container, c: Cutter, w: number, h: number): void {
   words(root, 'ALWAYS WINS', cx, h - 70, 40, 0x5c5549);
 }
 
-export function paintTable(root: Container, w: number, h: number, act: Act): void {
+/** Draws the room for an act into an empty container. */
+export function paintRoom(root: Container, w: number, h: number, act: Act): void {
   seed = 9 + act;
   const c = new Cutter('art', 97 + act);
-  root.removeChildren();
   root.addChild(c.g);
   [backRoom, dicePit, theHouse][act - 1](root, c, w, h);
 }

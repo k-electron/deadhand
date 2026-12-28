@@ -1,4 +1,4 @@
-import { Container, Rectangle, Texture, type Renderer } from 'pixi.js';
+import { CanvasSource, Container, Rectangle, Texture, type Renderer } from 'pixi.js';
 import { Cutter, type Mode } from '../cutter';
 
 export interface ArtDef {
@@ -43,9 +43,15 @@ export function bakeAtlas(renderer: Renderer, defs: readonly ArtDef[]): Atlas {
     antialias: true,
     textureSourceOptions: { autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear' },
   });
-  sheet.source.updateMipmaps();
   stage.destroy({ children: true, context: true });
-  const map = new Map(frames.map((f) => [f.key, new Texture({ source: sheet.source, frame: f.frame })]));
+  // Antialiasing leaves a multisample buffer alive with the render target (tens of MB per sheet), so the
+  // sheet is copied to an ordinary texture and the target dropped.
+  const source = new CanvasSource({
+    resource: renderer.extract.canvas(sheet) as HTMLCanvasElement,
+    resolution: 2, autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear',
+  });
+  sheet.destroy(true);
+  const map = new Map(frames.map((f) => [f.key, new Texture({ source, frame: f.frame })]));
   return (key) => {
     const t = map.get(key);
     if (!t) throw new Error(`missing art: ${key}`);

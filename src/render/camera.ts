@@ -5,12 +5,14 @@ const RAIL = 70;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 /**
- * Screen pixels the HUD covers: the card hand along the bottom, the meters along the top of a portrait
- * screen, and the thumb controls down the sides of a phone held sideways.
+ * Screen pixels the HUD covers, measured on the real layouts: the card hand and buttons along the bottom,
+ * the meters and wave badge along the top of a portrait screen, and the thumb controls down the sides of a
+ * phone held sideways.
  */
 export function hudInsets(w: number, h: number): { top: number; bottom: number; side: number } {
-  if (h > w) return { top: 130, bottom: clamp(h * 0.22, 150, 200), side: 0 };
-  return { top: 0, bottom: clamp(h * 0.2, 90, 150), side: h < 500 ? 140 : 0 };
+  if (h > w) return { top: 200, bottom: clamp(h * 0.24, 205, 225), side: 0 };
+  if (h < 500) return { top: 60, bottom: 100, side: 140 };
+  return { top: 56, bottom: clamp(h * 0.2, 90, 150), side: 0 };
 }
 
 const clampCentre = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));

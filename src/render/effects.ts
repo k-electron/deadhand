@@ -80,13 +80,13 @@ export class Effects {
         const fade = 1 - k * k;
         const s = f.r / 62;
         if (f.data.royal) {
-          g.put('px.rays', f.x, f.y, C.gold, fade * 0.34, time * 0.8, 3 + k * 6);
+          // Solid ink, not a wash: translucent gold over the felt printed as mud.
+          g.put('px.rays', f.x, f.y, 0x5a4019, Math.min(1, fade * 2.5), time * 0.8, 2 + k * 5);
           a.put('px.ringThin', f.x, f.y, C.gold, fade * 0.9, 0, f.r / 64);
           a.put('px.ringThin', f.x, f.y, C.white, fade * 0.7, 1, (f.r * 0.84) / 64);
           a.put('px.ringThin', f.x, f.y, C.gold, fade * 0.5, 2, (f.r * 0.68) / 64);
           a.put('suit.S', f.x, f.y - 70 - k * 40, C.gold, fade, 0, 3 + k * 2);
         } else {
-          g.put('px.disc', f.x, f.y, color, fade * 0.2, 0, f.r / 64);
           a.put('px.ring', f.x, f.y, C.black, fade * 0.8, 0.4, s * 1.07);
           a.put('px.ring', f.x, f.y, color, fade, 0, s);
           a.put('px.ringThin', f.x, f.y, C.white, fade, 0, s * 0.92);
@@ -101,7 +101,6 @@ export class Effects {
         const left = f.dur - f.t;
         const pop = Math.min(1, f.t * 6);
         g.put('px.disc', f.x, f.y, C.black, 0.6, 0, 38 / 64, 24 / 64);
-        g.put('px.disc', f.x, f.y, color, 0.16 * Math.min(1, left), 0, 46 / 64);
         g.put('px.dashRing', f.x, f.y, color, Math.min(1, left), time * 0.8, (30 + 18 * (left / f.dur)) / 64);
         const alpha = left < 1 ? 0.45 + 0.55 * left : 1;
         a.put('fx.turret', f.x, f.y, 0xffffff, alpha, 0, pop * 1.75);
@@ -115,8 +114,8 @@ export class Effects {
       case 'meteor': {
         const p = Math.min(1, f.t / (f.dur || 1));
         g.put('px.disc', f.x, f.y, C.black, 0.25 + p * 0.3, 0, (f.r * (0.25 + p * 0.45)) / 64);
-        g.put('px.disc', f.x, f.y, color, 0.14, 0, f.r / 64);
-        g.put('px.ringThin', f.x, f.y, color, 0.85, 0, f.r / 64);
+        g.put('px.ringThin', f.x, f.y, C.black, 0.8, 0, (f.r + 3) / 64);
+        g.put('px.ringThin', f.x, f.y, color, 1, 0, f.r / 64);
         g.put('px.dashRing', f.x, f.y, C.bone, 0.8, time * 3, (f.r * (1.7 - p * 0.7)) / 64);
         // Only the last half second of flight is on screen, so staggered chips arrive in turn.
         const fall = Math.max(0, 1 - (f.dur - f.t) / 0.55);
@@ -145,7 +144,8 @@ export class Effects {
         const hostile = !!f.data.hostile;
         const c = hostile ? C.red : color;
         const grow = 1 - (1 - k) ** 3;
-        g.put('px.disc', f.x, f.y, c, (1 - k) * 0.34, 0, f.r / 64);
+        // The filled blast radius is a warning, so only hostile blasts keep it.
+        if (hostile) g.put('px.disc', f.x, f.y, c, (1 - k) * 0.34, 0, f.r / 64);
         a.put('px.burst', f.x, f.y, C.black, (1 - k) * 0.7, f.id, (f.r * (0.55 + grow * 0.55)) / 62);
         a.put('px.burst', f.x, f.y, c, 1 - k * k, f.id, (f.r * (0.5 + grow * 0.5)) / 66);
         a.put('px.burst', f.x, f.y, C.white, Math.max(0, 1 - k * 2), f.id + 1, (f.r * 0.45) / 66);

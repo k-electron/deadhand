@@ -1,6 +1,6 @@
 // Pre-deploy smoke test: a whole run to victory and a loss through the real UI, with weakened enemies.
 // Usage: node scripts/e2e.cjs [url] [shotDir]. Works on the dev server and, via ?debug, on a build
-// (npm run build && npm run preview, then node scripts/e2e.cjs http://localhost:4173/).
+// (pnpm build && pnpm preview, then node scripts/e2e.cjs http://localhost:4173/).
 const { chromium } = require('playwright');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');

@@ -114,6 +114,24 @@ export class Enemies {
     s.alpha = 1;
   }
 
+  /** Coil back and squash while winding up, then stretch along the line of the release. */
+  private anticipate(v: EnemyView, e: Enemy): void {
+    const release = e.state === 'dash' || e.state === 'lunge';
+    if (e.boss || (e.state !== 'windup' && !release)) return;
+    const p = Math.max(0, Math.min(1, 1 - e.stateT / (e.stateLen || 1)));
+    const coil = release ? 0 : p * p;
+    const cos = Math.cos(e.angle), sin = Math.sin(e.angle);
+    const along = release ? 1.28 : 1 - 0.2 * coil;
+    const across = release ? 0.82 : 1 + 0.2 * coil;
+    const flat = Math.abs(cos) >= Math.abs(sin);
+    for (const s of [v.body, v.a]) {
+      s.x -= cos * coil * 9;
+      s.y -= sin * coil * 9;
+    }
+    v.body.scale.x *= flat ? along : across;
+    v.body.scale.y *= flat ? across : along;
+  }
+
   private draw(v: EnemyView, e: Enemy, w: World): void {
     const spec = SPECS[e.kind];
     const k = (e.r / spec.r) * spec.s;
@@ -220,6 +238,8 @@ export class Enemies {
         break;
       }
     }
+
+    this.anticipate(v, e);
 
     const flash = e.flash > 0;
     body.texture = this.texOf(e.kind, flash ? `${key}:flash` : key);

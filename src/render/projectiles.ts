@@ -16,6 +16,8 @@ const pool = (layer: Container): Keyed<Proj> => new Keyed(layer, () => {
 export class Projectiles {
   readonly bulletLayer = new Container();
   readonly shotLayer = new Container();
+  /** Clean black knock-outs under bullets and their paths, so the stopped print never competes with them. */
+  readonly halos: Stamps;
   /** Predicted paths, drawn under everything that flies. */
   readonly paths: Stamps;
   private readonly tails: Stamps;
@@ -25,6 +27,7 @@ export class Projectiles {
   constructor(private readonly tex: Atlas) {
     this.paths = new Stamps(tex);
     this.tails = new Stamps(tex);
+    this.halos = new Stamps(tex);
     const shotSprites = new Container();
     this.shotLayer.addChild(this.tails.root, shotSprites);
     this.shots = pool(shotSprites);
@@ -34,16 +37,19 @@ export class Projectiles {
   clear(): void {
     this.bullets.clear();
     this.shots.clear();
-    for (const s of [this.paths, this.tails]) { s.begin(); s.end(); }
+    for (const s of [this.paths, this.tails, this.halos]) { s.begin(); s.end(); }
   }
 
-  /** `slow` is how far time has stalled, 0..1. */
-  update(w: World, slow: number, motion: boolean): void {
+  /** `slow` is how far time has stalled, `wave` how far the stopped print has spread, both 0..1. */
+  update(w: World, slow: number, wave: number, motion: boolean): void {
+    this.halos.begin();
+    if (wave > 0) this.halos.put('px.disc', w.player.x, w.player.y + 2, C.black, wave * 0.9, 0, (30 * (w.player.r / 13)) / 64);
     this.paths.begin();
     this.bullets.begin();
-    for (const b of w.bullets) if (!b.dead) this.bullet(b, w, slow, motion);
+    for (const b of w.bullets) if (!b.dead) this.bullet(b, w, slow, wave, motion);
     this.bullets.end();
     this.paths.end();
+    this.halos.end();
 
     this.tails.begin();
     this.shots.begin();
@@ -52,7 +58,7 @@ export class Projectiles {
     this.tails.end();
   }
 
-  private bullet(b: Bullet, w: World, slow: number, motion: boolean): void {
+  private bullet(b: Bullet, w: World, slow: number, wave: number, motion: boolean): void {
     const v = this.bullets.get(b.id);
     const s = v.root;
     const speed = Math.hypot(b.vx, b.vy);
@@ -67,9 +73,13 @@ export class Projectiles {
       s.scale.set(k * (1 + Math.sin(w.time * 14 + b.id) * 0.05));
     } else s.rotation = heading + b.spin * 0;
 
-    if (motion && slow > 0.02 && speed > 1) {
-      const len = Math.min(96, speed * 0.34);
-      this.paths.put('px.path', b.x, b.y, C.bone, slow * 0.75, heading, len / 76, Math.max(0.8, b.r / 7), 0);
+    const len = motion && speed > 1 ? Math.min(96, speed * 0.34) : 0;
+    if (slow > 0.02 && len > 0) {
+      this.paths.put('px.path', b.x, b.y, C.bone, slow * (0.75 + wave * 0.25), heading, len / 76, Math.max(0.8, b.r / 7), 0);
+    }
+    if (wave > 0) {
+      this.halos.put('px.disc', b.x, b.y, C.black, wave, 0, (b.r * 2.3) / 64);
+      if (len > 0) this.halos.line(b.x, b.y, heading, len, b.r * 2.2, C.black, wave);
     }
   }
 

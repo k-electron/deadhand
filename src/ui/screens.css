@@ -6,10 +6,21 @@
   overflow: auto;
   overscroll-behavior: contain;
   pointer-events: auto;
-  background: var(--ink);
+  /* The table shows through, faintly: dark enough that text reads as it did on solid ink. */
+  background: rgb(20 12 14 / .86);
+  animation: dh-wipe .26s cubic-bezier(.3, .7, .3, 1) backwards;
   padding: calc(16px + var(--safe-t)) calc(20px + var(--safe-r)) calc(20px + var(--safe-b)) calc(20px + var(--safe-l));
   scrollbar-color: var(--ink-3) transparent;
 }
+/* A new screen is rolled on like ink: a slanted edge crossing from the left. */
+@keyframes dh-wipe {
+  from { clip-path: polygon(0 0, 0 0, -18% 100%, -18% 100%); }
+  to { clip-path: polygon(0 0, 118% 0, 100% 100%, -18% 100%); }
+}
+/* Going back to the table, a sheet of ink rolls off it the same way. */
+.deadhand .hud::after { content: ''; position: fixed; inset: 0 -20% 0 -20%; z-index: 30; background: var(--ink); pointer-events: none; transform: translateX(105%) skewX(-10deg); animation: dh-wipe-off .28s cubic-bezier(.4, 0, .6, 1) backwards; }
+@keyframes dh-wipe-off { from { transform: translateX(0) skewX(-10deg); } }
+
 .deadhand .screen > .wrap { max-width: 1120px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 
 .deadhand .head { display: flex; align-items: center; gap: 18px; padding-bottom: 12px; border-bottom: 4px solid var(--red); box-shadow: 0 6px 0 -4px var(--red); }
@@ -37,7 +48,7 @@
 /* ---------- Title ---------- */
 
 .deadhand .screen-title > .wrap { justify-content: center; }
-.deadhand .rays { position: fixed; inset: 0; width: 100%; height: 100%; fill: #241015; pointer-events: none; }
+.deadhand .rays { position: fixed; inset: 0; width: 100%; height: 100%; fill: #241015; opacity: .6; pointer-events: none; }
 .deadhand .poster { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(290px, .7fr); align-items: center; gap: 48px; }
 .deadhand .masthead { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; }
 .deadhand .kicker { padding: 3px 14px; background: var(--red-deep); color: var(--bone); font-size: 13px; font-weight: 800; letter-spacing: .24em; text-transform: uppercase; }

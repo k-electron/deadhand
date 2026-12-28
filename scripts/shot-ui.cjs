@@ -1,5 +1,5 @@
 // Screenshots every UI screen from dev/ui.html into .playtest/ui/.
-// Start the server first: npx vite --port 5182 --strictPort (add --bypass-lock if another is running)
+// Start the server first: pnpm exec vite --port 5182 --strictPort (add --bypass-lock if another is running)
 // Usage: node scripts/shot-ui.cjs [name-filter]
 const { chromium } = require('playwright');
 const path = require('node:path');
