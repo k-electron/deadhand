@@ -5,6 +5,19 @@ import { clampToArena, pushOut } from './collide';
 import { TUNING } from './config';
 import { eachVice } from './handState';
 
+/** Runs a push out of solid things and drops the speed that was aimed into them, so turning away is instant. */
+function stopInto(p: World['player'], push: () => void): void {
+  const { x, y } = p;
+  push();
+  const d = Math.hypot(p.x - x, p.y - y);
+  if (d === 0) return;
+  const nx = (p.x - x) / d;
+  const ny = (p.y - y) / d;
+  const into = Math.min(0, p.vx * nx + p.vy * ny);
+  p.vx -= into * nx;
+  p.vy -= into * ny;
+}
+
 /** Moves the player by `h` real seconds; returns how fast they really went, 0..1 of move speed. */
 export function movePlayer(w: World, api: CombatApi, input: FrameInput, h: number, dash: boolean): number {
   const p = w.player;
@@ -51,8 +64,8 @@ export function movePlayer(w: World, api: CombatApi, input: FrameInput, h: numbe
   const y0 = p.y;
   p.x += p.vx * time;
   p.y += p.vy * time;
-  pushOut(p, p.r, w.obstacles);
-  clampToArena(p, p.r, w.arena);
+  stopInto(p, () => pushOut(p, p.r, w.obstacles));
+  stopInto(p, () => clampToArena(p, p.r, w.arena));
   const moved = Math.hypot(p.x - x0, p.y - y0);
   // Leaving a dash, carry on at walking pace.
   if (dashing && p.dashT === 0) { p.vx = p.dashX * speed; p.vy = p.dashY * speed; }

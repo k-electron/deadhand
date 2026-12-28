@@ -13,6 +13,17 @@ const targetable = (e: Enemy): boolean => !e.dead && e.spawnT <= 0;
 
 interface Blow { damage: number; knockback: number; burn: boolean; suit: Suit | null; crit?: boolean; source?: 'hand' | 'vice' }
 
+export function addHitstop(w: World, seconds: number): void {
+  w.hitstop = Math.min(TUNING.hitstop.max, Math.max(w.hitstop, seconds));
+}
+
+/** Spends an effect's one beat of hit-stop. */
+function connect(w: World, f: Effect): void {
+  if (!f.data.stop) return;
+  addHitstop(w, f.data.stop);
+  f.data.stop = 0;
+}
+
 /** Damages an enemy, pushing it away from (x, y). */
 function strike(w: World, api: CombatApi, e: Enemy, x: number, y: number, b: Blow): void {
   const d = Math.hypot(e.x - x, e.y - y) || 1;
@@ -29,6 +40,36 @@ export function detonate(w: World, api: CombatApi, x: number, y: number, r: numb
   for (const e of api.enemiesInRadius(w, x, y, r)) strike(w, api, e, x, y, blow);
 }
 
+/** The enemy the player is evidently aiming at, if any: close to the aim line or under the cursor. */
+function aimedEnemy(w: World, angle: number, aim: { x: number; y: number }): Enemy | null {
+  const p = w.player;
+  const cfg = TUNING.attack.assist;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  let best: Enemy | null = null;
+  let bestScore = Infinity;
+  for (const e of w.enemies) {
+    if (!targetable(e)) continue;
+    const dx = e.x - p.x;
+    const dy = e.y - p.y;
+    const along = dx * cos + dy * sin;
+    const offLine = along > 0 ? Math.abs(dx * sin - dy * cos) : Infinity;
+    const offCursor = Math.hypot(e.x - aim.x, e.y - aim.y);
+    if (Math.min(offLine, offCursor) - e.r > Math.max(cfg.px, along * cfg.slope)) continue;
+    const score = Math.min(offLine, offCursor) + offCursor * 0.25;
+    if (score < bestScore) { bestScore = score; best = e; }
+  }
+  return best;
+}
+
+/** The angle from (x, y) that meets `e`, allowing for its movement over the flight. Speed 0 means instant. */
+function leadAngle(e: Enemy, x: number, y: number, speed: number): number {
+  const t = speed > 0 ? Math.hypot(e.x - x, e.y - y) / speed : 0;
+  const move = Math.hypot(e.vx, e.vy) * t;
+  const k = move > TUNING.attack.assist.lead ? (TUNING.attack.assist.lead / move) * t : t;
+  return Math.atan2(e.y + e.vy * k - y, e.x + e.vx * k - x);
+}
+
 /** Launches the attack for a scored hand from the player toward where they aim. */
 export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x: number; y: number }): void {
   const p = w.player;
@@ -43,15 +84,18 @@ export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x
   const target = { x: aim.x, y: aim.y };
   clampToArena(target, 0, w.arena);
   const common = { damage, crit, burn, suit };
+  const aimed = aimedEnemy(w, angle, target);
+  const assisted = (speed: number): number => (aimed ? leadAngle(aimed, mx, my, speed) : angle);
 
   const shoot = (
-    kind: Shot['kind'], off: number,
+    kind: Shot['kind'], at: number,
     o: { speed: number; radius: number; life: number; knockback: number; pierce?: number; bounces?: number },
-  ): void => {
-    api.spawnShot(w, {
-      ...common, kind, x: mx, y: my, angle: angle + off, speed: o.speed, life: o.life, r: o.radius * area,
+  ): Shot => {
+    const shot: Shot = api.spawnShot(w, {
+      ...common, kind, x: mx, y: my, angle: at, speed: o.speed, life: o.life, r: o.radius * area,
       knockback: o.knockback * score.knockback, pierce: o.pierce ?? 0, bounces: o.bounces ?? 0,
     });
+    return shot;
   };
   const effect = (kind: Effect['kind'], x: number, y: number, dur: number, rest: Partial<Effect>): void => {
     api.spawnEffect(w, { ...common, kind, x, y, dur, ...rest });
@@ -59,31 +103,43 @@ export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x
 
   switch (score.type) {
     case 'high':
-      shoot('card', 0, A.high);
+      shoot('card', assisted(A.high.speed), A.high);
       break;
     case 'pair':
-      for (const side of [-1, 1]) shoot('homing', side * A.pair.spread, A.pair);
+      for (const side of [-1, 1]) shoot('homing', angle + side * A.pair.spread, A.pair).targetId = aimed?.id ?? null;
       break;
     case 'twoPair':
-      for (const k of [-1.5, -0.5, 0.5, 1.5]) shoot('ricochet', (k * A.twoPair.spread) / 1.5, A.twoPair);
+      for (const k of [-1.5, -0.5, 0.5, 1.5]) {
+        const shot = shoot('ricochet', angle + (k * A.twoPair.spread) / 1.5, A.twoPair);
+        // The inner two curve onto what was aimed at; the outer two keep the fan and hunt by bouncing.
+        if (Math.abs(k) < 1) shot.targetId = aimed?.id ?? null;
+      }
       break;
     case 'three': {
       const s = A.three;
+      const centre = assisted(s.speed);
       for (let i = 0; i < s.pellets; i++) {
         const off = (i / (s.pellets - 1) - 0.5) * s.cone * area;
-        shoot('pellet', off, { ...s, speed: s.speed * range(w, 0.85, 1.15) });
+        shoot('pellet', centre + off, { ...s, speed: s.speed * range(w, 0.85, 1.15) });
       }
       break;
     }
-    case 'straight':
+    case 'straight': {
+      const half = A.straight.halfWidth * area;
+      const len = Math.hypot(w.arena.w, w.arena.h);
+      // A line already threaded through someone is left alone; only a clean miss is corrected.
+      const x2 = p.x + Math.cos(angle) * len;
+      const y2 = p.y + Math.sin(angle) * len;
+      const onTarget = w.enemies.some((e) => targetable(e) && segmentDistSq(e.x, e.y, p.x, p.y, x2, y2) <= (half + e.r) ** 2);
       effect('beam', p.x, p.y, A.straight.dur, {
-        angle, len: Math.hypot(w.arena.w, w.arena.h), r: A.straight.halfWidth * area,
-        knockback: A.straight.knockback * score.knockback,
+        angle: onTarget || !aimed ? angle : leadAngle(aimed, p.x, p.y, 0), len, r: half,
+        knockback: A.straight.knockback * score.knockback, data: { stop: TUNING.hitstop.hand.straight },
       });
       break;
+    }
     case 'flush':
       effect('nova', p.x, p.y, A.flush.dur, {
-        knockback: A.flush.knockback * score.knockback, data: { maxR: A.flush.radius * area, clears: 1 },
+        knockback: A.flush.knockback * score.knockback, data: { maxR: A.flush.radius * area, clears: 1, stop: TUNING.hitstop.hand.flush },
       });
       break;
     case 'fullHouse': {
@@ -97,12 +153,18 @@ export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x
     }
     case 'four': {
       const s = A.four;
+      // Marked on an enemy, the whole cluster drifts with it while the chips fall.
+      const prey = aimed && Math.hypot(aimed.x - target.x, aimed.y - target.y) < s.radius * area ? aimed : null;
       for (let i = 0; i < s.count; i++) {
         // The first lands exactly on the aim point, the rest around it.
         const a = angle + (i * TAU) / (s.count - 1);
         const d = i === 0 ? 0 : s.scatter * area * range(w, 0.7, 1.2);
-        effect('meteor', target.x + Math.cos(a) * d, target.y + Math.sin(a) * d, s.fall + i * s.stagger, {
+        const ox = Math.cos(a) * d;
+        const oy = Math.sin(a) * d;
+        const stop = TUNING.hitstop.hand.four;
+        effect('meteor', target.x + ox, target.y + oy, s.fall + i * s.stagger, {
           r: s.radius * area, knockback: s.knockback * score.knockback,
+          data: prey ? { stop, prey: prey.id, ox, oy } : { stop },
         });
       }
       break;
@@ -112,14 +174,16 @@ export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x
       // Start a little behind the aim so the first pass crosses it at once.
       effect('sweep', p.x, p.y, s.dur, {
         angle: angle - 0.5, len: Math.hypot(w.arena.w, w.arena.h), r: s.halfWidth * area,
-        knockback: s.knockback * score.knockback,
+        knockback: s.knockback * score.knockback, data: { stop: TUNING.hitstop.hand.straightFlush },
       });
       break;
     }
     case 'royal': {
       const s = A.royal;
       for (const e of w.enemies.slice()) {
-        if (targetable(e)) strike(w, api, e, p.x, p.y, { ...common, knockback: s.knockback * score.knockback });
+        if (!targetable(e)) continue;
+        strike(w, api, e, p.x, p.y, { ...common, knockback: s.knockback * score.knockback });
+        addHitstop(w, TUNING.hitstop.hand.royal);
       }
       api.clearBullets(w, p.x, p.y, Infinity);
       // Visual only: the damage has already landed.
@@ -134,21 +198,24 @@ export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x
   }
 }
 
+/** Turns a shot toward `target` by at most `max` radians, keeping its speed. */
+function steer(s: Shot, target: Enemy, max: number): void {
+  const speed = Math.hypot(s.vx, s.vy);
+  const have = Math.atan2(s.vy, s.vx);
+  let diff = Math.atan2(target.y - s.y, target.x - s.x) - have;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  const a = have + Math.max(-max, Math.min(max, diff));
+  s.vx = Math.cos(a) * speed;
+  s.vy = Math.sin(a) * speed;
+}
+
 function updateHoming(w: World, api: CombatApi, s: Shot, dt: number): void {
   let target = s.targetId === null ? undefined : w.enemies.find((e) => e.id === s.targetId);
   if (!target || !targetable(target) || s.hit.includes(target.id)) {
     target = api.nearestEnemy(w, s.x, s.y, Infinity, s.hit) ?? undefined;
     s.targetId = target?.id ?? null;
   }
-  if (!target) return;
-  const speed = Math.hypot(s.vx, s.vy);
-  const have = Math.atan2(s.vy, s.vx);
-  let diff = Math.atan2(target.y - s.y, target.x - s.x) - have;
-  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-  const max = TUNING.attack.pair.turn * dt;
-  const a = have + Math.max(-max, Math.min(max, diff));
-  s.vx = Math.cos(a) * speed;
-  s.vy = Math.sin(a) * speed;
+  if (target) steer(s, target, TUNING.attack.pair.turn * dt);
 }
 
 /** Sends a ricochet card toward the next enemy; it is spent if there is none. */
@@ -171,6 +238,11 @@ export function updateShots(w: World, api: CombatApi, dt: number, grid: Grid): v
     s.life -= dt;
     if (s.life <= 0) { s.dead = true; continue; }
     if (s.kind === 'homing') updateHoming(w, api, s, dt);
+    // A ricochet card curves onto what was aimed at until its first hit; after that it bounces.
+    else if (s.kind === 'ricochet' && s.targetId !== null && s.hit.length === 0) {
+      const target = w.enemies.find((e) => e.id === s.targetId);
+      if (target && targetable(target)) steer(s, target, TUNING.attack.twoPair.turn * dt);
+    }
     s.x += s.vx * dt;
     s.y += s.vy * dt;
 
@@ -220,7 +292,9 @@ function beamHits(w: World, api: CombatApi, f: Effect): void {
   for (const e of w.enemies.slice()) {
     if (!targetable(e) || segmentDistSq(e.x, e.y, f.x, f.y, x2, y2) > (f.r + e.r) ** 2) continue;
     inside.push(e.id);
-    if (!f.hit.includes(e.id)) strike(w, api, e, f.x, f.y, f);
+    if (f.hit.includes(e.id)) continue;
+    strike(w, api, e, f.x, f.y, f);
+    connect(w, f);
   }
   // A sweep forgets what it has left behind, so the next pass hits again; a rail shot never does.
   f.hit = f.kind === 'sweep' ? inside : [...new Set([...f.hit, ...inside])];
@@ -233,6 +307,7 @@ function areaHits(w: World, api: CombatApi, f: Effect, r: number, once: boolean,
       f.hit.push(e.id);
     }
     strike(w, api, e, f.x, f.y, { damage, knockback, burn: f.burn, suit: f.suit, crit: f.crit });
+    connect(w, f);
   }
 }
 
@@ -278,9 +353,21 @@ export function updateEffects(w: World, api: CombatApi, dt: number): void {
         f.data.timer += s.interval;
         break;
       }
-      case 'meteor':
-        if (done) detonate(w, api, f.x, f.y, f.r, f);
+      case 'meteor': {
+        const prey = f.data.prey === undefined ? undefined : w.enemies.find((e) => e.id === f.data.prey);
+        if (prey && targetable(prey)) {
+          const dx = prey.x + (f.data.ox ?? 0) - f.x;
+          const dy = prey.y + (f.data.oy ?? 0) - f.y;
+          const d = Math.hypot(dx, dy);
+          const k = d > 0 ? Math.min(1, (A.four.track * dt) / d) : 0;
+          f.x += dx * k;
+          f.y += dy * k;
+        }
+        if (!done) break;
+        if (api.enemiesInRadius(w, f.x, f.y, f.r).length) connect(w, f);
+        detonate(w, api, f.x, f.y, f.r, f);
         break;
+      }
       case 'blackhole': {
         const s = A.five;
         for (const e of api.enemiesInRadius(w, f.x, f.y, f.r)) {
@@ -297,7 +384,11 @@ export function updateEffects(w: World, api: CombatApi, dt: number): void {
           f.data.tick -= s.tick;
           areaHits(w, api, f, f.r, false, f.damage * s.tickScale, 0);
         }
-        if (done) detonate(w, api, f.x, f.y, s.burstRadius * (f.data.area ?? 1), f);
+        if (done) {
+          const r = s.burstRadius * (f.data.area ?? 1);
+          if (api.enemiesInRadius(w, f.x, f.y, r).length) addHitstop(w, TUNING.hitstop.hand.five);
+          detonate(w, api, f.x, f.y, r, f);
+        }
         break;
       }
       case 'burnZone':

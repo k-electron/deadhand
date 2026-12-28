@@ -1,4 +1,5 @@
 import type { Effect, World } from '../shared/types';
+import { TUNING } from '../sim/config';
 import type { Atlas } from './art/atlas';
 import { C, suitColor } from './palette';
 import { Stamps } from './views';
@@ -22,7 +23,11 @@ export class Effects {
   update(w: World): void {
     this.ground.begin();
     this.air.begin();
-    for (const f of w.effects) if (!f.dead) this.draw(f, w.time);
+    for (const f of w.effects) {
+      if (f.dead) continue;
+      if (f.data.hurt) this.hurtMark(f, w);
+      else this.draw(f, w.time);
+    }
     this.ground.end();
     this.air.end();
   }
@@ -34,6 +39,20 @@ export class Effects {
     g.put('px.band', f.x, f.y, C.black, alpha * 0.8, angle, sx, (width * 1.75) / 26, 0);
     g.put('px.band', f.x, f.y, color, alpha, angle, sx, (width * 1.35) / 26, 0);
     g.put('px.band', f.x, f.y, C.white, alpha, angle, sx, (width * 0.55) / 26, 0);
+  }
+
+  /** A thick streak beside the player pointing back at what hit them, and a burst where it was. */
+  private hurtMark(f: Effect, w: World): void {
+    const p = w.player;
+    const fade = 1 - (f.t / f.dur) ** 2;
+    const angle = Math.atan2(f.y - p.y, f.x - p.x);
+    for (const [off, len] of [[-0.45, 44], [0, 70], [0.45, 44]] as const) {
+      const x = p.x + Math.cos(angle + off) * 34;
+      const y = p.y + Math.sin(angle + off) * 34;
+      this.air.line(x, y, angle + off, len, 11, C.black, fade * 0.8);
+      this.air.line(x, y, angle + off, len, 6, C.redLight, fade);
+    }
+    this.air.put('px.burst', f.x, f.y, C.redLight, fade, f.id, 0.55);
   }
 
   private draw(f: Effect, time: number): void {
@@ -81,11 +100,16 @@ export class Effects {
       case 'turret': {
         const left = f.dur - f.t;
         const pop = Math.min(1, f.t * 6);
-        g.put('px.disc', f.x, f.y, C.black, 0.45, 0, 26 / 64, 15 / 64);
-        g.put('px.dashRing', f.x, f.y, color, 0.6 * Math.min(1, left), time * 0.8, (20 + 14 * (left / f.dur)) / 64);
+        g.put('px.disc', f.x, f.y, C.black, 0.6, 0, 38 / 64, 24 / 64);
+        g.put('px.disc', f.x, f.y, color, 0.16 * Math.min(1, left), 0, 46 / 64);
+        g.put('px.dashRing', f.x, f.y, color, Math.min(1, left), time * 0.8, (30 + 18 * (left / f.dur)) / 64);
         const alpha = left < 1 ? 0.45 + 0.55 * left : 1;
-        a.put('fx.turret', f.x, f.y, 0xffffff, alpha, 0, pop * 1.35);
-        a.put('fx.barrel', f.x, f.y - 8, 0xffffff, alpha, f.angle, pop * 1.3);
+        a.put('fx.turret', f.x, f.y, 0xffffff, alpha, 0, pop * 1.75);
+        a.put('fx.barrel', f.x, f.y - 10, 0xffffff, alpha, f.angle, pop * 1.7);
+        // Muzzle flash just after each shot, so it reads as firing.
+        if ((f.data.timer ?? 0) > TUNING.attack.fullHouse.interval * 0.7) {
+          a.put('px.burst', f.x + Math.cos(f.angle) * 30, f.y - 10 + Math.sin(f.angle) * 30, C.white, alpha, f.angle, 0.3);
+        }
         break;
       }
       case 'meteor': {

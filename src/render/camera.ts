@@ -1,9 +1,17 @@
 import type { Container } from 'pixi.js';
 import type { Vec, World } from '../shared/types';
 
-/** Screen pixels the HUD's card hand covers, so the arena's lower edge can scroll clear of it. */
-const HUD_ROOM = 140;
 const RAIL = 70;
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+/**
+ * Screen pixels the HUD covers: the card hand along the bottom, the meters along the top of a portrait
+ * screen, and the thumb controls down the sides of a phone held sideways.
+ */
+export function hudInsets(w: number, h: number): { top: number; bottom: number; side: number } {
+  if (h > w) return { top: 130, bottom: clamp(h * 0.22, 150, 200), side: 0 };
+  return { top: 0, bottom: clamp(h * 0.2, 90, 150), side: h < 500 ? 140 : 0 };
+}
 
 const clampCentre = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 
@@ -45,7 +53,8 @@ export class Camera {
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.punchAmt *= Math.exp(-dt * 9);
     const p = w.player;
-    this.zoom = this.base * (1 + (motion ? this.punchAmt : 0));
+    // The zoom punch is a jolt like any other, so the shake slider scales it too.
+    this.zoom = this.base * (1 + (motion ? this.punchAmt * strength : 0));
     const halfW = this.w / 2 / this.base, halfH = this.h / 2 / this.base;
     const ahead = motion ? 80 : 30;
     let fx = p.x + Math.cos(p.aim) * ahead;
@@ -58,8 +67,11 @@ export class Camera {
       fx = p.x + lean(bx / n - p.x, halfW * 0.5);
       fy = p.y + lean(by / n - p.y, halfH * 0.55);
     }
-    const tx = clampCentre(fx, halfW - RAIL, w.arena.w - halfW + RAIL);
-    const ty = clampCentre(fy, halfH - RAIL - (n ? 60 : 0), w.arena.h - halfH + RAIL + HUD_ROOM / this.base);
+    // Frame the player in the part of the screen the HUD leaves clear, and let every wall scroll into it.
+    const hud = hudInsets(this.w, this.h);
+    const top = hud.top / this.base, bottom = hud.bottom / this.base, side = hud.side / this.base;
+    const tx = clampCentre(fx, halfW - RAIL - side, w.arena.w - halfW + RAIL + side);
+    const ty = clampCentre(fy + (bottom - top) / 2, halfH - RAIL - top - (n ? 60 : 0), w.arena.h - halfH + RAIL + bottom);
     const k = this.snap ? 1 : 1 - Math.exp(-dt * 7);
     this.snap = false;
     this.x += (tx - this.x) * k;
