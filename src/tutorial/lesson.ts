@@ -1,7 +1,8 @@
 // The practice lesson: what each step puts on the table, what the player has to do to pass it, and what is
 // worth saying meanwhile. Pure and deterministic; the words themselves are in ui/tutorial/words.ts.
-import type { GameEvent, HandType, Vec, World } from '../shared/types';
+import type { Bullet, GameEvent, HandType, Vec, World } from '../shared/types';
 import { api } from '../sim/combat';
+import { TUNING } from '../sim/config';
 import { AI, windupStretch } from '../sim/enemyConfig';
 import { createPractice, dismiss, kings, nameOf, pin, place, queue, shot, standing, type CardName, type Target } from './table';
 
@@ -9,15 +10,17 @@ export const STEPS = ['walk', 'gun', 'pair', 'draw', 'flush', 'swap', 'dash', 'v
 export type StepId = (typeof STEPS)[number];
 
 export type Line =
-  | 'walk' | 'walk-stop' | 'walk-stopped' | 'walk-go' | 'walk-here'
-  | 'charge' | 'gun' | 'gun-still'
+  | 'walk' | 'walk-stop' | 'walk-here'
+  | 'charge' | 'gun' | 'gun-dodged'
   | 'pair' | 'pair-more' | 'pair-play' | 'pair-single' | 'pair-fly'
   | 'draw' | 'redraw'
   | 'flush' | 'flush-more' | 'flush-play'
   | 'swap' | 'swap-more' | 'swap-press' | 'swap-walk'
-  | 'dash' | 'dash-again'
+  | 'dash'
   | 'vice' | 'vice-more' | 'vice-play' | 'vice-single'
-  | 'hurt' | 'hurt-touch';
+  | 'hurt' | 'hurt-touch'
+  /** What the step that has just been passed showed. */
+  | `${Exclude<StepId, 'end'>}-done`;
 
 export interface Marks {
   cards?: readonly number[];
@@ -51,14 +54,23 @@ export const PRACTICE_VICE = 'knuckles';
 
 /** Real seconds of nothing happening before the words grow louder, and before they point at Skip. */
 export const NUDGE = [8, 18] as const;
-/** Real seconds a finished step stays, so what was done can be seen. */
-const BEAT = 1.1;
+/** Real seconds a finished step stays, with a line saying what was done. */
+const BEAT = 1.8;
+/** The rule of time, and getting through the shots, are what the words after them are for. */
+const LONG_BEAT: Partial<Record<StepId, number>> = { walk: 4, dash: 3.5 };
 /** Real seconds before a lost heart comes back. */
 const MEND = 0.8;
-/** Real seconds a line stays before walking or stopping may change it. */
-const HOLD = 1.4;
-/** Real seconds before the shots close in, so the words about them can be read first. */
-const WARN = 0.7;
+/** Real seconds of standing still that count as having seen time stop. */
+const PAUSE = 1;
+/** The ring of shots: far less than a dash covers, so any dash from its middle is through it. */
+const RING = 90;
+const RING_SHOTS = 20;
+/** Once it has charged, a die left this far behind comes back to stand near the player, this fast. */
+const FAR = 210;
+/** Nearer than this the player is about to walk into it, and it moves over. */
+const CLOSE = 70;
+const NEAR = 130;
+const NEAR_SPEED = 600;
 
 const SPOT_AT = { x: 120, y: -165 };
 const SPOT_REACH = 40;
@@ -86,12 +98,10 @@ export class Lesson {
   readonly taught = new Set<StepId>();
 
   private targets: Target[] = [];
-  /** Real seconds in this step, since anything happened, and since it was passed. */
-  private t = 0;
+  /** Real seconds since anything happened, and since the step was passed. */
   private idle = 0;
   private done: number | null = null;
   private still = 0;
-  private moving = 0;
   private hurtFor = 0;
   private lost = 0;
   /** The last hit came from a body, not a shot. */
@@ -101,19 +111,19 @@ export class Lesson {
   private struck = false;
   private caught = 0;
   private charged = false;
-  private lineAge = 0;
+  private dodged = false;
+  private returning = false;
   private spot: Vec | null = null;
   private centre: Vec = { x: 0, y: 0 };
   private walked = 0;
-  private sawStop = false;
+  private arrived = false;
   private thrown: HandType | null = null;
   private discarded = 0;
   private drawn = 0;
-  /** When a dash last carried the player through a shot, and when one last did not. */
-  private dashed: number | null = null;
-  private missed: number | null = null;
-  /** When the ring of shots last caught the player. */
-  private hit: number | null = null;
+  /** The dash at its own step is over: the player is through the shots. */
+  private dashed = false;
+  /** The shots that stay round the player until they dash. */
+  private round: Bullet[] = [];
   private lastAt: Vec;
   private didPair = false;
   private didFlush = false;
@@ -126,7 +136,7 @@ export class Lesson {
     this.lastAt = { x: this.world.player.x, y: this.world.player.y };
     this.view = { step: 'walk', index: 0, line: 'walk', marks: {}, spot: null, nudge: 0 };
     this.enter('walk');
-    this.look(0);
+    this.look();
   }
 
   get index(): number { return STEPS.indexOf(this.step); }
@@ -140,6 +150,7 @@ export class Lesson {
     this.targets = [];
     for (const list of [w.bullets, w.shots, w.effects]) for (const x of list) x.dead = true;
     this.spot = null;
+    this.round = [];
   }
 
   private next(): void {
@@ -152,12 +163,11 @@ export class Lesson {
     const p = w.player;
     this.clean();
     this.step = step;
-    this.t = this.idle = this.lost = this.hurtFor = 0;
+    this.idle = this.lost = this.hurtFor = 0;
     this.done = null;
     this.thrown = null;
     this.discarded = this.drawn = 0;
-    this.dashed = this.missed = this.hit = null;
-    this.lineAge = HOLD;
+    this.dashed = false;
     this.sheet = null;
     w.hand.selected = [];
     this.view = { step, index: this.index, line: null, marks: {}, spot: null, nudge: 0 };
@@ -185,6 +195,9 @@ export class Lesson {
       case 'flush':
         this.surround();
         break;
+      case 'dash':
+        this.ring();
+        break;
       case 'vice':
         this.sheet = 'vice';
         break;
@@ -210,7 +223,7 @@ export class Lesson {
     w.run.vices.push({ id: PRACTICE_VICE, n: 0 });
     this.sheet = null;
     this.toughOne();
-    this.look(0);
+    this.look();
   }
 
   // ---------- What is put on the table ----------
@@ -237,10 +250,10 @@ export class Lesson {
     const p = w.player;
     dismiss(w, this.targets);
     const at = { x: p.x + (p.x > w.arena.w / 2 ? -230 : 230), y: p.y - 20 };
-    this.targets = [place(w, 'die', at, this.charged ? 24 : 999)];
+    this.targets = [place(w, 'die', at, this.charged ? 12 : 999)];
     this.centre = { x: p.x, y: p.y };
     this.aim = null;
-    this.struck = false;
+    this.struck = this.returning = false;
   }
 
   /** The die's one charge. Its line is aimed once and held, so stepping off it always works. */
@@ -266,10 +279,11 @@ export class Lesson {
       return;
     }
     this.charged = true;
+    this.dodged = !this.struck;
     die.free = false;
     die.at = { x: e.x, y: e.y };
     die.state = e.state;
-    e.hp = e.maxHp = 24;
+    e.hp = e.maxHp = 12;
   }
 
   private pairUp(): void {
@@ -294,15 +308,67 @@ export class Lesson {
     this.targets = spots.slice(0, 8).map((at) => place(w, 'chip', at, 40));
   }
 
+  /** A closed ring of shots about the player. They are there before any dash is asked for. */
   private ring(): void {
     const w = this.world;
-    const p = w.player;
-    for (const b of w.bullets) b.dead = true;
-    this.centre = { x: p.x, y: p.y };
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      shot(w, { x: p.x + Math.cos(a) * 125, y: p.y + Math.sin(a) * 125 }, a + Math.PI, 34);
+    for (let i = 0; i < RING_SHOTS; i++) {
+      const a = (i / RING_SHOTS) * Math.PI * 2;
+      shot(w, w.player, a + Math.PI, 34);
+      this.round.push(w.bullets[w.bullets.length - 1]!);
     }
+    this.follow();
+  }
+
+  /** Until the dash the ring stays about the player, so that walking can neither leave it nor run into it. */
+  private follow(): void {
+    const w = this.world;
+    const p = w.player;
+    this.round.forEach((b, i) => {
+      const a = (i / RING_SHOTS) * Math.PI * 2;
+      b.x = p.x + Math.cos(a) * RING;
+      b.y = p.y + Math.sin(a) * RING;
+      b.life = 600;
+      // One past the edge of the table is put back.
+      b.dead = false;
+      if (!w.bullets.includes(b)) w.bullets.push(b);
+    });
+  }
+
+  /** A dash into a wall would go nowhere: at this table it comes off the wall. */
+  private rebound(): void {
+    const w = this.world;
+    const p = w.player;
+    const reach = TUNING.player.dashSpeed * TUNING.player.dashTime;
+    const x = p.x + p.dashX * reach;
+    const y = p.y + p.dashY * reach;
+    const offX = x < p.r || x > w.arena.w - p.r;
+    const offY = y < p.r || y > w.arena.h - p.r;
+    if (offX) p.dashX = -p.dashX;
+    if (offY) p.dashY = -p.dashY;
+    if (offX || offY) p.dashT = TUNING.player.dashTime;
+  }
+
+  /**
+   * The die keeps to where it can be seen: above the player, or beside them by the top wall. It stands still once
+   * there, because the gun cannot hit one that walks as the player does.
+   */
+  private approach(dt: number): void {
+    const w = this.world;
+    const p = w.player;
+    const die = this.targets[0];
+    if (!die || !this.charged) return;
+    const away = dist(die.at, p);
+    this.returning ||= away > FAR || away < CLOSE;
+    if (!this.returning) return;
+    const high = p.y - NEAR < 40;
+    const to = high ? { x: p.x + (p.x > w.arena.w / 2 ? -NEAR : NEAR), y: p.y } : { x: p.x, y: p.y - NEAR };
+    const d = dist(die.at, to);
+    const k = d > 0 ? Math.min(1, (NEAR_SPEED * dt) / d) : 0;
+    this.returning = k < 1;
+    die.at = { x: die.at.x + (to.x - die.at.x) * k, y: die.at.y + (to.y - die.at.y) * k };
+    // It goes round the player, not through them.
+    const gap = dist(die.at, p);
+    if (gap > 0 && gap < CLOSE) die.at = { x: p.x + ((die.at.x - p.x) / gap) * CLOSE, y: p.y + ((die.at.y - p.y) / gap) * CLOSE };
   }
 
   private toughOne(): void {
@@ -341,13 +407,11 @@ export class Lesson {
     // The die brain re-aims as it winds up: the line that is drawn stays the one that was shown.
     const die = this.step === 'gun' && !this.charged && this.targets[0] && standing(w, this.targets[0]);
     if (die && this.aim !== null) die.angle = this.aim;
-    this.t += dt;
     this.idle += dt;
     this.hurtFor = Math.max(0, this.hurtFor - dt);
     this.note(events);
 
     const speed = Math.hypot(p.vx, p.vy);
-    this.moving = speed > 60 ? this.moving + dt : 0;
     this.still = speed > 30 ? 0 : this.still + dt;
 
     // Nobody dies at this table: the heart comes back, and is seen to.
@@ -359,17 +423,22 @@ export class Lesson {
       }
     } else this.lost = 0;
 
+    if (this.step === 'gun') this.approach(dt);
     if (this.done !== null) {
       this.done += dt;
-      if (this.done >= BEAT) this.next();
+      if (this.done >= (LONG_BEAT[this.step] ?? BEAT)) this.next();
     } else if (!this.sheet) {
       this.supply();
       if (this.passed()) {
         this.taught.add(this.step);
         this.done = 0;
+        // What is left of the ring has done its work: it can hurt no one who turns back into it.
+        for (const b of this.round) b.damage = 0;
       }
     }
-    this.look(dt);
+    // Once the dash begins the ring holds its ground, to be gone through.
+    if (this.done === null && !this.dashing && !this.dashed) this.follow();
+    this.look();
     this.lastAt = { x: p.x, y: p.y };
     return this.view;
   }
@@ -400,6 +469,7 @@ export class Lesson {
         this.idle = 0;
         this.dashing = true;
         this.through = false;
+        if (this.step === 'dash') this.rebound();
       } else if (e.t === 'playerHit') {
         this.hurtFor = 2.5;
         // The mark a hit leaves is where it came from: a body, or a shot.
@@ -409,8 +479,6 @@ export class Lesson {
           return !!foe && dist(foe, from) <= foe.r;
         });
         if (this.touched && this.aim !== null) this.struck = true;
-        this.hit = this.t;
-        this.dashed = null;
       }
     }
     if (this.discarded && this.drawn) this.didSwap = true;
@@ -419,10 +487,9 @@ export class Lesson {
     this.through ||= w.bullets.some((b) => !b.dead && passed(this.lastAt, p, b, p.r + b.r + 4));
     if (p.dashT > 0) return;
     this.dashing = false;
-    if (this.through) {
-      this.dashed = this.t;
-      this.didDash = this.step !== 'dash' || this.didDash;
-    } else this.missed = this.t;
+    // At its own step any dash is through the ring. Before it, only one that went through a shot.
+    if (this.step === 'dash') this.dashed = true;
+    else this.didDash ||= this.through;
   }
 
   /** The cards the step cannot be done without, for as long as it is not done. */
@@ -464,8 +531,7 @@ export class Lesson {
         if (!w.bullets.length) this.hang();
         break;
       case 'gun':
-        // A charge under way is left to land, wherever the player has got to.
-        if ((!this.charged && alive === 0) || (this.charged && strayed)) this.bait();
+        if (!this.charged && alive === 0) this.bait();
         break;
       case 'pair':
         if (strayed || (spent && !(this.thrown && matched(this.thrown)))) this.pairUp();
@@ -473,16 +539,6 @@ export class Lesson {
       case 'flush':
         if ((strayed && !w.effects.length) || (spent && !(this.thrown && flushed(this.thrown)))) this.surround();
         break;
-      case 'dash': {
-        if (this.dashed !== null || this.t < WARN) break;
-        // Gone past, walked away from, or walked into: the shots close in again.
-        const lost = !w.bullets.some((b) => !b.dead && dist(b, this.centre) < 190) || dist(p, this.centre) > 220;
-        if (lost || (this.hit !== null && this.t - this.hit > 1.4) || (this.missed !== null && this.t - this.missed > 0.8)) {
-          this.hit = this.missed = null;
-          this.ring();
-        }
-        break;
-      }
       case 'vice':
         if (strayed || (spent && !(this.thrown && paired(this.thrown)))) this.toughOne();
         break;
@@ -496,20 +552,15 @@ export class Lesson {
     const settled = !w.shots.length;
     switch (this.step) {
       case 'walk':
-        if (this.sawStop || this.walked < 40) {
-          return this.sawStop && dist(p, this.spot!) < SPOT_REACH;
-        }
-        if (this.still >= 1.3) {
-          this.sawStop = true;
-          this.idle = 0;
-        }
-        return false;
+        // There, and then standing: nobody leaves without having seen the room stop.
+        this.arrived ||= this.walked >= 40 && dist(p, this.spot!) < SPOT_REACH;
+        return this.arrived && this.still >= PAUSE;
       case 'gun': return this.charged && alive === 0;
       case 'pair': return !!this.thrown && matched(this.thrown) && (alive === 0 || settled);
       case 'draw': return FLUSH.every((n) => w.hand.cards.some((c) => nameOf(c) === n));
       case 'flush': return !!this.thrown && flushed(this.thrown);
       case 'swap': return this.discarded > 0 && this.drawn >= Math.min(this.discarded, 3);
-      case 'dash': return this.dashed !== null && this.t - this.dashed > 0.6;
+      case 'dash': return this.dashed;
       case 'vice': return !!this.thrown && paired(this.thrown) && (alive === 0 || settled);
       case 'end': return false;
     }
@@ -534,23 +585,17 @@ export class Lesson {
     const h = w.hand;
     const say = (line: Line | null, marks: Marks = {}) => ({ line, marks });
     const alive = this.targets.filter((t) => standing(w, t)).length;
-    const flying = w.shots.some((s) => s.kind !== 'gun') && this.still > 0.5;
     const short = this.short();
     const redraw = (line: Line = 'redraw') => say(line, { parts: ['pile'] });
     switch (this.step) {
-      case 'walk':
-        if (!this.sawStop) {
-          if (this.walked < 40) return say('walk');
-          return say(this.spot && dist(w.player, this.spot) < SPOT_REACH ? 'walk-here' : 'walk-stop');
-        }
-        return say(this.moving > 0.3 ? 'walk-go' : this.still > 0 && this.view.line !== 'walk-go' ? 'walk-stopped' : 'walk-go');
+      case 'walk': return say(this.arrived ? 'walk-here' : this.walked < 40 ? 'walk' : 'walk-stop');
       case 'gun': {
         const marks = alive ? { foe: this.targets[0]!.id } : {};
         if (!this.charged) return say('charge', marks);
-        return say(this.still > 1.2 ? 'gun-still' : 'gun', marks);
+        return say(this.dodged ? 'gun-dodged' : 'gun', marks);
       }
       case 'pair': {
-        if (this.thrown && matched(this.thrown)) return say(flying ? 'pair-fly' : null);
+        if (this.thrown && matched(this.thrown)) return say('pair-fly');
         if (short) return redraw(this.thrown ? 'pair-single' : 'redraw');
         const { left, some } = this.picked(kings(w));
         if (some && !left.length) return say('pair-play', { parts: ['play'] });
@@ -573,10 +618,10 @@ export class Lesson {
         if (h.selected.length) return say('swap-more', { cards: left, parts: ['discard'] });
         return say('swap', { cards: left });
       }
-      case 'dash': return say(this.hurtFor > 0 || this.missed !== null ? 'dash-again' : 'dash', { parts: ['dash'] });
+      case 'dash': return say('dash', { parts: ['dash'] });
       case 'vice': {
         if (this.sheet) return say(null);
-        if (this.thrown && paired(this.thrown)) return say(flying ? 'pair-fly' : null);
+        if (this.thrown && paired(this.thrown)) return say('pair-fly');
         if (short) return redraw(this.thrown ? 'vice-single' : 'redraw');
         const { left, some } = this.picked(kings(w));
         if (some && !left.length) return say('vice-play', { parts: ['play'] });
@@ -587,18 +632,11 @@ export class Lesson {
     }
   }
 
-  private look(dt: number): void {
+  private look(): void {
     let { line, marks } = this.choose();
-    if (this.hurtFor > 0 && this.step !== 'dash' && !this.sheet) line = this.touched ? 'hurt-touch' : 'hurt';
-    // Once it is done, the asking stops: what was done is there to be seen.
-    if (this.done !== null) line = null;
-    this.lineAge += dt;
-    const was = this.view.line;
-    // Walking and stopping must not make the words flicker past a slow reader.
-    const hurt = (l: Line | null): boolean => l === 'hurt' || l === 'hurt-touch';
-    const drift = (this.step === 'walk' || line === 'gun-still' || was === 'gun-still') && !hurt(line) && line !== null;
-    if (line !== was && drift && was !== null && this.lineAge < HOLD && !hurt(was)) line = was;
-    if (line !== was) this.lineAge = 0;
+    if (this.hurtFor > 0 && !this.sheet) line = this.touched ? 'hurt-touch' : 'hurt';
+    // Once it is done, the asking stops and what was done is said: there is never a stretch with no words.
+    if (this.done !== null && this.step !== 'end') line = `${this.step}-done`;
     this.view = {
       step: this.step,
       index: this.index,

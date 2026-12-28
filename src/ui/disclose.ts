@@ -46,18 +46,18 @@ export function stepHint(step: Step, c: HintContext): string {
       return device === 'touch' ? `Time only moves when you do. Drag ${c.drag} to move.` : `Time only moves when you do. Move with ${c.move}.`;
     case 'pick':
       if (c.held === 0) return kills ? 'No cards. Kills draw them; your gun fires by itself.' : 'No cards. Move to draw more.';
-      if (device === 'touch') return 'Stand still to think. Tap matching cards, or tap Best.';
+      if (device === 'touch') return 'Stand still to think. Tap matching cards, or tap Pick best.';
       if (device === 'pad') return `Stand still to think. Choose with ${c.prev} and ${c.next}, pick with ${c.toggle}, or ${c.best} for the best.`;
       return `Stand still to think. Pick matching cards (1-${c.held}${c.mouse ? ' or click' : ''}), or press ${c.best} for the best.`;
     case 'play':
-      if (device === 'touch') return 'Now tap Play to throw the hand at the nearest enemy.';
+      if (device === 'touch') return 'Now tap Play to attack the nearest enemy, or drag from Play to aim.';
       if (device === 'pad') return `Now press ${c.play} to throw it. The right stick aims.`;
       return c.mouse ? `Now aim with the mouse and click the table (or press ${c.play}) to throw it.`
         : `Now press ${c.play} to throw the hand at the nearest enemy.`;
     case 'deal':
       return kills ? 'Your deck barely deals. Kills draw your cards.' : 'Moving deals you new cards.';
     case 'dash':
-      return device === 'touch' ? 'Cornered? Dash goes straight through bullets.' : `Cornered? ${c.dash} dashes straight through bullets.`;
+      return device === 'touch' ? 'Surrounded? Dash goes straight through bullets.' : `Surrounded? ${c.dash} dashes straight through bullets.`;
   }
 }
 
@@ -107,33 +107,33 @@ export function lessonText(key: string, c: HintContext): string {
     case 'pick-high': return `${tap} the outlined card${on(c.toggle)}, then Play. 1 to 5 cards, anytime.`;
     case 'play':
       // The first time a throw is offered is the time to say that the gun needs no help.
-      if (touch) return 'Your gun fires itself. Tap Play to attack with your cards.';
+      if (touch) return 'Your gun fires itself. Tap Play to attack, or drag from it to aim.';
       if (pad) return `Your gun fires itself. ${c.play} attacks with your cards.`;
       return c.mouse ? 'Your gun fires itself. Click the table to attack with your cards.' : `Your gun fires itself. Press ${c.play} to attack with your cards.`;
     case 'match': return 'Do not wait for a big hand: throw the outlined pair.';
     case 'best':
-      return touch ? 'Unsure? Best picks your strongest cards for you.' : `Unsure? ${c.best} picks your strongest cards for you.`;
+      return touch ? 'Unsure? Pick best chooses your strongest cards for you.' : `Unsure? ${c.best} picks your strongest cards for you.`;
     case 'discard': return `${tap} cards you can spare, then Discard for new ones.`;
     case 'discard-picked': return 'Discard swaps the picked cards for fresh ones.';
     case 'draw': return 'New cards only arrive while you move. Keep walking.';
     case 'draw-kills': return 'Your cards come from kills. Your gun keeps shooting.';
-    case 'dash': return touch ? 'Dash slips straight through enemy shots. Tap it in a pinch.' : `Press ${c.dash} to dash straight through enemy shots.`;
-    case 'throw': return 'Crowded? Play a hand: cards hit far harder than guns.';
+    case 'dash': return touch ? 'Dash goes straight through enemy shots. Tap it when shots are close.' : `Press ${c.dash} to dash straight through enemy shots.`;
+    case 'throw': return 'Too many enemies? Play a hand: cards hit far harder than your gun.';
     // The enemy these three speak of is ringed, so "circled" has something to point at.
     case 'shield': return 'The circled Shill shields its friends. Kill it first.';
     case 'cooler': return 'The circled Cooler stops your draw. Step out of its chill.';
-    case 'elite': return 'The circled enemy is an elite: tougher, with a nasty extra.';
+    case 'elite': return 'The circled enemy is an elite: tougher, with a special power.';
     case 'boss': return 'A boss. Watch each attack wind up, then step clear.';
-    case 'phase': return 'The boss changed its game. Expect new attacks now.';
+    case 'phase': return 'The boss has new attacks now. Watch for them.';
     case 'phase-heal': return 'The boss changed its attacks. You got some health back.';
     case 'sum': return 'Chips × mult, then the percentage, gives the damage of each hit.';
     case 'foil': return 'A printed band marks a foil: a card with a bonus.';
     case 'who-undertaker': return 'Your deck barely deals. Every kill draws you a card.';
     case 'who-heiress': return 'A hit costs gold instead of health, while you can.';
-    case 'hit:chip': return 'Chips bite on touch. Thin them before they surround you.';
+    case 'hit:chip': return 'Chips hurt if they touch you. Kill some before they surround you.';
     case 'hit:die': return 'A die stops, aims, then charges. Step off its line.';
-    case 'hit:croupier': return 'Croupiers deal slow cards. Walk between them, not away.';
-    case 'hit:cherry': return 'Cherries burst into shot. Kill them at a distance.';
+    case 'hit:croupier': return 'Croupiers throw slow cards. Walk between the cards, not away.';
+    case 'hit:cherry': return 'Cherries burst into shots when they die. Kill them from far away.';
     case 'hit:bouncer': return 'Sidestep the charge. A wall will stun the Bouncer.';
     case 'hit:shark': return 'A shark circles, stops, then lunges. Sidestep it.';
     case 'hit:roulette': return 'Walk along inside the gap of the spinning shot.';

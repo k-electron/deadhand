@@ -13,15 +13,21 @@ export function lessonWords(line: Line, c: HintContext): string {
   const thrown = c.mouse && !touch && !pad ? 'click an enemy' : loose;
   switch (line) {
     case 'walk':
-      return touch ? `Drag ${c.drag} to the gold ring. Red dots are enemy shots.`
-        : `Walk to the ring with ${c.move}. Red dots are shots.`;
-    case 'walk-stop': return 'Now stop, and watch the shots.';
-    case 'walk-stopped': return 'You stopped, and the shots almost stopped too.';
-    case 'walk-go': return 'Now walk round the shots to the ring.';
-    case 'walk-here': return 'Stand still here, and watch the shots.';
+      return touch ? `Drag ${c.drag === 'on the left' ? 'on the left side' : c.drag} to walk. Go to the gold ring.`
+        : `Walk with ${c.move}. Go to the gold ring.`;
+    case 'walk-stop': return 'Red dots are enemy shots. Walk round them.';
+    case 'walk-here': return 'Now stop, and watch the shots.';
+    case 'walk-done': return 'You stand still: time nearly stops, and shots wait.';
     case 'charge': return 'Red line: it will charge. Walk off the line.';
-    case 'gun': return 'Your gun fires by itself: walk until it breaks.';
-    case 'gun-still': return 'Walk: your gun only fires while time moves.';
+    case 'gun': return 'Your gun fires by itself. Walk until the die breaks.';
+    case 'gun-dodged': return 'It missed! Walk: your gun shoots the die by itself.';
+    case 'gun-done': return 'The die broke.';
+    case 'pair-done': return 'A pair throws two cards at once.';
+    case 'draw-done': return 'Your new cards are here.';
+    case 'flush-done': return 'The flush hit all around you.';
+    case 'swap-done': return 'Old cards out, new cards in.';
+    case 'dash-done': return 'You went through the shots unhurt. Dash goes where you walk.';
+    case 'vice-done': return 'Your vice made that pair much stronger.';
     case 'pair':
       return pad ? `Pick both kings: move with ${c.prev} ${c.next}, pick with ${c.toggle}.`
         : `Cards attack too: ${tap.toLowerCase()} both outlined kings.`;
@@ -39,13 +45,12 @@ export function lessonWords(line: Line, c: HintContext): string {
     case 'swap-press': return `${touch ? 'Tap' : 'Press'} Discard. Its number is how many are left.`;
     case 'swap-walk': return 'Walk for new cards. Each room starts with full discards.';
     case 'dash':
-      return touch ? 'Walk, then tap Dash: it slips through shots.' : `Walk, then press ${c.dash}: a dash slips through shots.`;
-    case 'dash-again': return `Walk toward the shots, then ${touch ? 'tap Dash' : `press ${c.dash}`}.`;
+      return `Shots all around. ${touch ? 'Tap Dash' : `Press ${c.dash}`} to slip through them.`;
     case 'vice': return `Your new vice boosts pairs: ${tap.toLowerCase()} both kings.`;
     case 'vice-more': return `${tap} the other king too.`;
     case 'vice-play': return `Mult rose from 2 to 10: ${thrown}.`;
     case 'vice-single': return 'Your vice only helps pairs. Walk to draw kings.';
-    case 'hurt': return 'A shot took a heart. Here, it comes back.';
-    case 'hurt-touch': return 'It touched you and took a heart. It comes back.';
+    case 'hurt': return 'A shot took a heart. Here, you get it back.';
+    case 'hurt-touch': return 'It touched you and took a heart. You get it back.';
   }
 }

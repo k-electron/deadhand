@@ -61,6 +61,8 @@
 @media (max-height: 560px) {
   .deadhand .rule.counted.objective .lead { display: none; }
 }
+.deadhand .rule.short { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 8px; padding: 1px 10px; }
+.deadhand .rule.short .lead { display: none; }
 @keyframes dh-stamp { from { scale: 1.3; opacity: 0; } }
 
 .deadhand .toasts { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -157,6 +159,10 @@
 .deadhand .act.discard b { margin-left: -2px; margin-right: auto; padding: 0 6px; background: var(--bone); color: var(--ink); border-radius: 2px; font-size: 13px; }
 .deadhand .act.discard.off { border-style: dashed; border-color: var(--bone-dim); color: var(--bone-dim); box-shadow: none; }
 .deadhand .act.discard.off b { background: var(--bone-dim); }
+/* A discard that has just come back, said over the button that counts them. */
+.deadhand .act.discard { position: relative; }
+.deadhand .act.discard.got { border: 2px solid var(--gold); box-shadow: 0 0 0 3px var(--gold); }
+.deadhand .act .back { position: absolute; bottom: calc(100% + 6px); right: -2px; padding: 3px 8px; background: var(--gold); color: var(--ink); border: 2px solid var(--ink); border-radius: 3px; font-style: normal; font-size: 13px; font-weight: 900; line-height: 1.2; white-space: nowrap; pointer-events: none; animation: dh-stamp .22s ease-out; }
 @media (hover: hover) { .deadhand .act:not(.off):hover { filter: brightness(1.18); translate: -1px -1px; } }
 
 @media (max-height: 760px) and (min-width: 1101px) {

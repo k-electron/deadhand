@@ -71,6 +71,7 @@ async function open(browser, { name, width, height, input, storage }) {
       step: l?.step ?? null, line: l?.view.line ?? null, nudge: l?.view.nudge ?? 0, spot: l?.view.spot ?? null,
       said: document.querySelector('.hud .coach:not([hidden])')?.textContent ?? '',
       hp: w?.player.hp, maxHp: w?.player.maxHp, status: w?.status, x: w?.player.x, y: w?.player.y,
+      die: w?.enemies.filter((e) => e.kind === 'die' && !e.dead).map((e) => Math.hypot(e.x - w.player.x, e.y - w.player.y))[0] ?? null,
       cards: w?.hand.cards.map(name) ?? [], left: w?.hand.draw.length, picked: w ? w.hand.cards.filter((c) => w.hand.selected.includes(c.id)).map(name) : [],
     };
   });
@@ -203,11 +204,19 @@ const took = (t) => `${Math.round(t.elapsed / 1000 + t.unread)}s for a slow read
 async function paceUntil(t, step, seconds = 20) {
   for (let i = 0; i < seconds * 2; i++) {
     const s = await t.state();
-    if (s.step !== step || s.sheet) break;
+    if (s.step !== step || s.sheet || s.line === `${step}-done`) break;
     await t.move(i % 2 ? -1 : 1, 0);
     await t.run(500);
   }
   await t.move(0, 0);
+  await passed(t, step);
+}
+
+/** A passed step says what was done before the next begins: waits it out, as a reader would. */
+async function passed(t, step) {
+  if ((await t.state()).line !== `${step}-done`) return;
+  await readIt(t);
+  for (let i = 0; i < 24 && (await t.state()).step === step; i++) await t.run(250);
 }
 
 const kings = (cards) => cards.filter((c) => c[0] === 'K').slice(0, 2);
@@ -250,15 +259,20 @@ async function playThrough(t, shots = true) {
   await toward();
   await t.run(300);
   await t.move(0, 0);
-  await t.run(1600);
-  await picture('1b-stopped');
+  await t.run(200);
   await readIt(t);
-  for (let i = 0; i < 40 && (await t.state()).step === 'walk'; i++) {
+  await picture('1b-dots');
+  for (let i = 0; i < 40 && (await t.state()).line !== 'walk-here'; i++) {
     await toward();
     await t.run(150);
   }
   await t.move(0, 0);
-  await t.run(600);
+  await t.run(200);
+  await readIt(t);
+  for (let i = 0; i < 12 && (await t.state()).line !== 'walk-done'; i++) await t.run(250);
+  check((await t.state()).line === 'walk-done', `${t.name}: not told that time stopped`);
+  await picture('1c-stopped');
+  await passed(t, 'walk');
   await is('gun');
   s = await readIt(t);
   check(s.line === 'charge', `${t.name}: the die did not show its charge (${s.line})`);
@@ -328,21 +342,12 @@ async function playThrough(t, shots = true) {
   await t.run(300);
   await is('dash');
   await readIt(t);
-  await t.run(600);
   await picture('7-dash');
-  // Toward the middle of the table, where nothing is in the way.
-  for (let i = 0; i < 4 && (await t.state()).step === 'dash'; i++) {
-    const at = await t.state();
-    await t.move(640 - at.x, 400 - at.y);
-    await t.run(80);
-    await t.dash();
-    await t.run(250);
-    await t.move(0, 0);
-    if (!i) await picture('7b-dashed');
-    await t.run(1500);
-    await readIt(t);
-  }
-  await t.run(900);
+  await t.dash();
+  await t.run(250);
+  await picture('7b-dashed');
+  check((await t.state()).line === 'dash-done', `${t.name}: the first dash did not pass (${(await t.state()).line})`);
+  await passed(t, 'dash');
   await is('vice');
   s = await t.state();
   check(s.sheet === 'vice', `${t.name}: no reward sheet`);
@@ -350,7 +355,7 @@ async function playThrough(t, shots = true) {
   await t.run(900);
   await reads(t, await t.page.locator('.lesson-sheet').innerText());
   if (t.input === 'pad') await t.padButton(0);
-  else await t.press('.lesson-sheet .offer');
+  else await t.press('.lesson-sheet button:has-text("Take it")');
   await t.run(400);
   s = await readIt(t);
   check(s.sheet === null && s.step === 'vice', `${t.name}: reward not taken`);
@@ -375,7 +380,133 @@ async function playThrough(t, shots = true) {
 /** Every saved byte but the list of things explained. */
 const saved = (page) => page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => k !== 'deadhand.learned').sort().map((k) => [k, localStorage.getItem(k)])));
 
+/** Seconds a hesitant player adds, on top of reading, before acting on words that are new to them. */
+const HESITATES = 4;
+
+const skipTo = async (t, step) => {
+  await t.start();
+  for (let i = 0; i < 9 && (await t.state()).step !== step; i++) {
+    const now = await t.state();
+    await t.press(now.sheet ? '.lesson-sheet button:has-text("Skip step")' : '.lesson-bar button:has-text("Skip step")');
+    await t.run(200);
+  }
+};
+
+/** One press of Dash, and whether that was enough. */
+async function oneDash(t, how) {
+  await t.dash();
+  await t.run(300);
+  const s = await t.state();
+  check(s.line === 'dash-done' && s.hp === s.maxHp, `clumsy: dashing ${how} did not get through (${s.line}, ${s.hp} of ${s.maxHp})`);
+}
+
 const RUNS = {
+  // Does everything badly: will not stop, stands in the charge, walks the wrong way, and dashes too soon, too late,
+  // with the thumb up and against a wall.
+  async clumsy(browser) {
+    const t = await open(browser, { name: 'clumsy', width: 390, height: 844, input: 'touch' });
+    await t.start();
+    const say = async () => {
+      const s = await t.state();
+      if (s.said && s.said !== t.said) {
+        t.said = s.said;
+        t.unread += reading(s.said) + HESITATES;
+      }
+      return t.state();
+    };
+    // Walks past the ring and back, never stopping.
+    for (let i = 0; i < 30; i++) {
+      const now = await say();
+      const to = now.spot ?? { x: now.x, y: now.y };
+      await t.move(to.x + (i % 10 < 5 ? 0 : -90) - now.x || 1, to.y + (i % 10 < 5 ? 0 : 90) - now.y);
+      await t.run(200);
+    }
+    check((await t.state()).step === 'walk', 'clumsy: passed the walk without ever stopping');
+    await t.move(0, 0);
+    await t.run(2000);
+    await say();
+    await t.shot('1-stopped');
+    for (let i = 0; i < 24 && (await t.state()).step === 'walk'; i++) await t.run(250);
+    // Stands in the line until hit, then wanders down and left, under the thumb and into the wall.
+    await say();
+    for (let i = 0; i < 60 && (await t.state()).line === 'charge'; i++) {
+      await t.move(i % 2 ? -1 : 1, 0);
+      await t.run(300);
+    }
+    let far = 0;
+    let charged = 0;
+    for (let gun = 0; gun < 40 && (await t.state()).step === 'gun'; gun++) {
+      await say();
+      await t.move(gun < 20 ? -1 : 1, gun < 20 ? 1 : 0.2);
+      await t.run(400);
+      const now = await t.state();
+      if (gun === 3) await t.shot('2-gun');
+      // Once it has charged and had a moment to come back: before then it is crossing the table.
+      if ((now.line === 'gun' || now.line === 'gun-dodged') && charged++ > 1 && now.die !== null) far = Math.max(far, now.die);
+    }
+    await t.move(0, 0);
+    check(far < 220, `clumsy: the die got ${Math.round(far)} away`);
+    check((await t.state()).step === 'pair', `clumsy: stuck on the die (${(await t.state()).step})`);
+    for (const step of ['pair', 'draw', 'flush', 'swap']) {
+      await say();
+      if (step === 'pair') { await t.pick(kings((await t.state()).cards)); await t.run(300); await say(); await t.play(); await t.run(300); }
+      if (step === 'flush') {
+        await gather(t, (now) => holds(now, ['QS', 'JS', '9S', '7S', '5S']), 'the spades');
+        await t.pick(['QS', 'JS', '9S', '7S', '5S']); await t.run(300); await say(); await t.play(); await t.run(300);
+      }
+      if (step === 'swap') {
+        await gather(t, (now) => holds(now, ['4H', '3D', '2C']) && kings(now.cards).length === 2, 'the kings');
+        await say(); await t.pick(['4H', '3D', '2C']); await t.run(300); await say(); await t.discard(); await t.run(300);
+        // On up to the wall while the new cards come.
+        await t.move(0, -1);
+      }
+      if (step !== 'swap') await paceUntil(t, step);
+    }
+    // Too soon: the thumb comes off and Dash is pressed before a word of the step has been read.
+    for (let i = 0; i < 40 && (await t.state()).step === 'swap'; i++) await t.run(100);
+    await t.move(0, 0);
+    check((await t.state()).step === 'dash', `clumsy: not at the dash (${(await t.state()).step})`);
+    await t.shot('3-ring-by-wall');
+    await oneDash(t, 'at once, by a wall, thumb up');
+    await t.shot('4-dashed');
+    await say();
+    await passed(t, 'dash');
+    await t.run(900);
+    await say();
+    await t.shot('5-reward');
+    t.unread += reading(await t.page.locator('.lesson-sheet').innerText()) + HESITATES;
+    // Tries a dotted word first: it explains itself and takes nothing.
+    await t.press('.lesson-sheet .offer [data-term]');
+    await t.run(400);
+    check((await t.state()).sheet === 'vice' && await t.page.locator('.tip').count() > 0, 'clumsy: a dotted word did not just explain itself');
+    await t.shot('6-word');
+    await t.press('.lesson-sheet > p');
+    await t.press('.lesson-sheet button:has-text("Take it")');
+    await t.run(400);
+    await say();
+    await gather(t, (now) => kings(now.cards).length === 2, 'kings for the vice');
+    await t.pick(kings((await t.state()).cards)); await t.run(300); await say(); await t.play(); await t.run(200);
+    await paceUntil(t, 'vice');
+    await t.run(1500);
+    check((await t.state()).sheet === 'end', `clumsy: did not reach the last card (${(await t.state()).step})`);
+    t.unread += reading(await t.page.locator('.lesson-sheet').innerText()) + HESITATES;
+    console.log(`clumsy: 1 dash; ${Math.round(t.elapsed / 1000 + t.unread)}s with ${HESITATES}s of hesitation at every new line`);
+    await t.press('.lesson-sheet button:has-text("Back to title")');
+    await t.run(400);
+    // The dash step again, each other clumsy way. Too late: walked about for a while first, and then stood.
+    for (const [how, x, y, ms] of [['after walking into a wall', -1, 0, 4000], ['still walking', 1, 1, 1500], ['after a long wait', 0, 0, 9000]]) {
+      await skipTo(t, 'dash');
+      await t.move(x, y);
+      await t.run(ms);
+      if (how !== 'still walking') await t.move(0, 0);
+      await oneDash(t, how);
+      await t.move(0, 0);
+      await t.press('.lesson-bar button:has-text("Leave")');
+      await t.run(300);
+      await t.page.waitForTimeout(600);
+    }
+    await t.done();
+  },
   async desktop(browser) {
     const t = await open(browser, { name: 'desktop', width: 1280, height: 720, input: 'keys' });
     await t.shot('0-title');
@@ -487,6 +618,7 @@ const RUNS = {
     }
     await t.move(0, 0);
     await t.run(1400);
+    await passed(t, 'walk');
     check((await t.state()).step !== 'walk', 'disorder: stuck on the walk');
     await paceUntil(t, 'gun');
     await t.run(1600);

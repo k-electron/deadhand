@@ -1,4 +1,4 @@
-import { useSignalEffect } from '@preact/signals';
+import { useSignal, useSignalEffect } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { TUNING } from '../../sim/config';
 import { biteDamage, HAND_SPECS, HOLE_BITES } from '../../sim/hands';
@@ -191,7 +191,7 @@ export function Preview() {
         <span class="chips" data-term="chips"><Cut text={num(score.chips)} />{teach && <small><Say text="[chips]" quiet /></small>}</span>
         <Cut text="×" class="times" />
         <span class="mult" data-term="mult"><Cut text={num(score.mult)} />{teach && <small><Say text="[mult]" quiet /></small>}</span>
-        <span class="share" data-term="each-hit">{s.factors.map((f, i) => `× ${factor(f, i)}`).join(' ')}{teach && <small><Say text="[each-hit|each hit]" quiet /></small>}</span>
+        <span class="share" data-term="each-hit">{s.factors.map((f, i) => `× ${factor(f, i)}`).join(' ')}<small><Say text="[each-hit|each hit]" quiet /></small></span>
         {teach && <span class="equals">=</span>}
         <span class="total" data-term="damage"><b><Cut text={num(s.hit)} /></b><em>{teach ? 'damage ' : ''}{s.times}</em></span>
       </div>
@@ -237,6 +237,7 @@ function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
   return (
     <button
       type="button"
+      data-term="play" data-full
       class={`act play${picked ? ' ready' : ' idle'}${aim === 'off' ? '' : ` aiming ${aim}`}`}
       aria-label={picked ? `Play hand (${prompt('play')})` : `Pick your best hand (${prompt('play')}). Press again to play it.`}
       onPointerDown={(e) => {
@@ -265,20 +266,35 @@ function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
   );
 }
 
+/** Real seconds the word of a discard come back stays up. */
+const BACK_S = 4;
+
 /** Desktop buttons with key hints, or the big thumb cluster on touch. */
 export function Actions({ touch }: { touch: boolean }) {
   const { game } = useUi();
   const picked = useHud((w) => w.hand.selected.length, 0).value;
   const discards = useHud((w) => w.hand.discardsLeft, 0).value;
   const noDiscard = picked === 0 || discards <= 0;
+  // Discards come back unasked, by kills: it is said at the button, where the number changes.
+  const got = useSignal(false);
+  const held = useRef({ world: null as object | null, left: 0, until: 0 });
+  useHudEffect((w) => {
+    const h = held.current;
+    if (h.world !== w) h.until = 0;
+    else if (w.hand.discardsLeft > h.left) h.until = w.realTime + BACK_S;
+    h.world = w;
+    h.left = w.hand.discardsLeft;
+    got.value = w.realTime < h.until;
+  });
   return (
     <div class="actions" role="group" aria-label="Actions">
       <button type="button" class="act best" data-term="pick-best" data-full aria-label={`Pick best hand (${prompt('best')})`} {...press(() => game.bestHand())}>
         <Cut text="Pick best" /><Key action="best" />
       </button>
       <PlayButton touch={touch} picked={picked} />
-      <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} data-term="discard" data-full data-idle={noDiscard || undefined} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
+      <button type="button" class={`act discard${noDiscard ? ' off' : ''}${got.value ? ' got' : ''}`} data-term="discard" data-full data-idle={noDiscard || undefined} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
         <Cut text="Discard" /><b>{discards}</b><Key action="discard" />
+        {got.value && <em class="back" aria-hidden="true">+1 for {TUNING.hand.killsPerDiscard} kills</em>}
       </button>
       {touch && (
         <button type="button" class="act dash" aria-label="Dash" {...press(() => game.dash())}>

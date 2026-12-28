@@ -58,7 +58,7 @@ const BASICS: Entry[] = [
   {
     id: 'play', name: 'Playing a hand', group: 'start', known: 'start',
     short: 'Pick 1 to 5 cards and play them to attack. Better poker hands hit harder.',
-    long: `You can play at any moment, even a single card. The cards attack as the best poker hand among them. After you play, no new card arrives for ${num(TUNING.hand.playPause)} second of [game-time|game time], so many tiny hands get you fewer cards than one big one.`,
+    long: `To aim on a touch screen, drag from the Play button and let go; drag back to cancel. With a mouse, click the table. A tap on Play attacks the nearest enemy. You can play at any moment, even a single card. The cards attack as the best poker hand among them. After you play, no new card arrives for ${num(TUNING.hand.playPause)} second of [game-time|game time], so many tiny hands get you fewer cards than one big one.`,
     see: ['scoring', 'preview'],
   },
   {
@@ -168,7 +168,7 @@ const DAMAGE: Entry[] = [
   {
     id: 'preview', name: 'The attack preview', group: 'damage', known: 'start',
     short: 'A line above your cards that shows what the picked cards would do if played.',
-    long: 'It reads: chips x mult, then the part each hit does, then the damage of one hit. The attack goes at the nearest enemy unless you aim it yourself.',
+    long: 'It reads: chips x mult, then the part each hit does, then the damage of one hit. The attack goes at the nearest enemy unless you aim it. To aim on a touch screen, drag from the Play button and let go. With a mouse, click the table.',
     see: ['chips', 'mult', 'each-hit'],
   },
   {

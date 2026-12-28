@@ -56,15 +56,19 @@
 .deadhand .lesson-sheet .offer { display: flex; flex-direction: column; align-items: center; gap: 8px; align-self: center; width: min(100%, 280px); min-height: 0; padding: 14px; }
 .deadhand .lesson-sheet .offer-art { min-height: 0; flex: none; }
 .deadhand .lesson-sheet .offer-art > .icon { width: 56px; height: 56px; }
-.deadhand .lesson-sheet .offer-take { align-self: stretch; padding: 9px; background: var(--red-deep); color: var(--bone); text-transform: uppercase; letter-spacing: .1em; }
 .deadhand .lesson-small { font-size: 13px; color: var(--mute); }
+.deadhand .lesson-dotted { font-weight: 800; color: var(--ink); }
 .deadhand .lesson-ways { display: flex; justify-content: center; gap: 10px; }
 .deadhand .lesson-run { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
 @media (max-height: 560px) {
-  .deadhand .lesson-sheet { gap: 5px; padding-block: 8px; }
+  .deadhand .lesson-sheet { gap: 4px; padding-block: 5px; }
+  /* The heading already says it, and there is no height to say it twice. */
+  .deadhand .lesson-why { display: none; }
   .deadhand .lesson-sheet .offer { gap: 2px; padding: 6px 8px; width: min(100%, 380px); }
   .deadhand .lesson-sheet .offer-art, .deadhand .lesson-sheet .offer-kind { display: none; }
-  .deadhand .lesson-sheet .offer-take { padding: 6px; }
   .deadhand .lesson-ways .btn { min-height: 40px; }
+  .deadhand .lesson-sheet > .btn.big { min-height: 40px; padding-block: 6px; flex: none; }
+  .deadhand .lesson-sheet p { margin-block: 0; line-height: 1.25; }
+  .deadhand .lesson-sheet h2 { margin-block: 0; font-size: 24px; }
   .deadhand .lesson-run { gap: 3px; font-size: 14px; }
 }

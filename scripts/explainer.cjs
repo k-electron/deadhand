@@ -644,11 +644,128 @@ async function screens(browser, name, viewport, touch) {
   await s.context.close();
 }
 
+/** A note often lies over something that acts. A finger on the note is for the note: nothing behind it may move. */
+async function guarded(browser, name, viewport) {
+  const s = await open(browser, viewport, true, CAREER);
+  const { page, ev, ready, tap, hold, middle, note, state } = s;
+  const at = (what) => `${name}: ${what}`;
+  const settle = async (ms = 250) => { await ready(); await sleep(ms); };
+  const word = async (selector) => {
+    const p = await middle(selector);
+    await tap(p.x, p.y);
+    await sleep(500);
+  };
+  /** Lays the open note over `target` and taps in its margin there: the target must hear nothing of it. */
+  const over = async (surface, target) => {
+    check((await note()) !== '', at(`${surface}: a note is open to lay over something`));
+    await target.scrollIntoViewIfNeeded();
+    await sleep(300);
+    const b = await target.boundingBox();
+    const x = b.x + b.width / 2;
+    // Near its foot, clear of the words on it: there a finger means the thing and no word.
+    const y = b.y + b.height - 10;
+    await target.evaluate((el) => {
+      window.heard = 0;
+      // The fight's buttons act as the finger lands; the rest on the click.
+      const acts = el.matches('.hud .act') ? 'pointerdown' : 'click';
+      el.addEventListener(acts, () => { window.heard++; });
+    });
+    const lies = await ev(([x, y]) => {
+      const tip = document.querySelector('.tip');
+      if (!tip) return false;
+      const area = tip.parentElement.getBoundingClientRect();
+      tip.style.translate = `${x - area.x - 6}px ${y - area.y - 6}px`;
+      const r = tip.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }, [x, y]);
+    await sleep(100);
+    const before = await state();
+    await tap(x, y);
+    await sleep(600);
+    check(lies, at(`${surface}: the note was laid over its target`));
+    check((await ev(() => window.heard)) === 0 && (await state()) === before, at(`${surface}: a tap inside a note does nothing to what is behind it`));
+  };
+
+  // A thumb that lands as a screen comes up was on its way to walk: resting there, it opens and takes nothing.
+  await s.start();
+  await s.show('reward');
+  await sleep(800);
+  // Measured while it stands, so that nothing waits on the next one to settle.
+  const early = await middle('.offers .offer .offer-note, .offers .offer .offer-text');
+  const untaken = await state();
+  await ev(() => { const d = window.deadhand; const was = d.screen.value; d.screen.value = { id: 'map' }; setTimeout(() => { d.screen.value = was; }, 50); });
+  // Just past the screen's own guard against presses, where a long press used to open its note.
+  await sleep(750);
+  await hold(early.x, early.y);
+  check((await note()) === '', at(`reward: a finger that lands as it comes up opens nothing, got "${await note()}"`));
+  check((await state()) === untaken, at('reward: and takes nothing'));
+  await sleep(300);
+  await hold(early.x, early.y);
+  check((await note()) !== '' && (await state()) === untaken, at('reward: a long press once it stands there still explains'));
+
+  await s.start();
+  await s.show('reward');
+  await sleep(800);
+  await word('.offers .offer [data-term="mult"]');
+  await over('reward', page.locator('.offers .offer').nth(1));
+
+  await s.start();
+  await s.show('shop');
+  await sleep(800);
+  await word('.stock .offer [data-term="mult"]');
+  await over('shop', page.locator('.stock .offer').nth(1));
+
+  await s.start();
+  await ev(() => { window.deadhand.screen.value = { id: 'rest' }; });
+  await settle(800);
+  await word('.choice [data-term="health"]');
+  await over('rest', page.locator('.choice').nth(1));
+
+  await s.start();
+  await ev(() => { window.deadhand.screen.value = { id: 'event', event: { id: 'furnace', title: 'The Furnace Room', text: 'The stoker takes cards.', choices: [{ label: 'Reach in', detail: 'Lose 1 [health].' }, { label: 'Tip him', detail: 'Pay 20 gold. Remove 1 card.' }] } }; });
+  await settle(800);
+  await word('.choice [data-term="health"]');
+  await over('event', page.locator('.choice').nth(1));
+
+  await ev(() => window.deadhand.goto('setup'));
+  await settle(800);
+  await word('.screen-setup [data-term]');
+  await over('setup', page.getByRole('button', { name: /Start run/ }));
+
+  await ev(() => window.deadhand.startRun({ character: 'gunslinger', stake: 0, seed: 'marks', daily: false, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false }));
+  await settle(800);
+  await word('span.node.k-elite');
+  await over('map', page.locator('button.node.open').first());
+
+  // The fight: a note held up from one button, over another that acts as the finger lands.
+  await ev(() => { const d = window.deadhand; d.run.value.hp = d.run.value.maxHp = 30; d.chooseNode(d.run.value.map.nodes.find((n) => n.row === 0).id); });
+  await settle(900);
+  const best = await middle('.hud .act.best');
+  await hold(best.x, best.y);
+  await over('fight', page.locator('.hud .act.discard'));
+
+  // The lesson's reward sheet, where a tap on a word in the note once took the reward.
+  await ev(() => window.deadhand.goto('title'));
+  await settle();
+  await page.getByRole('button', { name: /Learn to play/ }).click();
+  await settle(900);
+  const taken = page.locator('.lesson-sheet button', { hasText: 'Take it' });
+  for (let i = 0; i < 12 && !(await taken.count()); i++) {
+    await page.getByRole('button', { name: 'Skip step' }).first().click();
+    await sleep(700);
+  }
+  await sleep(900);
+  await word('.lesson-sheet [data-term="mult"]');
+  await over('lesson sheet', taken);
+  await s.context.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const runs = {
     'phone-screens': () => screens(browser, 'phone-screens', { width: 390, height: 844 }, true),
     'desktop-screens': () => screens(browser, 'desktop-screens', { width: 1280, height: 720 }, false),
+    'taps-screens': () => guarded(browser, 'taps', { width: 390, height: 844 }),
     phone: () => fingers(browser, 'phone', { width: 390, height: 844 }),
     landscape: () => fingers(browser, 'landscape', { width: 844, height: 390 }),
     desktop: () => desktop(browser),

@@ -108,6 +108,9 @@ const SWAP_MS = 160;
 const CLOSER = 1;
 /** A click this soon after the finger or button lifts belongs to that press. */
 const AFTER_MS = 700;
+/** A finger landing this soon after a screen or a sheet comes up was on its way for what was there before. The
+ * screen's own guard against presses (see app.tsx) covers the first 650 or so. */
+const FRESH_MS = 1200;
 /** What a tap or a long press is inside of: its terms answer for it, and no other's. */
 const TICKET = 'button, [role="button"], .tip-body';
 /** The parts of a ticket a press is surely meant for: a finger on one is never taken as meaning a word nearby. */
@@ -170,6 +173,12 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
     let away = Infinity;
     /** Whether the last key was one that moves focus. Walking and playing keys are not. */
     let keys = false;
+    /** When a screen or a sheet last came up. */
+    let surfaced = -Infinity;
+    const arrivals = new MutationObserver((changes) => {
+      if (changes.some((c) => [...c.addedNodes].some((n) => n instanceof Element && n.matches('.layer, .screen, .modal')))) surfaced = performance.now();
+    });
+    arrivals.observe(document.body, { childList: true, subtree: true });
 
     const open = (term: HTMLElement, how: 'hover' | 'tap'): void => {
       const id = term.dataset.term!;
@@ -206,6 +215,8 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       const idle = e.target instanceof Element ? e.target.closest<HTMLElement>('.hud [data-idle]') : null;
       press = { id: e.pointerId, x: e.clientX, y: e.clientY, term, ticket, moved: false, held: false, idle };
       if (ticket) eats.delete(ticket);
+      // A press on the note is the note's alone: it waves nothing away under it either.
+      if (inNote && e.pointerType === 'touch') claimed.add(e);
       if (term) {
         claimed.add(e);
         // Not the button's press, and not a second finger's click on it either.
@@ -215,10 +226,13 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       }
       // A long press explains everything on the ticket, and takes nothing.
       if (e.pointerType === 'touch' && ticket && !ticket.closest('.hud, .tip') && ticket.querySelector('[data-term]')) {
+        const began = performance.now();
         hold = window.setTimeout(() => {
           if (!press || press.moved || !ticket.isConnected) return;
           press.held = true;
           eats.set(ticket, Infinity);
+          // Only a press that began on what is in front may ask: a thumb left over from walking opens and takes nothing.
+          if (began - surfaced < FRESH_MS || surfaced > began) return;
           point({ at: ticket as HTMLElement, terms: idsIn(ticket), how: 'tap' });
         }, HOLD_MS);
       }
@@ -226,7 +240,9 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       if (e.pointerType === 'touch' && ticket?.matches('.hud .hand-card, .hud .act[data-term]')) {
         const own = (ticket as HTMLElement).dataset.term;
         const terms = own ? [own] : idsIn(ticket);
+        const began = performance.now();
         if (terms.length) hold = window.setTimeout(() => {
+          if (began - surfaced < FRESH_MS || surfaced > began) return;
           if (!press || press.moved || !ticket.isConnected) return;
           press.held = true;
           point({ at: ticket as HTMLElement, terms, how: 'tap' });
@@ -258,6 +274,8 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) {
         press.moved = true;
         cancelHold();
+        // Dragged off a held Play to aim: its note gets out of the way.
+        if (press.held && press.ticket?.matches('.act.play')) shut();
       }
       if (e.pointerType === 'touch') return;
       approach(e);
@@ -359,6 +377,7 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
     ];
     for (const [type, f] of on) window.addEventListener(type, f as EventListener, true);
     return () => {
+      arrivals.disconnect();
       for (const [type, f] of on) window.removeEventListener(type, f as EventListener, true);
       cancelHold();
       unhover();
@@ -449,10 +468,11 @@ export function Descriptions() {
       const around = at.closest('[data-tip-box]')?.getBoundingClientRect() ?? target;
       const bounds = area.current.getBoundingClientRect();
       const seen = inView(at, target);
-      // A note takes the pointer only when there is something in it to open, and never in a live fight.
-      const reading = game.screen.peek().id === 'combat' && !game.paused.peek();
-      // One a finger opened takes it regardless: a tap on it must not reach what it covers.
-      el.classList.toggle('live', !reading && (!!el.querySelector('.tip-body [data-term], .term-more') || (!!now.terms && now.how === 'tap')));
+      // Under a mouse, a note takes the pointer only when there is something in it to open, and never in a live fight.
+      // A sheet laid over the table, such as the lesson's reward, is not the live fight.
+      const reading = game.screen.peek().id === 'combat' && !game.paused.peek() && !at.closest('.modal');
+      // Where fingers are, it takes it always, fight or no fight: a tap on a note must never reach what it lies over.
+      el.classList.toggle('live', now.how === 'tap' || game.touch.peek() || (!reading && !!el.querySelector('.tip-body [data-term], .term-more')));
       el.style.visibility = seen ? '' : 'hidden';
       const width = el.offsetWidth;
       const height = el.offsetHeight;

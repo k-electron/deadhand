@@ -27,6 +27,7 @@ function frame(lesson: Lesson, more: Partial<FrameInput> = {}): void {
   const events = w.events;
   w.events = [];
   if (!lesson.sheet) lesson.after(events, DT);
+  if (!lesson.sheet) expect(lesson.view.line, `silent on ${lesson.step}`).not.toBeNull();
   const drawn = events.flatMap((e) => (e.t === 'draw' ? [e.card.id] : []));
   for (const c of w.hand.cards) if (!before.has(c.id)) expect(drawn, `${nameOf(c)} appeared on ${lesson.step}`).toContain(c.id);
   // Only a deck mashed down to its last few has nothing to give in exchange for what it puts back.
@@ -79,9 +80,8 @@ function walkToRing(lesson: Lesson): void {
     const d = Math.hypot(s.x - p.x, s.y - p.y) || 1;
     return { moveX: (s.x - p.x) / d, moveY: (s.y - p.y) / d };
   };
-  run(lesson, 0.35, toward);
-  run(lesson, 1.8);
-  until(lesson, 'gun', toward);
+  for (let i = 0; i < 20 / DT && lesson.view.line !== 'walk-here' && lesson.step === 'walk'; i++) frame(lesson, toward());
+  until(lesson, 'gun');
 }
 
 const DO: Record<Exclude<StepId, 'end'>, (l: Lesson) => void> = {
@@ -101,7 +101,7 @@ const DO: Record<Exclude<StepId, 'end'>, (l: Lesson) => void> = {
     use(l, ['4H', '3D', '2C'], 'discard');
     past(l, pace);
   },
-  dash: (l) => { run(l, 1); frame(l, { dash: true, moveX: 1 }); past(l, () => ({ moveX: 1 }), 4); },
+  dash: (l) => { frame(l, { dash: true }); past(l, undefined, 6); },
   vice: (l) => { l.take(); gather(l, () => kingsIn(l).length === 2); use(l, kingsIn(l), 'play'); past(l, pace); },
 };
 
@@ -174,16 +174,76 @@ describe('the lesson', () => {
     for (const e of foes) expect(Math.hypot(e.x - p.x, e.y - p.y)).toBeGreaterThan(100);
   });
 
-  it('passes the dash only when it goes through a shot', () => {
+  it('carries the first dash through the ring, from anywhere, standing or walking', () => {
+    const places: ([number, number] | null)[] = [null, [16, 16], [640, 16], [1264, 400], [1264, 784], [16, 400]];
+    const ways = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, -0.7]] as const;
+    for (const at of places) {
+      for (const [moveX, moveY] of ways) {
+        for (const walked of [0, 1.5]) {
+          const lesson = new Lesson();
+          while (lesson.step !== 'dash') lesson.skip();
+          if (at) Object.assign(lesson.world.player, { x: at[0], y: at[1] });
+          run(lesson, walked, () => ({ moveX, moveY }));
+          const where = `at ${at ?? 'the middle'} going ${moveX},${moveY} after ${walked}s`;
+          const ring = lesson.world.bullets.filter((b) => !b.dead);
+          expect(ring.length, where).toBeGreaterThan(4);
+          // The thumb lifted, or not: one press.
+          frame(lesson, { dash: true, moveX, moveY });
+          const c = ring.map((b) => ({ x: b.x, y: b.y }));
+          run(lesson, 0.4);
+          expect(lesson.view.line, where).toBe('dash-done');
+          expect(lesson.world.player.hp, where).toBe(lesson.world.player.maxHp);
+          // Full ring or what of it is on the table: the player ends up beyond the nearest of its shots.
+          const p = lesson.world.player;
+          if (!at) {
+            const mid = { x: c.reduce((a, b) => a + b.x, 0) / c.length, y: c.reduce((a, b) => a + b.y, 0) / c.length };
+            expect(Math.hypot(p.x - mid.x, p.y - mid.y), where).toBeGreaterThan(90);
+          }
+        }
+      }
+    }
+  });
+
+  it('cannot be left without standing still at the ring, and then says that time stopped', () => {
     const lesson = new Lesson();
-    while (lesson.step !== 'dash') lesson.skip();
-    // A dash before the shots arrive, and too short to reach them once they have.
-    frame(lesson, { dash: true, moveX: 1 });
-    run(lesson, 1);
-    expect(lesson.step).toBe('dash');
-    frame(lesson, { dash: true, moveX: -1 });
-    past(lesson, () => ({ moveX: -1 }), 4);
-    expect(lesson.taught.has('dash')).toBe(true);
+    const spot = lesson.view.spot!;
+    const p = lesson.world.player;
+    // To and fro across the ring, never stopping.
+    for (let i = 0; i < 600; i++) {
+      const to = Math.floor(i / 30) % 2 ? { x: spot.x - 60, y: spot.y + 60 } : spot;
+      const d = Math.hypot(to.x - p.x, to.y - p.y) || 1;
+      frame(lesson, { moveX: (to.x - p.x) / d, moveY: (to.y - p.y) / d });
+    }
+    expect(lesson.step).toBe('walk');
+    expect(['walk-here', 'hurt']).toContain(lesson.view.line);
+    let said = 0;
+    // Stands, reads, and walks on: the line stays.
+    for (let i = 0; i < 40; i++) frame(lesson);
+    for (let i = 0; i < 60 && lesson.step === 'walk'; i++) frame(lesson, pace(i));
+    while (lesson.step === 'walk') { frame(lesson); said++; }
+    expect(said * DT).toBeGreaterThan(0.5);
+    expect(lesson.taught.has('walk')).toBe(true);
+  });
+
+  it('keeps the die where it can be seen once it has charged, and in reach of the gun', () => {
+    const FAR = 260;
+    // Walking on and on in wide circles either way round, without once turning back or standing.
+    for (const [from, turn] of [[0, 1], [0, -1], [2, 1], [4, -1], [5, 1]] as const) {
+      const lesson = new Lesson();
+      lesson.skip();
+      frame(lesson);
+      // Off the line, then about until it has charged.
+      for (let i = 0; i < 600 && lesson.view.line === 'charge'; i++) frame(lesson, i < 30 ? { moveY: -1 } : pace(i));
+      expect(lesson.view.line).toBe('gun-dodged');
+      for (let i = 0; i < 90 && lesson.step === 'gun' && lesson.view.line !== 'gun-done'; i++) {
+        const a = from + (turn * i) / 18;
+        frame(lesson, { moveX: Math.cos(a), moveY: Math.sin(a) });
+        const die = lesson.world.enemies.find((e) => e.kind === 'die' && !e.dead);
+        const p = lesson.world.player;
+        if (die && i > 45) expect(Math.hypot(die.x - p.x, die.y - p.y), `circle ${from},${turn}`).toBeLessThan(FAR);
+      }
+      expect(lesson.taught.has('gun'), `circle ${from},${turn}`).toBe(true);
+    }
   });
 
   it('can be skipped from end to end, each step setting itself up', () => {
@@ -291,9 +351,10 @@ describe('the lesson', () => {
 });
 
 describe('the words', () => {
-  const lines = ['walk', 'walk-stop', 'walk-stopped', 'walk-go', 'walk-here', 'charge', 'gun', 'gun-still', 'pair', 'pair-more',
-    'pair-play', 'pair-single', 'pair-fly', 'draw', 'redraw', 'flush', 'flush-more', 'flush-play', 'swap', 'swap-more', 'swap-press',
-    'swap-walk', 'dash', 'dash-again', 'vice', 'vice-more', 'vice-play', 'vice-single', 'hurt', 'hurt-touch'] as const;
+  const lines = ['walk', 'walk-stop', 'walk-here', 'walk-done', 'charge', 'gun', 'gun-dodged', 'gun-done', 'pair', 'pair-more',
+    'pair-play', 'pair-single', 'pair-fly', 'pair-done', 'draw', 'draw-done', 'redraw', 'flush', 'flush-more', 'flush-play',
+    'flush-done', 'swap', 'swap-more', 'swap-press', 'swap-walk', 'swap-done', 'dash', 'dash-done', 'vice', 'vice-more', 'vice-play',
+    'vice-single', 'vice-done', 'hurt', 'hurt-touch'] as const;
   const hands: [HintContext['device'], boolean][] = [['touch', false], ['keys', true], ['keys', false], ['pad', false]];
 
   it('are short, and hold no long dash, on every device', () => {

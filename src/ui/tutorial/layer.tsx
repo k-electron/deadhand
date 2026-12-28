@@ -1,6 +1,7 @@
 // What the practice table adds to the fight screen: the words, the ring to walk to, the way out, and its two sheets.
 import { useEffect, useRef } from 'preact/hooks';
 import { viceById } from '../../run/vices';
+import { device } from '../../game/input';
 import { lens } from '../../render/aim-point';
 import { PRACTICE_VICE, STEPS } from '../../tutorial/lesson';
 import { useUi } from '../context';
@@ -111,18 +112,18 @@ function ViceReward() {
   const armed = useArmed(600);
   const vice = viceById(PRACTICE_VICE)!;
   const info = { title: vice.name, text: vice.desc, icon: vice.icon, rarity: vice.rarity };
+  // A pad has no way onto a word, so it is told nothing about them.
+  const read = game.touch.value ? 'Tap' : device.value === 'pad' ? null : 'Hover over';
   return (
     <Modal title="A reward" class="list lesson-sheet">
-      <p>Winning a fight pays a reward.</p>
-      <button
-        type="button" class={`sheet offer kind-vice r-${vice.rarity}`} data-autofocus
-        aria-label={`Take ${vice.name}. ${vice.desc}`}
-        onClick={() => { if (armed()) game.takePracticeReward(); }}
-      >
+      <p class="lesson-why">Winning a fight pays a reward.</p>
+      {/* Not itself the button: its dotted words are there to be tried, and trying one must not take it. */}
+      <div class={`sheet offer kind-vice r-${vice.rarity}`}>
         <OfferFace offer={{ kind: 'vice', viceId: vice.id }} info={info} />
-        <b class="offer-take">Take it</b>
-      </button>
+      </div>
       <p class="lesson-small">Mult multiplies your hit: this adds 8 to it.</p>
+      {read && <p class="lesson-small lesson-dotted">{read} a dotted word to see what it means.</p>}
+      <Button kind="primary" class="big" autofocus onClick={() => { if (armed()) game.takePracticeReward(); }}>Take it</Button>
       <div class="lesson-ways">
         <Button kind="quiet" onClick={() => game.skipStep()}>Skip step</Button>
         <Button kind="quiet" onClick={() => game.endPractice()}>Leave</Button>

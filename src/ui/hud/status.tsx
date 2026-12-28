@@ -215,6 +215,9 @@ function Powers() {
   );
 }
 
+/** Real seconds a banner stands in full before it gives the table back. */
+const BANNER_S = 6;
+
 export function WaveOrBoss() {
   const boss = useHud((w) => w.enemies.find((e) => e.boss && !e.dead)?.kind ?? '', '');
   const wave = useHud((w) => (w.waves > 1 ? `${Math.max(1, w.wave)}/${w.waves}` : ''), '');
@@ -224,6 +227,13 @@ export function WaveOrBoss() {
   // The marked door's own line is the small tag under the wave, which no other banner can push out.
   const marked = useHud((w) => !!w.marked, false);
   const banner = rule.value && ruleId !== 'obj:door';
+  // Read once, it shrinks to its name and count: a tall banner hides enemies and shots. A new rule stands in full again.
+  const up = useRef({ world: null as object | null, key: '', at: 0 });
+  const short = useHud((w) => {
+    const key = w.rule ? `${w.rule.id}|${w.rule.name}` : '';
+    if (up.current.world !== w || up.current.key !== key) up.current = { world: w, key, at: w.realTime };
+    return w.realTime - up.current.at > BANNER_S;
+  }, false);
   // The count at the end of an objective must never break across two lines.
   const [, lead = ruleText, count = ''] = /^(.*?)\s*(\d+s to go\.)$/.exec(ruleText) ?? [];
   const name = boss.value ? ENEMY_INFO[boss.value as keyof typeof ENEMY_INFO].name : '';
@@ -238,7 +248,7 @@ export function WaveOrBoss() {
       )}
       <Powers />
       {banner && (
-        <div class={`rule${objective ? ' objective' : ''}${count ? ' counted' : ''}`} data-term={RULE_TERM[ruleId] ?? 'house-rule'} role={objective ? 'status' : 'alert'}>
+        <div class={`rule${objective ? ' objective' : ''}${count ? ' counted' : ''}${short.value ? ' short' : ''}`} data-term={RULE_TERM[ruleId] ?? 'house-rule'} role={objective ? 'status' : 'alert'}>
           <b>{objective ? 'Objective' : 'House rule'}: {ruleName}</b>
           <span><span class="lead">{lead}</span>{count && <> <em>{count}</em></>}</span>
         </div>
