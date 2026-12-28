@@ -58,7 +58,7 @@ export function updateDraw(w: World, dt: number): void {
   if (h.drawBlocked) return;
   const stats = w.player.stats;
   if (h.cards.length >= handLimit(stats) || h.draw.length + h.discard.length === 0) {
-    h.drawTimer = 0;
+    h.drawTimer = Math.min(h.drawTimer, 0);
     return;
   }
   h.drawTimer += dt;
@@ -129,6 +129,7 @@ export function playSelected(w: World, api: CombatApi, aim: { x: number; y: numb
 
   h.cards = held;
   h.selected = [];
+  h.drawTimer = -TUNING.hand.playPause;
   for (const card of played) {
     if (score.shattered.includes(card.id)) {
       w.run.deck = w.run.deck.filter((c) => c.id !== card.id);

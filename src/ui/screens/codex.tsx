@@ -1,0 +1,133 @@
+import { useSignal } from '@preact/signals';
+import { VICES } from '../../run/vices';
+import { ENEMY_INFO } from '../../sim/enemies';
+import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
+import type { Card, HandType, Rank, Suit } from '../../shared/types';
+import { CardFace } from '../card';
+import { useUi } from '../context';
+import { Cut } from '../glyphs';
+import { Icon, SuitIcon, ViceIcon } from '../icons';
+import { Screen } from '../widgets';
+
+const EXAMPLES: Record<HandType, string> = {
+  high: 'AS',
+  pair: 'KH KS',
+  twoPair: 'JC JD 4S 4H',
+  three: '9S 9H 9C',
+  straight: '5S 6H 7C 8D 9S',
+  flush: '2H 6H 9H JH KH',
+  fullHouse: 'QS QH QD 3C 3S',
+  four: '7S 7H 7C 7D',
+  straightFlush: '5C 6C 7C 8C 9C',
+  royal: 'TS JS QS KS AS',
+  five: 'AS AH AD AC AS',
+};
+const FACES: Record<string, Rank> = { T: 10, J: 11, Q: 12, K: 13, A: 14 };
+const example = (hand: HandType): Card[] =>
+  EXAMPLES[hand].split(' ').map((s, id) => ({ id, rank: FACES[s[0]!] ?? (Number(s[0]) as Rank), suit: s[1] as Suit, foil: null }));
+
+const SUIT_HELP: [Suit, string][] = [
+  ['S', '+8% crit chance'],
+  ['H', '+1 blood; 12 blood heals 1'],
+  ['D', '+1 gold'],
+  ['C', 'Bigger hits that burn'],
+];
+
+function Hands() {
+  const { game } = useUi();
+  const levels = game.run.value?.handLevels;
+  return (
+    <>
+      <p class="note">Damage is (hand chips + card chips) × mult. A crit doubles it.</p>
+      <ul class="suit-help" aria-label="What each scoring suit does">
+        {SUIT_HELP.map(([suit, text]) => <li key={suit}><SuitIcon suit={suit} />{text}</li>)}
+      </ul>
+      <ol class="hand-list">
+        {HAND_ORDER.map((hand) => {
+          const spec = HAND_SPECS[hand];
+          const level = levels?.[hand] ?? 1;
+          return (
+            <li key={hand} class="sheet hand-row" tabIndex={0}>
+              <h2><Cut text={spec.name} /></h2>
+              <span class="example" aria-hidden="true">{example(hand).map((c) => <CardFace key={c.id} card={c} />)}</span>
+              <span class="score">
+                <b class="chips"><Cut text={spec.chips + (level - 1) * spec.levelChips} /></b>
+                <Cut text="×" />
+                <b class="mult"><Cut text={spec.mult + (level - 1) * spec.levelMult} /></b>
+              </span>
+              <p>{spec.attack}<small>Level {level}. Each Trick adds +{spec.levelChips} chips, +{spec.levelMult} mult.</small></p>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+function Vices() {
+  const { game } = useUi();
+  const seen = new Set(game.meta.value.seenVices);
+  return (
+    <>
+      <p class="note">{VICES.filter((v) => seen.has(v.id)).length} of {VICES.length} seen. A vice appears here once it has been offered to you.</p>
+      <ul class="vice-grid">
+        {VICES.map((v) => seen.has(v.id) ? (
+          <li key={v.id} class={`sheet entry r-${v.rarity}`} tabIndex={0}>
+            <ViceIcon icon={v.icon} rarity={v.rarity} />
+            <h2>{v.name}</h2>
+            <em>{v.rarity}</em>
+            <p>{v.desc.replace('{n}', '0')}</p>
+          </li>
+        ) : (
+          <li key={v.id} class="entry unseen" aria-label="Vice not yet seen"><Icon name="lock" /></li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const BOSSES = new Set(['dealer', 'snakeEyes', 'house']);
+
+function Enemies() {
+  return (
+    <ul class="enemy-grid">
+      {Object.entries(ENEMY_INFO).map(([kind, info]) => (
+        <li key={kind} class={`sheet entry${BOSSES.has(kind) ? ' boss' : ''}`} tabIndex={0}>
+          <Icon name={BOSSES.has(kind) ? 'boss' : 'skull'} />
+          <h2>{info.name}</h2>
+          {BOSSES.has(kind) && <em>Boss</em>}
+          <p>{info.hint}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const TABS = ['Hands', 'Vices', 'Enemies'] as const;
+
+export function Codex() {
+  const { game } = useUi();
+  const tab = useSignal<(typeof TABS)[number]>('Hands');
+  return (
+    <Screen name="codex" title="Codex" onBack={() => game.goto('title')}>
+      <div class="tabs" role="tablist" aria-label="Codex section">
+        {TABS.map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            class={`btn${tab.value === t ? ' on' : ''}`}
+            aria-selected={tab.value === t}
+            data-autofocus={i === 0 || undefined}
+            onClick={() => { game.uiSound('click'); tab.value = t; }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={tab.value}>
+        {tab.value === 'Hands' ? <Hands /> : tab.value === 'Vices' ? <Vices /> : <Enemies />}
+      </div>
+    </Screen>
+  );
+}

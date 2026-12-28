@@ -86,15 +86,19 @@ function playRoom(run: RunState, node: MapNode, policy: Policy): World {
           const rank = HAND_ORDER.indexOf(h.preview.type);
           const full = h.cards.length >= w.player.stats.handSize;
           const pressed = move.risk > 160 || w.enemies.length > 25;
-          const good = rank >= HAND_ORDER.indexOf('three');
+          const three = HAND_ORDER.indexOf('three');
+          const used = new Set(h.preview.scoring.map((c) => c.id));
+          const junk = h.cards.map((c, i) => ({ i, c })).filter(({ c }) => !used.has(c.id)).sort((a, b) => a.c.rank - b.c.rank).map(({ i }) => i);
           if (policy === 'mash') input.play = true;
-          else if (good || (pressed && rank >= HAND_ORDER.indexOf('pair')) || (full && h.discardsLeft === 0)) input.play = true;
+          else if (rank > three || (rank > 0 && pressed) || (rank >= HAND_ORDER.indexOf('twoPair') && h.cards.length >= 6)) input.play = true;
           else if (full && h.discardsLeft > 0) {
-            // Throw away what the best hand does not use.
-            const scoring = new Set(h.preview.scoring.map((c) => c.id));
             input.clear = true;
-            input.toggle = h.cards.map((c, i) => (scoring.has(c.id) ? -1 : i)).filter((i) => i >= 0).slice(0, 5);
+            input.toggle = junk.slice(0, 5);
             input.discard = true;
+          } else if (full) {
+            // Cycle the worst cards along with the hand.
+            input.toggle = junk.filter((i) => !h.selected.includes(h.cards[i]!.id)).slice(0, 5 - h.selected.length);
+            input.play = true;
           } else input.clear = true;
         } else if (h.cards.length >= (policy === 'mash' ? 3 : 5)) input.best = true;
       }

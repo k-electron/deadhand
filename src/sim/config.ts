@@ -40,6 +40,8 @@ export const TUNING = {
     max: 9,
     selectMax: 5,
     ghostReturn: 1,
+    /** The deal pauses this long after a hand, so many tiny hands draw fewer cards than one big one. */
+    playPause: 0.6,
     killsPerDiscard: 12,
   },
   score: {
