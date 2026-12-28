@@ -3,8 +3,8 @@
 import { chance, int, pick, random, shuffle, weighted, type HasRng } from '../shared/rng';
 import type { ActMap, MapNode, NodeKind } from '../shared/types';
 
-export const ROOM_ROWS = 6;
-export const BOSS_ROW = ROOM_ROWS;
+const ROOM_ROWS = 6;
+const BOSS_ROW = ROOM_ROWS;
 const SHOP_ROW = 3;
 const LAST_ROW = ROOM_ROWS - 1;
 
