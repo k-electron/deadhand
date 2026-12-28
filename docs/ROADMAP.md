@@ -30,3 +30,16 @@ a sensible bot sometimes wins; thoughtful play clearly beats mashing "best hand"
 - Alternate bosses per act, room objectives beyond "kill everything" (hold, hunt, escape, heist), rare rooms and secrets.
 - Synergy pass over all vices, balance from thousands of bot runs, performance, accessibility, gamepad.
 **Gate:** a fresh reviewer finds nothing that feels unfinished.
+
+## Which skill drives which pass
+Status is what an agent has actually opened, not what is planned.
+| Pass | Skills | Status |
+|---|---|---|
+| Combat feel | game-feel, input-systems, physics-tuning, camera-systems, web-game-playtest, game-loop | running |
+| Balance | card-game, roguelike, game-loop | running |
+| Full-run QA | web-game-playtest, game-ui-ux, save-systems, game-loop | running |
+| Visuals | game-visuals, shader-programming, create-game-assets, performance-optimization, web-game-playtest | running |
+| Rooms and routes | level-design, procedural-gen, game-loop | after balance |
+| Smarter enemies and bosses | ai-behavior-trees-utility-ai, game-ai, game-loop | after balance |
+| Outer loop: sidearms, mastery, contracts | rpg, roguelike, save-systems, prototype-fast | Walk stage |
+| Music and mix review | audio-design | after the first deploy, with the player's feedback |
