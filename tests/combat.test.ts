@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, createWorld, finishRoom, step } from '../src/sim/combat';
 import { BASE_STATS, TUNING } from '../src/sim/config';
 import { director, objectiveFor, spotlit, type Objective } from '../src/sim/director';
+import { OBJECTIVES } from '../src/sim/enemyConfig';
 import { HAND_ORDER } from '../src/sim/hands';
 import { int, random, type HasRng } from '../src/shared/rng';
 import type { Card, Foil, FrameInput, HandType, MapNode, Rank, RunState, Suit, World } from '../src/shared/types';
@@ -276,11 +277,27 @@ describe('room objectives', () => {
     expect(w.status).toBe('cleared');
   });
 
-  it('hunt: the room ends when the marked one dies, whoever is left', () => {
+  it('hunt: the mark slips away twice, then the room ends when it dies, whoever is left', () => {
     const w = room('hunt');
     for (let i = 0; i < 2 / F; i++) step(w, { ...idle, moveX: Math.cos(i * F * 4), moveY: Math.sin(i * F * 4) }, F);
     const mark = w.enemies.find((e) => e.data.mark)!;
     expect(w.status).toBe('fighting');
+    // It cannot be burst: each leg of its health ends with it turning up somewhere else, out of reach for a moment.
+    for (let leg = 1; leg < OBJECTIVES.hunt.legs; leg++) {
+      const from = { x: mark.x, y: mark.y };
+      api.damageEnemy(w, mark, 1e9);
+      expect(mark.hp).toBeCloseTo((mark.maxHp * (OBJECTIVES.hunt.legs - leg)) / OBJECTIVES.hunt.legs);
+      api.damageEnemy(w, mark, 1e9);
+      expect(mark.dead).toBe(false);
+      // Time only runs while the player does, so run in a circle until it is solid again.
+      for (let i = 0; i < 3 / F && mark.spawnT > 0; i++) {
+        w.player.invuln = 1;
+        step(w, { ...idle, moveX: Math.cos(i * F * 4), moveY: Math.sin(i * F * 4) }, F);
+      }
+      expect(mark.spawnT).toBe(0);
+      expect(Math.hypot(mark.x - from.x, mark.y - from.y)).toBeGreaterThan(100);
+      expect(w.status).toBe('fighting');
+    }
     api.damageEnemy(w, mark, 1e9);
     // Past the hit-stop of the kill.
     play(w, 0.2);

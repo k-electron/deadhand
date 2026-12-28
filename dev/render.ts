@@ -12,12 +12,12 @@ const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 const RADII: Record<EnemyKind | BossKind, number> = {
   chip: 13, die: 16, croupier: 18, cherry: 16, bouncer: 28, cutpurse: 14, shark: 17, roulette: 24, ante: 23, shill: 17,
-  collector: 16, cooler: 20, dealer: 46, snakeEyes: 40, house: 64,
+  collector: 16, cooler: 20, dealer: 46, pilot: 46, snakeEyes: 40, bookmaker: 44, house: 64,
 };
 const KINDS: EnemyKind[] = ['chip', 'die', 'croupier', 'cherry', 'bouncer', 'cutpurse', 'shark', 'roulette', 'shill', 'collector', 'ante', 'cooler'];
 
 function enemy(kind: EnemyKind | BossKind, x: number, y: number, o: Partial<Enemy> = {}): Enemy {
-  const boss = kind === 'dealer' || kind === 'snakeEyes' || kind === 'house';
+  const boss = ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'].includes(kind);
   return {
     id: nextId++, kind, boss, affixes: [], elite: false, x, y, vx: 0, vy: 0, r: Math.round(RADII[kind] * (o.elite ? 1.3 : 1)),
     hp: 100, maxHp: 100, spawnT: 0, state: 'chase', stateT: 0, stateLen: 0, angle: 0, flash: 0, burn: 0, slow: 0,

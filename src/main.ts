@@ -13,6 +13,10 @@ function safeStorage(): Storage {
     return s;
   } catch {
     const m = new Map<string, string>();
+    // Full rather than blocked: it can still be read, so carry on from what is there.
+    try {
+      for (const k of Object.keys(window.localStorage)) if (k.startsWith('deadhand.')) m.set(k, window.localStorage.getItem(k)!);
+    } catch { /* blocked outright */ }
     return {
       get length() { return m.size; },
       clear: () => m.clear(),

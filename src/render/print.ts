@@ -68,7 +68,12 @@ void main() {
     vec3 still = halftone > 0.5 ? mix(INK, BONE * 0.66, dots(world, cover)) : mix(INK, ramp, 0.6);
     // Anything drawn bright, and the player, keeps its full shading.
     still = mix(still, ramp, max(smoothstep(0.27, 0.36, lum), near));
+    // A trace of the room's own colour stays in the dim paper, so each act's table is still its own when stopped.
+    still = max(still + (c - vec3(lum)) * 0.45 * (1.0 - smoothstep(0.25, 0.4, lum)), 0.0);
     still = mix(still, vec3(c.r, c.g * 0.62, c.b * 0.62), red);
+    // Gold is what a room wants (spotlight, mark, debt clock) and keeps its colour, as danger does.
+    float gold = smoothstep(0.14, 0.3, c.g - c.b) * smoothstep(0.02, 0.12, c.r - c.g);
+    still = mix(still, c, gold);
     still = mix(still, vec3(1.0, 0.975, 0.93), smoothstep(0.86, 0.93, lum) * (1.0 - red));
     // A stopped dial round the player: its ticks only creep as world time does.
     float dial = 74.0 * uFocus.w;

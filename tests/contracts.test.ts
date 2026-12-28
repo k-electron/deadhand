@@ -94,11 +94,13 @@ describe('pools', () => {
 describe('the board', () => {
   it('posts more after every run, and keeps three pinned', () => {
     const meta = fresh();
-    expect(posted(meta)).toHaveLength(3 + FIRST_POSTED);
+    // Three characters and the win itself are up from the start.
+    expect(posted(meta).map((x) => x.id)).toContain('walkout');
+    expect(posted(meta)).toHaveLength(4 + FIRST_POSTED);
     meta.totals.played = 4;
-    expect(posted(meta)).toHaveLength(3 + FIRST_POSTED + 4);
+    expect(posted(meta)).toHaveLength(4 + FIRST_POSTED + 4);
     meta.totals.played = 20;
-    expect(posted(meta)).toHaveLength(3 + FIRST_POSTED + 12 + 4);
+    expect(posted(meta)).toHaveLength(4 + FIRST_POSTED + 12 + 4);
     meta.totals.played = 99;
     expect(posted(meta)).toHaveLength(CONTRACTS.length);
     expect(pinned(meta)).toHaveLength(3);

@@ -140,6 +140,37 @@ const SFX = {
     hiss(v, { t, f: 1900 * r, q: 1.6, peak: 0.16, d: 0.022 });
     tone(v, { t, f: 190 * r, to: 90 * r, peak: 0.09, d: 0.035 });
   }),
+  /** Sawed-off: two barrels, low and wide. */
+  shootSawed: spec(2, 0.1, (v, t, r) => {
+    boom(v, t, 105 * r, 0.34, 0.14);
+    hiss(v, { t, f: 900 * r, to: 320 * r, type: 'lowpass', q: 0.7, peak: 0.34, d: 0.13 });
+    hiss(v, { t: t + 0.012, f: 2600 * r, q: 0.8, peak: 0.12, d: 0.04 });
+  }),
+  /** Derringer: one dry crack with a ring after it. */
+  shootDerringer: spec(3, 0.2, (v, t, r) => {
+    room(v, 0.2);
+    hiss(v, { t, f: 3400 * r, type: 'highpass', q: 0.6, peak: 0.34, d: 0.035 });
+    boom(v, t, 190 * r, 0.3, 0.11);
+    bell(v, t + 0.01, 620 * r, 0.06, 0.22);
+  }),
+  /** Long Rifle: a crack that travels. */
+  shootRifle: spec(3, 0.2, (v, t, r) => {
+    room(v, 0.45);
+    hiss(v, { t, f: 5200 * r, to: 700 * r, q: 0.9, peak: 0.36, d: 0.2 });
+    tone(v, { t, f: 320 * r, to: 60 * r, type: 'sawtooth', peak: 0.13, d: 0.09 });
+  }),
+  /** Twin Snubs: two light ticks, one from each hand. */
+  shootTwins: spec(1, 0.07, (v, t, r) => {
+    for (const [at, pitch] of [[0, 1.25], [0.032, 1.5]] as const) {
+      hiss(v, { t: t + at, f: 2700 * r * pitch, q: 2.2, peak: 0.12, d: 0.016 });
+      tone(v, { t: t + at, f: 340 * r * pitch, to: 180 * r, type: 'square', peak: 0.035, d: 0.022 });
+    }
+  }),
+  /** Dead Letter: a card skimming off the thumb. */
+  shootLetter: spec(2, 0.09, (v, t, r) => {
+    hiss(v, { t, f: 900 * r, to: 4400 * r, q: 2.4, peak: 0.26, a: 0.02, d: 0.09 });
+    tone(v, { t: t + 0.05, f: 760 * r, to: 1140 * r, type: 'triangle', peak: 0.06, d: 0.07 });
+  }),
   draw: spec(2, 0.05, (v, t, r) => flick(v, t, r * (0.95 + Math.random() * 0.1), 0.2)),
   select: spec(5, 0.03, (v, t, r) => {
     flick(v, t, r, 0.3);
@@ -254,6 +285,32 @@ const SFX = {
     for (const m of [38, 44, 50, 53]) brass(v, hit, m, 1, 0.19, 1.5);
     hiss(v, { t: hit, f: 3000, type: 'highpass', q: 0.5, peak: 0.16, d: 1.3 });
   }),
+  /** The Pilot comes in on two blasts of a steam horn over the wash. */
+  pilotIntro: spec(11, 1, (v, t) => {
+    room(v, 0.6);
+    hiss(v, { t, f: 500, to: 1400, q: 0.6, peak: 0.16, a: 0.5, hold: 0.6, d: 0.7 });
+    for (const [at, d] of [[0.1, 0.3], [0.6, 1.3]] as const) {
+      for (const m of [43, 50, 55]) brass(v, t + at, m, 1, 0.2, d);
+      tone(v, { t: t + at, f: hz(31), type: 'sawtooth', peak: 0.18, a: 0.04, hold: d * 0.4, d });
+    }
+    boom(v, t + 0.6, 62, 0.8, 1.3);
+  }),
+  /** The Bookmaker: the post horn, then the bell for the off. */
+  bookmakerIntro: spec(11, 1, (v, t) => {
+    room(v, 0.45);
+    [67, 72, 76, 79].forEach((m, i) => brass(v, t + i * 0.13, m, 1, 0.2, i === 3 ? 0.5 : 0.1));
+    for (let i = 0; i < 9; i++) bell(v, t + 0.78 + i * 0.075, hz(84), 0.13, 0.16);
+    boom(v, t + 0.78, 80, 0.7, 0.9);
+  }),
+  /** A wall of current on its way. */
+  foghorn: spec(6, 0.4, (v, t, r) => {
+    for (const m of [43, 49]) brass(v, t, m, r, 0.19, 0.5);
+    hiss(v, { t, f: 400, to: 1800, q: 0.8, peak: 0.16, a: 0.3, d: 0.4 });
+  }),
+  /** The bell before a heat. */
+  offBell: spec(6, 0.4, (v, t, r) => {
+    for (let i = 0; i < 5; i++) bell(v, t + i * 0.085, 1320 * r, 0.14, 0.18);
+  }),
   phase: spec(10, 0.6, (v, t) => {
     room(v, 0.45);
     hiss(v, { t, f: 250, to: 3000, q: 1.5, peak: 0.3, a: 0.5, d: 0.08 });
@@ -309,7 +366,8 @@ export const SFX_NAMES = Object.keys(SFX) as SfxName[];
 const LEVEL: Partial<Record<SfxName, number>> = {
   high: 2.2, pair: 1.2, twoPair: 1.1, straight: 0.8, flush: 0.85, fullHouse: 0.8, four: 0.7, straightFlush: 0.85,
   royal: 1.25, five: 0.8,
-  shoot: 2.3, draw: 3, select: 1.8, hit: 1.9, crit: 1.4, killSmall: 1.6, killMid: 1.1, killBig: 0.9, killBoss: 0.85,
+  shoot: 2.3, shootSawed: 1.4, shootDerringer: 1.5, shootRifle: 1.3, shootTwins: 2.6, shootLetter: 2.2,
+  pilotIntro: 0.7, bookmakerIntro: 0.75, foghorn: 0.8, offBell: 1.1, draw: 3, select: 1.8, hit: 1.9, crit: 1.4, killSmall: 1.6, killMid: 1.1, killBig: 0.9, killBoss: 0.85,
   spawn: 2.8, enemyShoot: 2.1, bulletCleared: 5, hover: 5, click: 1.6,
   playerHit: 1.4, playerDied: 0.85, dash: 1.2, vice: 1.3, wave: 0.7, bossIntro: 0.8, phase: 0.8, cleared: 0.8,
   explosion: 0.8, reward: 0.8, victory: 0.8, defeat: 0.8,

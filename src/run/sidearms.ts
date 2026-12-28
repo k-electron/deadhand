@@ -45,9 +45,9 @@ export const SIDEARMS: readonly Sidearm[] = [
   },
   {
     id: 'sawedoff', name: 'Sawed-off', icon: 'shell',
-    desc: 'Slow 5-pellet blast with short reach. A kill within 150px draws a card.', tip: 'Get in close.',
+    desc: 'Slow 5-pellet blast with short reach. A kill within 90px draws a card.', tip: 'Get in close.',
     damage: 0.8, interval: 2.4, speed: 640, range: 210, radius: 4, knockback: 110, pierce: 0,
-    pellets: 5, cone: 0.55, drawWithin: 150,
+    pellets: 5, cone: 0.55, drawWithin: 90,
   },
   {
     id: 'derringer', name: 'Derringer', icon: 'hand',

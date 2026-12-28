@@ -67,6 +67,34 @@ describe('save', () => {
     }).not.toThrow();
   });
 
+  it('takes the second copy when the first is scrambled, and never brings back a finished run', () => {
+    const s = memory();
+    const run = playedRun();
+    const meta = loadMeta(s);
+    meta.markers = 77;
+    meta.characters.push('widow');
+    saveMeta(s, meta);
+    saveRun(s, run);
+    s.data.set('deadhand.meta', '{"version":2,"mar');
+    s.data.set('deadhand.run', '{"version":2,"se');
+    expect(loadMeta(s)).toEqual(meta);
+    expect(loadRun(s)).toEqual(run);
+    // The old build knows nothing of the second copy and removes only the first.
+    s.data.delete('deadhand.run');
+    expect(loadRun(s)).toBeNull();
+    saveRun(s, run);
+    clearRun(s);
+    expect([...s.data.keys()].filter((k) => k.startsWith('deadhand.run'))).toEqual([]);
+  });
+
+  it('rebuilds one damaged list from the others', () => {
+    const s = memory();
+    s.data.set('deadhand.meta', JSON.stringify({ version: 2, runs: 4, characters: 'oops', unlocked: null, contracts: ['widow', 'spent'] }));
+    const meta = loadMeta(s);
+    expect(meta.characters).toContain('widow');
+    expect(meta.unlocked).toEqual(expect.arrayContaining(['character:widow', 'vice:sunk_cost']));
+  });
+
   it('sanitises numbers and drops what it does not know', () => {
     const s = memory();
     s.data.set('deadhand.meta', JSON.stringify({ markers: -5, runs: 'many', perks: { nest_egg: 99, gone: 3 }, stakes: { widow: 40 } }));

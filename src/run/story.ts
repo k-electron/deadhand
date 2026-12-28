@@ -1,7 +1,7 @@
 // What the three who keep the Parlour say. Lines answer to what has happened; none repeats until
 // everything its speaker could say has been said.
 import { hashSeed } from '../shared/rng';
-import type { BossKind, CharacterId, MetaState } from '../shared/types';
+import type { CharacterId, MetaState } from '../shared/types';
 import { levelOf } from './mastery';
 
 export type Speaker = 'clerk' | 'mags' | 'ott';
@@ -15,7 +15,9 @@ interface Line { id: string; who: Speaker; text: string; when?(m: MetaState): bo
 
 const losses = (m: MetaState): number => m.totals.losses ?? 0;
 const dealer = (m: MetaState): number => m.totals.dealer ?? 0;
-const killedBy = (m: MetaState, boss: BossKind): number => m.history.filter((r) => !r.won && r.killer === boss).length;
+const BOSSES = ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'];
+const killedBy = (m: MetaState, boss: string): number => m.history.filter((r) => !r.won && r.killer === boss).length;
+const nemesis = (m: MetaState): boolean => BOSSES.some((b) => killedBy(m, b) >= 3);
 const last = (m: MetaState) => m.history[0];
 const done = (m: MetaState): number => m.contracts.length;
 const played = (m: MetaState, id: CharacterId): boolean => last(m)?.character === id;
@@ -30,7 +32,7 @@ export const LINES: readonly Line[] = [
     ['New marker. Sign anywhere. The House already did it for you.', (m) => m.runs === 0],
     ['First one stays with you. After that they blur.', (m) => losses(m) >= 1],
     ['You walked out the front door. I have never had to file that before.', (m) => m.wins >= 1],
-    ['The Dealer is down. He will be up again by supper.', (m) => dealer(m) >= 1],
+    ['The first table is down. Somebody will be back at it by supper.', (m) => dealer(m) >= 1],
     ['The Dealer, three times. At this rate he should be paying you rent.', (m) => killedBy(m, 'dealer') >= 3],
     ['Snake Eyes has your number. It is two.', (m) => killedBy(m, 'snakeEyes') >= 3],
     ['The House has taken you three times. It is not personal. It is arithmetic.', (m) => killedBy(m, 'house') >= 3],
@@ -54,13 +56,15 @@ export const LINES: readonly Line[] = [
     ['No refunds. No exceptions. No clocks.'],
     ['Sign here. And here. That one is for your next of kin.'],
     ['The ledger balances. You are on the side that makes it balance.'],
+    ['The Pilot has put you under three times. Bring a coat.', (m) => killedBy(m, 'pilot') >= 3],
+    ['The Bookmaker has taken three of your stakes. He pays out to nobody.', (m) => killedBy(m, 'bookmaker') >= 3],
   ]),
   ...lines('mags', [
     ['First drink is not free either. Nothing is. Sit.', (m) => m.runs <= 1],
     ['You look like a man who just lost. Or a woman. Death is not fussy.', (m) => !!last(m) && !last(m)!.won],
     ['Heard you won. I will believe it when you come back to complain.', (m) => m.wins >= 1],
-    ['You broke the Dealer. He had one of those coming for thirty years.', (m) => dealer(m) >= 1],
-    ['Same fellow killed you three times. Order something stronger.', (m) => (['dealer', 'snakeEyes', 'house'] as const).some((b) => killedBy(m, b) >= 3)],
+    ['You broke the first table. Somebody there had it coming for thirty years.', (m) => dealer(m) >= 1],
+    ['Same fellow killed you three times. Order something stronger.', nemesis],
     ['The Widow tips well. Her husbands did not.', (m) => played(m, 'widow')],
     ['The Counter nurses one glass all night. Counting the drops.', (m) => played(m, 'counter')],
     ['The Cheat paid with a card. I am still looking for it.', (m) => played(m, 'cheat')],
@@ -89,8 +93,8 @@ export const LINES: readonly Line[] = [
     ['Two snubs, eight volleys, no patience. Dash to feed them.', (m) => last(m)?.sidearm === 'twins'],
     ['That Letter gun runs on what you throw away. Throw away more.', (m) => last(m)?.sidearm === 'letter'],
     ['Peacemaker again. Nothing wrong with it. Nothing right either.', (m) => last(m)?.sidearm === 'peacemaker'],
-    ['Three times the same brute. Change your grip, or your feet.', (m) => (['dealer', 'snakeEyes', 'house'] as const).some((b) => killedBy(m, b) >= 3)],
-    ['Heard the Dealer went down. Was it the gun. Tell me it was the gun.', (m) => dealer(m) >= 1],
+    ['Three times the same brute. Change your grip, or your feet.', nemesis],
+    ['Heard the first table went over. Was it the gun. Tell me it was the gun.', (m) => dealer(m) >= 1],
     ['Twenty runs on one firing pin. I am proud of it, not you.', (m) => m.runs >= 20],
     ['A grip is a promise. Faster, heavier, lighter. Pick your lie.'],
     ['I do not sell luck. Luck comes back broken.'],

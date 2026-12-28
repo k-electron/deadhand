@@ -164,4 +164,121 @@ const houseCracks: ArtDef = {
   },
 };
 
-export const BOSS_ART: readonly ArtDef[] = [dealer, dealerFan, snake, snakeCoil, ...bossPips, house, houseCracks];
+/** The Pilot's wheel, turned behind him: a round, spoked outline no other boss has. */
+const pilotWheel: ArtDef = {
+  key: 'b.pilot.wheel', hw: 80, hh: 80, variants: BOTH,
+  draw(c) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const x = Math.cos(a), y = Math.sin(a);
+      c.limb([x * 12, y * 12, x * 62, y * 62], C.boneDim, 5.5);
+      // turned handles
+      c.limb([x * 62, y * 62, x * 72, y * 72], C.bone, 6);
+      c.circle(x * 73, y * 73, 5.5, C.bone, { line: 2.5 });
+    }
+    const rim: number[] = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      rim.push(Math.cos(a) * 57, Math.sin(a) * 57);
+    }
+    c.limb(rim, C.red, 10);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      c.circle(Math.cos(a) * 57, Math.sin(a) * 57, 2.6, C.bone, { line: 0, detail: true });
+    }
+  },
+};
+
+const pilot: ArtDef = {
+  key: 'b.pilot', hw: 60, hh: 80, variants: BOTH,
+  draw(c) {
+    // greatcoat, square at the shoulder and straight to the deck
+    c.poly([-30, -12, 30, -12, 38, 66, 14, 72, 0, 62, -14, 72, -38, 66], C.redDeep, { line: 3.5 });
+    c.poly([-30, -12, -10, -12, 0, 24, -18, 14], C.red);
+    c.poly([30, -12, 10, -12, 0, 24, 18, 14], C.red);
+    for (const y of [28, 41, 54]) for (const x of [-10, 10]) c.circle(x, y, 3.2, C.gold, { line: 1.5, detail: true });
+    // epaulettes
+    for (const s of [-1, 1]) {
+      c.box(s * 33, -8, 18, 9, s * 0.2, C.gold, { line: 2.5 }, 3);
+      for (const d of [-5, 0, 5]) c.stroke([s * 33 + d, -3, s * 34 + d, 4], C.gold, 2);
+      // hands on the wheel
+      c.limb([s * 24, 2, s * 44, 16, s * 40, 30], C.redDark, 10);
+      c.circle(s * 40, 31, 7.5, C.flesh);
+    }
+    c.poly([-17, -38, 17, -38, 18, -22, 0, -8, -18, -22], C.flesh);
+    // white beard under a black look
+    c.poly([-19, -26, -8, -20, 0, -23, 8, -20, 19, -26, 16, -6, 8, 6, 0, -1, -8, 6, -16, -6], C.bone, { line: 2.8 });
+    for (const x of [-9, 0, 9]) c.stroke([x, -15, x * 1.2, -3], C.boneShade, 1.8);
+    for (const s of [-1, 1]) {
+      c.poly([s * 3, -31, s * 14, -33, s * 11, -27, s * 5, -27], C.white, { line: 1.8, detail: true });
+      c.circle(s * 8, -30, 2.2, C.ink, { line: 0, detail: true });
+      c.stroke([s * 2, -33, s * 16, -38], C.ink, 3.4);
+    }
+    // peaked cap, wider than the head
+    c.poly([-30, -46, -24, -62, 0, -68, 24, -62, 30, -46], C.bone, { line: 3 });
+    c.box(0, -45, 44, 9, 0, C.redDark, { line: 2.5 });
+    c.poly([-25, -40, 25, -40, 17, -33, -17, -33], C.ink, { line: 1.5 });
+    c.circle(0, -52, 6, C.gold, { line: 2 });
+    c.stroke([0, -57, 0, -47], C.ink, 1.8);
+    c.stroke([-4, -50, 0, -47, 4, -50], C.ink, 1.8);
+  },
+};
+
+/** The Bookmaker's board, held over his head: a tall flat rectangle in a room of round things. */
+const bookmakerBoard: ArtDef = {
+  key: 'b.bookmaker.board', hw: 60, hh: 92, variants: BOTH,
+  draw(c) {
+    c.limb([0, -30, 0, 40], C.boneDim, 7);
+    c.box(0, -57, 104, 58, 0, C.bone, { line: 4 }, 4);
+    c.box(0, -57, 90, 44, 0, C.redDeep, { line: 2 });
+    // chalked runners and their odds
+    for (const [row, suit] of (['S', 'H', 'C'] as const).entries()) {
+      const y = -71 + row * 14;
+      c.suit(suit, -34, y, 5.5, C.bone);
+      for (let i = 0; i < 4 - row; i++) c.stroke([-18 + i * 7, y - 5, -20 + i * 7, y + 5], C.bone, 2.6);
+      c.stroke([14, y, 36, y], row === 1 ? C.gold : C.bone, 2.6);
+    }
+    c.poly([-12, -86, 0, -92, 12, -86], C.gold, { line: 2.5 });
+  },
+};
+
+const bookmaker: ArtDef = {
+  key: 'b.bookmaker', hw: 74, hh: 70, variants: BOTH,
+  draw(c) {
+    // a wide check coat, broader than it is tall
+    c.poly([-30, -6, 30, -6, 58, 26, 52, 58, 20, 52, 0, 62, -20, 52, -52, 58, -58, 26], C.red, { line: 3.5 });
+    for (const x of [-42, -24, 24, 42]) c.stroke([x, 8, x * 1.06, 52], C.redDeep, 3.5);
+    for (const y of [20, 34, 46]) {
+      c.stroke([-50, y, -16, y], C.redDeep, 3.5);
+      c.stroke([16, y, 50, y], C.redDeep, 3.5);
+    }
+    c.poly([-14, -6, 14, -6, 9, 40, -9, 40], C.bone, { line: 2.5 });
+    c.poly([0, -3, -5, 6, 0, 30, 5, 6], C.ink, { line: 0, detail: true });
+    // satchel of other people's money
+    c.box(30, 38, 30, 24, 0.12, C.boneDim, {}, 5);
+    c.box(30, 29, 32, 8, 0.12, C.boneShade, {}, 3);
+    c.circle(30, 41, 6.5, C.gold, { line: 2 });
+    c.stroke([-22, 0, 24, 30], C.ink, 3.6);
+    // one hand up to the pole, one full of slips
+    c.limb([-28, 6, -12, 24, -2, 22], C.redDark, 10);
+    c.circle(0, 22, 8, C.flesh);
+    c.limb([28, 6, 52, 14, 56, 2], C.redDark, 10);
+    for (const [x, a] of [[50, -0.4], [58, 0.05], [66, 0.5]] as const) c.box(x, -10, 10, 18, a, C.bone, { line: 2 }, 1);
+    c.circle(56, 2, 7.5, C.flesh);
+    // jowls, cigar, bowler
+    c.poly([-21, -30, 21, -30, 25, -14, 14, 0, -14, 0, -25, -14], C.flesh);
+    for (const s of [-1, 1]) {
+      c.poly([s * 4, -23, s * 15, -24, s * 13, -19, s * 6, -18], C.white, { line: 1.8, detail: true });
+      c.circle(s * 9, -21, 2, C.ink, { line: 0, detail: true });
+      c.stroke([s * 3, -27, s * 17, -26], C.ink, 3.2);
+    }
+    c.poly([-10, -10, 10, -10, 6, -5, -6, -5], C.white, { line: 2, detail: true });
+    c.limb([7, -8, 22, -4], C.boneShade, 5);
+    c.circle(24, -3, 3, C.gold, { line: 1.5, detail: true });
+    c.poly([-19, -32, -17, -46, -6, -52, 8, -52, 18, -46, 20, -32], C.ink, { line: 2.5, lineColor: C.boneDim });
+    c.box(0, -31, 56, 7, 0, C.ink, { line: 2, lineColor: C.boneDim }, 3);
+    c.box(0, -36, 36, 5, 0, C.red, { line: 0, detail: true });
+  },
+};
+
+export const BOSS_ART: readonly ArtDef[] = [dealer, dealerFan, pilotWheel, pilot, bookmakerBoard, bookmaker, snake, snakeCoil, ...bossPips, house, houseCracks];

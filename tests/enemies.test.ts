@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { Affix, Bullet, BossKind, Enemy, EnemyKind, GameEvent, NodeKind, World } from '../src/shared/types';
 import type { CombatApi } from '../src/sim/api';
 import { ENEMY_INFO, enemies } from '../src/sim/enemies';
@@ -379,6 +379,11 @@ describe('bosses', () => {
   ];
 
   it.each(bosses)('$kind passes through every phase and pattern', ({ kind, act, phases, patterns }) => {
+    // The first boss of each act, whatever the seed would have brought; the second bosses have their own test.
+    const switched = BOSS as { alternates: boolean };
+    const was = switched.alternates;
+    switched.alternates = false;
+    onTestFinished(() => { switched.alternates = was; });
     const seenPhases = new Set<number>();
     const seenPatterns = new Set<string>();
     for (let seed = 1; seed <= 3; seed++) {
@@ -408,6 +413,7 @@ describe('bosses', () => {
 
   it.each([1, 2] as const)('the second boss of act %i plays all its patterns and can be beaten', (act) => {
     const switched = BOSS as { alternates: boolean };
+    const was = switched.alternates;
     switched.alternates = true;
     try {
       const run = { seed: '', act };
@@ -430,8 +436,52 @@ describe('bosses', () => {
       }
       expect(won).toBe(true);
       expect(seen.size).toBeGreaterThanOrEqual(act === 1 ? 3 : 4);
+      expect([...seen].every((name) => name.startsWith(act === 1 ? 'pilot:' : 'bookmaker:'))).toBe(true);
     } finally {
-      switched.alternates = false;
+      switched.alternates = was;
+    }
+  });
+
+  it.each([
+    { act: 1 as const, kind: 'pilot', pattern: 'pilot:current' },
+    { act: 2 as const, kind: 'bookmaker', pattern: 'bookmaker:heats' },
+  ])('$kind marks the way through before each volley of $pattern', ({ act, kind, pattern }) => {
+    const switched = BOSS as { alternates: boolean };
+    const was = switched.alternates;
+    switched.alternates = true;
+    try {
+      const run = { seed: '', act };
+      for (let i = 0; !hasSecondBoss(run); i++) run.seed = `s${i}`;
+      let checked = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const w = makeWorld({ kind: 'boss', act, seed });
+        w.run.seed = run.seed;
+        const { api } = makeApi();
+        director.start(w, api);
+        const boss = w.enemies[0]!;
+        expect(boss.kind).toBe(kind);
+        let current = '';
+        for (let i = 0; i < 60 / DT; i++) {
+          // What the table shows before this step, for a volley thrown during it.
+          const marked = { gap: boss.data.gap!, lane: boss.data.lane! };
+          const before = new Set(w.bullets.map((b) => b.id));
+          step(w, api);
+          for (const ev of drain(w)) if (ev.t === 'telegraph' && ev.kind.includes(':')) current = ev.kind;
+          if (current !== pattern || boss.state !== 'fire') continue;
+          const fresh = w.bullets.filter((b) => !before.has(b.id) && b.kind === (act === 1 ? 'shard' : 'slug'));
+          if (fresh.length < 8) continue;
+          checked++;
+          for (const b of fresh) {
+            if (act === 1) expect(Math.abs(b.y - marked.gap)).toBeGreaterThanOrEqual(84);
+            else expect(Math.floor((b.y / w.arena.h) * 5)).not.toBe(marked.lane);
+          }
+          // Shot is not moved here; clear it so the next volley is counted on its own.
+          w.bullets.length = 0;
+        }
+      }
+      expect(checked).toBeGreaterThan(4);
+    } finally {
+      switched.alternates = was;
     }
   });
 

@@ -1,8 +1,8 @@
-import type { Affix, BossKind, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
+import type { Affix, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
 import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
 import { AFFIXES, AI, BOSS, BOSS_STATS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
-import { clearRule, hasSecondBoss, living, spawnAdd, spawnPoint, stepBlasts } from './bosses';
+import { bossFor, clearRule, living, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
 /** A circle [x, y, r] in px from the middle of the arena. */
 type Stack = readonly [number, number, number];
@@ -59,7 +59,6 @@ const CAP: Partial<Record<EnemyKind, number>> = {
 };
 const ELITES: readonly EnemyKind[] = ['die', 'croupier', 'bouncer', 'shark', 'roulette', 'collector', 'ante'];
 const KINDS = Object.keys(ENEMY_STATS) as EnemyKind[];
-const BOSSES: readonly BossKind[] = ['dealer', 'snakeEyes', 'house'];
 
 const unlocked = (w: World): EnemyKind[] => KINDS.filter((k) => ENEMY_STATS[k].depth <= w.depth);
 
@@ -132,7 +131,7 @@ export type Objective = 'hold' | 'hunt' | 'debt';
 const OBJECTIVE_IDS: readonly (Objective | null)[] = [null, 'hold', 'hunt', 'debt'];
 const BANNERS: Record<Objective, { name: string; text: (left: number) => string }> = {
   hold: { name: 'Hold the light', text: (left) => `Stand in the spotlight. Time runs there even when you do not. ${left}s to go.` },
-  hunt: { name: 'Hunt the mark', text: () => 'Kill the marked croupier and the room is yours.' },
+  hunt: { name: 'Hunt the mark', text: () => 'Catch the marked croupier. It slips away twice before you can finish it.' },
   debt: { name: 'Run out the debt', text: (left) => `Survive. The clock only runs while time does. ${left}s owed.` },
 };
 
@@ -181,6 +180,7 @@ function spawnMark(w: World, api: CombatApi): void {
   const p = spawnPoint(w, ENEMY_STATS.croupier.r * AI.elite.r, { x: w.arena.w - w.player.x, y: w.arena.h - w.player.y });
   const mark = api.spawnEnemy(w, 'croupier', p.x, p.y, { elite: true, hpScale: OBJECTIVES.hunt.hp, spawnT: AI.spawnT });
   mark.data.mark = 1;
+  mark.data.slips = OBJECTIVES.hunt.legs - 1;
   w.director.mark = mark.id;
 }
 
@@ -220,8 +220,8 @@ function objectiveRoom(w: World, api: CombatApi, dt: number): boolean {
 }
 
 function spawnBoss(w: World, api: CombatApi): void {
-  const kind = BOSSES[w.run.act - 1]!;
-  const xs = kind === 'snakeEyes' && !hasSecondBoss(w.run) ? [0.28, 0.72] : [0.5];
+  const kind = bossFor(w.run);
+  const xs = kind === 'snakeEyes' ? [0.28, 0.72] : [0.5];
   const made = xs.map((fx) => {
     const p = spawnPoint(w, BOSS_STATS[kind].r, { x: w.arena.w * fx, y: w.arena.h * 0.16 }, 50);
     return api.spawnEnemy(w, kind, p.x, p.y, { spawnT: AI.spawnT });

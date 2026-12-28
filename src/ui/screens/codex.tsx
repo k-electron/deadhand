@@ -102,7 +102,7 @@ function Vices() {
   );
 }
 
-const BOSSES = new Set(['dealer', 'snakeEyes', 'house']);
+const BOSSES = new Set(['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house']);
 
 function Enemies() {
   return (
@@ -129,7 +129,7 @@ function Runs() {
     <ol class="run-log">
       {history.map((r, i) => (
         <li key={i} tabIndex={0}>
-          <b>{r.won ? 'Walked out' : r.killer ? `Killed by ${ENEMY_INFO[r.killer].name}` : 'Walked away'}</b>
+          <b>{r.won ? 'Walked out' : r.killer ? `Killed by ${ENEMY_INFO[r.killer]?.name ?? 'something unrecorded'}` : 'Walked away'}</b>
           <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}, stake {r.stake}{r.daily ? ', daily' : ''}.</span>
           <span>Act {r.act}, {r.rooms} {r.rooms === 1 ? 'room' : 'rooms'}. Best hit {r.bestHit}. Seed {r.seed}</span>
         </li>

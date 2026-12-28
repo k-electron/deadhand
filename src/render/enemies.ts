@@ -3,6 +3,7 @@ import type { Affix, Enemy, World } from '../shared/types';
 import type { Atlas } from './art/atlas';
 import { C } from './palette';
 import { Keyed, type View } from './views';
+import { isBoss } from '../sim/bosses';
 
 interface Spec {
   /** Hit radius the art was drawn for. */
@@ -28,7 +29,9 @@ const SPECS: Record<Enemy['kind'], Spec> = {
   ante: { r: 23, s: 1.05, body: 'e.ante', top: 32 },
   cooler: { r: 20, s: 1.02, body: 'e.cooler', top: 34 },
   dealer: { r: 46, s: 1.06, body: 'b.dealer', top: 74 },
+  pilot: { r: 46, s: 0.96, body: 'b.pilot.wheel', top: 76 },
   snakeEyes: { r: 40, s: 1.06, body: 'b.snake', top: 60 },
+  bookmaker: { r: 44, s: 1, body: 'b.bookmaker.board', top: 92 },
   house: { r: 64, s: 1.06, body: 'b.house', top: 92 },
 };
 
@@ -73,7 +76,7 @@ export class Enemies {
   }
 
   private texOf(kind: Enemy['kind'], key: string): ReturnType<Atlas> {
-    return kind === 'dealer' || kind === 'snakeEyes' || kind === 'house' ? this.bossTex(key) : this.tex(key);
+    return isBoss(kind) ? this.bossTex(key) : this.tex(key);
   }
 
   /** The view drawn last frame that best matches a kill, for cutting it apart. */
@@ -219,6 +222,21 @@ export class Enemies {
         this.part(e.kind, b, 'b.dealer.fan', 52 + wind * 6, 6 - bob - wind * 14, 0.35 + wind * 0.4, -1, 1);
         break;
       }
+      case 'pilot': {
+        // The wheel is the big part, so it is the body and the man stands in front of it.
+        const spin = e.state === 'windup' ? (1 - e.stateT / (e.stateLen || 1)) ** 2 * 5 : e.state === 'fire' ? (e.stateLen - e.stateT) * 3.2 + 5 : 0;
+        body.position.y = 0;
+        body.rotation = spin + Math.sin(t * 1.4 + phase) * 0.12;
+        this.part(e.kind, a, 'b.pilot', 0, Math.sin(t * 2 + phase) * 2);
+        break;
+      }
+      case 'bookmaker': {
+        const wind = e.state === 'windup' ? 1 - e.stateT / (e.stateLen || 1) : 0;
+        body.position.y = -wind * 12 + Math.sin(t * 2.2 + phase) * 2;
+        body.rotation = Math.sin(t * 1.7 + phase) * 0.05 + Math.sin(t * 40) * 0.09 * wind;
+        this.part(e.kind, a, 'b.bookmaker', 0, Math.abs(e.vx) + Math.abs(e.vy) > 5 ? Math.sin(t * 11) * 2 : 0);
+        break;
+      }
       case 'snakeEyes': {
         if (e.state === 'dash') body.rotation = t * 12;
         else body.rotation = Math.sin(t * 2.5 + phase) * 0.07 + (e.state === 'windup' ? Math.sin(t * 55) * 0.03 : 0);
@@ -248,6 +266,8 @@ export class Enemies {
       a.texture = b.texture = this.bossTex('b.dealer.fan:flash');
     } else if (flash && e.kind === 'snakeEyes') {
       b.texture = this.bossTex('b.snake.coil:flash');
+    } else if (flash && (e.kind === 'pilot' || e.kind === 'bookmaker')) {
+      a.texture = this.bossTex(`b.${e.kind}:flash`);
     }
 
     rim.visible = e.elite && !e.boss;

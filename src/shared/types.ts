@@ -139,7 +139,7 @@ export interface Vec { x: number; y: number }
 export type EnemyKind =
   | 'chip' | 'die' | 'croupier' | 'cherry' | 'bouncer' | 'cutpurse' | 'shark'
   | 'roulette' | 'shill' | 'collector' | 'ante' | 'cooler';
-export type BossKind = 'dealer' | 'snakeEyes' | 'house';
+export type BossKind = 'dealer' | 'pilot' | 'snakeEyes' | 'bookmaker' | 'house';
 export type Affix = 'swift' | 'armoured' | 'splitting' | 'vampiric' | 'volatile';
 
 export interface Enemy extends Vec {

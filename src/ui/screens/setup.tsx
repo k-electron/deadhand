@@ -103,9 +103,12 @@ export function Setup() {
           })}
         </div>
         <p class="pick-text" aria-live="polite"><b>{gun.name}.</b> {gun.desc} <em>{gun.tip}</em></p>
-        {locked.length > 0 && (
+        {SIDEARMS.some((g) => !ownsSidearm(meta, g.id)) && (
           <ul class="pick-locked">
             {locked.map((g) => <li key={g.id}><b>{g.name}:</b> {contractFor(`sidearm:${g.id}`)?.goal}</li>)}
+            {locked.length < SIDEARMS.filter((g) => !ownsSidearm(meta, g.id)).length && (
+              <li>{locked.length ? 'The rest go' : 'Locked ones go'} up on the contracts board as you play.</li>
+            )}
           </ul>
         )}
       </fieldset>

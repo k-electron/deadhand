@@ -41,6 +41,17 @@
 .deadhand .rule { display: flex; flex-direction: column; padding: 5px 14px; background: var(--red-deep); border-block: 3px double var(--bone); line-height: 1.3; animation: dh-stamp .22s ease-out; }
 .deadhand .rule b { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
 .deadhand .rule span { font-size: 13px; }
+.deadhand .rule em { font-style: normal; font-weight: 900; white-space: nowrap; }
+/* Wider than the column it sits in, so an objective and its count read as one line. */
+@media (min-width: 1000px) and (min-height: 561px) { .deadhand .rule.objective { width: max-content; max-width: 640px; } }
+/* Small screens have no room for the first-fight hint under a banner without covering the player, so the banner wins. */
+@media (max-width: 640px), (max-height: 560px) {
+  .deadhand .hud-centre:has(.rule) .hint { display: none; }
+}
+/* Phone held sideways: the count says enough; the map has already said what the room asks. */
+@media (max-height: 560px) {
+  .deadhand .rule.counted.objective .lead { display: none; }
+}
 @keyframes dh-stamp { from { scale: 1.3; opacity: 0; } }
 
 .deadhand .toasts { display: flex; flex-direction: column; align-items: center; gap: 4px; }

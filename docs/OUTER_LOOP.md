@@ -1,47 +1,58 @@
-# The outer loop (Walk stage)
+# The outer loop
 
-Principle: unlocks add **new ways to play** before bigger numbers. Every run, won or lost, moves at least two of
-these forward: a contract, a mastery level, a story beat, a Parlour room.
+Principle: unlocks add **new ways to play** before bigger numbers. A run, won or lost, moves at least one of these
+forward: a contract, a mastery level, markers, a line from the Parlour.
 
-## Sidearms (changes the moment loop)
-You choose one before a run. Each changes the autofire *and* how you want to move. Mastered by use.
+The numbers are in data tables under `src/run` (`sidearms.ts`, `decks.ts`, `bar.ts`, `mastery.ts`, `contracts.ts`).
+
+## Sidearms (change the moment loop)
+Chosen before a run. Peacemaker and Sawed-off are owned from the start; the other four come from contracts.
+
 | Sidearm | Autofire | Twist |
 |---|---|---|
 | Peacemaker | Steady single shots | Every 6th shot crits |
-| Sawed-off | Short cone, slow | Kills within 150px draw a card |
-| Derringer | One heavy shot, long reload | Reloads instantly when you play a hand |
-| Long Rifle | Pierces, slow | Damage grows with distance |
-| Twin Snubs | Fast, weak | Fires at two targets; dashing resets both |
-| Dead Letter | Throws a random card from the discard pile | Hits with that card's suit |
+| Sawed-off | 5 pellets, short reach, slow | A kill close by draws a card |
+| Derringer | One heavy shot, long reload | Playing a hand reloads it |
+| Long Rifle | Slow, pierces 3 | Damage grows with distance |
+| Twin Snubs | Fast, weak, two targets | 8 volleys, then reload; dashing reloads |
+| Dead Letter | Throws a random discard | Higher cards hit harder; suits have effects |
 
-## Characters: eight, each breaking one rule
-Gunslinger (balanced), Card Counter (sees the next 3 draws, thin deck), Widow (only hearts and spades; blood overflows into
-damage), Cheat (Wild cards; may play 1 hidden card per room), Undertaker (kills raise short-lived ghosts of the enemy),
-Clockmaker (time stops fully when still, but builds a debt of forced full speed), Twins (two bodies, mirrored
-movement, one hand of cards), Dealer's Daughter (hand is dealt all at once every 4 s, no trickle).
-Mastery 1-10 per character unlocks two alternate starting decks and one side-grade each. XP from depth and contracts.
+The daily run always uses the Peacemaker, with no drink or grip.
 
-## Contracts: 40+
-Specific, checkable goals; three pinned on the board. Examples: win a fight without playing the same hand type twice;
-kill a boss with a High Card; finish an act having never discarded; hold 100 gold at a boss.
-Each unlocks one named thing into the pool: a vice, foil, sidearm, event, character or deck.
+## Characters
+Gunslinger (52 cards), Card Counter (no 2s to 5s, 1 extra card, 5 health), Widow (two of every Heart and Spade, starts
+with Transfusion), Cheat (7s are Wild, 1 fewer discard). The last three each come from a contract.
+
+Mastery runs from 1 to 10 per character. XP comes from rooms, acts, contracts and winning, so a lost run still pays.
+Levels 3 and 7 open a second and third starting deck, level 5 a side-grade, the rest pay markers. The Gunslinger's
+Pinochle Deck and the Cheat's Shaved Deck come from contracts.
+
+## Contracts: 44
+Specific goals checked against what happened in the run. Each unlocks one named thing: a vice, event, foil, sidearm,
+character, deck or drink, and pays markers. Count the Room, Three of a Colour, Five Aces and Walk Out are up from the
+first run. The other 40 are posted in order, roughly easiest first: three at once, then one per run sat through up to
+12, then one every other run. Only posted contracts can be completed. Three are pinned.
+
+No contract depends on which boss of an act the seed brings.
 
 ## The Parlour (hub)
-The House's back room, wrecked. Spend markers to restore rooms; each opens a character and a function, and the order
-is a real choice (Civ-style adjacency: a room next to its partner gives a small bonus).
-Bar (Mags: one drink, a run-long modifier with a price), Gunsmith (sidearms), Library (codex, run history), Stage
-(musician, soundtrack), Counting Room (shop pool: ban or favour vices), Chapel (stakes), Cellar (secret, act 4).
-Story beats fire on state (first win, died to a boss 3 times, reached act 3 as the Widow), so losing advances the plot.
+Contracts, Library and Ledger (markers for small perks) are open from the start. Two rooms are restored with markers:
 
-## Alternate acts
-Two versions of each act, chosen on the map after a boss: different table, hazards, enemy pool, boss and vice bias.
-Act 1 Riverboat (moving water lanes, boss The Pilot), Act 2 Racetrack (lanes of horses, boss The Bookmaker), Act 3 The Morgue
-(slabs, darkness, boss The Coroner).
+- **The Bar** (12): one drink for the run, with a price. Three are stocked; three more come from contracts.
+- **The Gunsmith** (45): one grip that changes how the sidearm fires.
+
+The Clerk, Mags and Ott say one line per visit. Lines answer to what has happened (first loss, a boss beaten, killed
+three times by the same one) and do not repeat until all have been heard.
 
 ## Room objectives
-Clear (default), Hold (stand in a shrinking spotlight: time flows there even if you stand still), Hunt (find the marked
-enemy), Heist (carry a chest, no dash, to the exit), Debt (survive a timer that only runs while time moves).
+Some fight rooms ask for more than clearing: **Hold** (stand in the spotlight, where time runs even when you do not),
+**Hunt** (kill the marked croupier), **Debt** (survive a count that only runs while time does). The map names them.
+
+## Not built yet
+Ideas, not promises: more characters (Undertaker, Clockmaker, Twins, Dealer's Daughter); more rooms (Stage, Counting
+Room, Chapel, Cellar) and bonuses for neighbouring rooms; alternate acts with their own tables and hazards (of those,
+only the second bosses exist: the Pilot in act 1 and the Bookmaker in act 2, picked by the seed); a Heist objective.
 
 ## Measuring it
-Bot runs give fights per hour. Model unlock pacing from that: something new every 1-2 runs for the first 20 runs, then
-every 3-4 until about 40 runs.
+`scripts/loadouts.ts` compares loadouts room by room; `scripts/bot.ts` plays whole runs. Unlock pacing target: something
+new every 1-2 runs for the first 20 runs, then every 3-4 until about 40. It has not been measured with real players.

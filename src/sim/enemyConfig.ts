@@ -60,8 +60,11 @@ export const bulletScale = (stake: number): number => 1 + SCALE.bulletPerStake *
 /** Boss hp is set per act rather than by depth; only stakes raise it. */
 export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number }> = {
   dealer: { r: 46, hp: 8000, speed: 80 },
+  pilot: { r: 46, hp: 8000, speed: 70 },
   /** Per die. */
   snakeEyes: { r: 40, hp: 42000, speed: 90 },
+  /** One body where Snake Eyes has two. */
+  bookmaker: { r: 44, hp: 80000, speed: 95 },
   house: { r: 64, hp: 140000, speed: 45 },
 };
 
@@ -127,8 +130,12 @@ export const OBJECTIVES = {
   /** `budget` scales each wave: these rooms ask for something on top of staying alive. */
   hold: { goal: [9, 11, 13] as const, budget: 0.6, r: 165, move: 6, margin: 210, near: 260, far: 420 },
   debt: { goal: [18, 22, 26] as const, budget: 0.7 },
-  /** The mark is an elite croupier with this much more health, and keeps further off. */
-  hunt: { budget: 0.65, hp: 2, keep: 1.5 },
+  /**
+   * The mark is an elite croupier with this much of one's health, keeps further off, and deals only `cards` at a time,
+   * `cooldown` times as far apart: it is there to be caught. It cannot be burst: its health is in `legs`, and as each
+   * one empties it vanishes and turns up across the table `vanish` seconds later.
+   */
+  hunt: { budget: 0.5, hp: 0.9, keep: 1.5, legs: 3, vanish: 0.9, cards: 3, cooldown: 1.8 },
 };
 
 export const BOSS = {
@@ -136,9 +143,9 @@ export const BOSS = {
   /** Idle and recovery are multiplied by this in each successive phase. */
   phaseHaste: [1, 0.85, 0.7],
   /** Per boss: the Dealer is the first one anybody meets, so it leaves long gaps between its deals. */
-  idle: { dealer: 1.4, snakeEyes: 0.3, house: 0.3 },
-  recover: { dealer: 1.4, snakeEyes: 0.7, house: 0.7 },
-  /** Speed of the Dealer's cards, in place of the floor's tempo. */
+  idle: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3 },
+  recover: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7 },
+  /** Speed of the first boss's shot, in place of the floor's tempo. */
   dealerTempo: 0.85,
   phaseRecover: 2,
   phases: [0.66, 0.33],
@@ -151,16 +158,13 @@ export const BOSS = {
   /** By act. */
   addEvery: [18, 8, 8],
   addCount: [2, 4, 4],
-  /** Health the Dealer hands back each time it changes its game: the first boss forgives a mistake or two. */
+  /** Health the first boss hands back each time it changes its game: it forgives a mistake or two. */
   dealerHeal: 3,
   rule: { duration: 10, cooldown: 9 },
-  /**
-   * The Pilot (act 1) and the Bookmaker (act 2), second bosses for those acts. Off until BossKind and ENEMY_INFO can name
-   * them: switched on now they would wear the first pair's names and art.
-   */
-  alternates: false,
-  /** Share of runs that meet the second boss of an act, and the Bookmaker's health (one body where Snake Eyes has two). */
-  alternate: { chance: 0.5, bookmakerHp: 76000 },
+  /** The Pilot (act 1) and the Bookmaker (act 2), second bosses for those acts. */
+  alternates: true,
+  /** Share of runs that meet the second boss of an act. */
+  alternate: { chance: 0.5 },
   snake: { signatureChance: 0.18, signatureEvery: 5, secondPhase: 0.5, enrageHaste: 0.6 },
 };
 

@@ -1,20 +1,20 @@
 // The combat world: creation, the time model, and the verbs enemies and vices use.
 import { chance, hashSeed, range } from '../shared/rng';
-import type { BossKind, Bullet, Effect, Enemy, FrameInput, MapNode, Pickup, RunState, Shot, World } from '../shared/types';
+import type { Bullet, Effect, Enemy, FrameInput, MapNode, Pickup, RunState, Shot, World } from '../shared/types';
 import { playerStats } from '../run/run';
 import type { CombatApi } from './api';
 import { addHitstop, detonate, updateEffects, updateShots } from './attacks';
 import { clampToArena, compact, Grid, obstacleAt, pushOut, segmentDistSq } from './collide';
 import { TUNING } from './config';
 import { director, layoutObstacles, spotlit } from './director';
-import { enemies } from './enemies';
-import { AI, SCALE } from './enemyConfig';
+import { enemies, slip } from './enemies';
+import { AI, OBJECTIVES, SCALE } from './enemyConfig';
 import {
   applySelection, createHand, discardSelected, drawCards, eachVice, playSelected, refreshPreview, updateDraw,
 } from './handState';
 import { movePlayer, sidearmKill, updatePlayer } from './player';
+import { isBoss } from './bosses';
 
-const BOSSES: readonly string[] = ['dealer', 'snakeEyes', 'house'] satisfies BossKind[];
 
 interface Private {
   /** Real seconds an unused dash press is still remembered. */
@@ -100,6 +100,16 @@ export const api: CombatApi = {
     let dealt = amount;
     if (e.affixes.includes('armoured')) dealt *= source === 'gun' ? d.armourGun : d.armourOther;
     if (e.shielded) dealt *= d.shielded;
+    if (e.data.slips) {
+      // No blow carries past the end of a leg: the Hunt's mark gets away instead.
+      const floor = (e.maxHp * e.data.slips) / OBJECTIVES.hunt.legs;
+      if (e.hp - dealt <= floor) {
+        dealt = e.hp - floor;
+        e.data.slips--;
+        e.spawnT = OBJECTIVES.hunt.vanish;
+        slip(w, e);
+      }
+    }
     e.hp -= dealt;
     e.flash = d.flash;
     const stats = w.run.stats;
@@ -209,7 +219,7 @@ export const api: CombatApi = {
   spawnEnemy(w, kind, x, y, opts = {}) {
     const affixes = opts.affixes ?? [];
     const e: Enemy = {
-      id: w.nextId++, kind, boss: BOSSES.includes(kind), affixes: [...affixes],
+      id: w.nextId++, kind, boss: isBoss(kind), affixes: [...affixes],
       elite: opts.elite ?? affixes.length > 0,
       x, y, vx: 0, vy: 0, r: 14, hp: 1, maxHp: 1, spawnT: opts.spawnT ?? AI.spawnT,
       state: 'idle', stateT: 0, stateLen: 0, angle: 0, flash: 0, burn: 0, slow: 0,

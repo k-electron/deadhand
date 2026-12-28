@@ -1,12 +1,14 @@
 import { Application, Container, Rectangle, RendererType, Sprite, Texture } from 'pixi.js';
 import type { GameRenderer } from '../game/contracts';
-import type { GameEvent, HandType, Settings, Vec, World } from '../shared/types';
+import type { GameEvent, HandType, Settings, SidearmId, Vec, World } from '../shared/types';
+import { ENEMY_INFO } from '../sim/enemies';
 import { Aim } from './aim';
 import { bakeAtlas, type Atlas } from './art/atlas';
 import { BOSS_ART } from './art/bosses';
 import { ENEMY_ART } from './art/enemies';
 import { MISC_ART } from './art/misc';
 import { PLAYER_ART } from './art/player';
+import { SIDEARM_ART } from './art/sidearms';
 import { Camera } from './camera';
 import { Effects } from './effects';
 import { Enemies } from './enemies';
@@ -31,6 +33,9 @@ const HAND_WEIGHT: Record<HandType, readonly [number, number]> = {
   flush: [0.45, 0.028], fullHouse: [0.4, 0.025], four: [0.5, 0.035], straightFlush: [0.65, 0.05],
   royal: [0.9, 0.08], five: [0.75, 0.07],
 };
+
+/** How far each sidearm jumps in the hand, in art units. */
+const GUN_KICK: Record<SidearmId, number> = { peacemaker: 3, sawedoff: 8, derringer: 10, rifle: 7, twins: 2, letter: 4 };
 
 const IDLE_W = 1280;
 const IDLE_H = 800;
@@ -117,7 +122,7 @@ class Renderer implements GameRenderer {
   private pointer: Vec | null = null;
 
   constructor(private readonly app: Application, private readonly host: HTMLElement, private settings: Settings) {
-    this.tex = bakeAtlas(app.renderer, [...ENEMY_ART, ...PLAYER_ART, ...MISC_ART]);
+    this.tex = bakeAtlas(app.renderer, [...ENEMY_ART, ...PLAYER_ART, ...SIDEARM_ART, ...MISC_ART]);
     this.bossTex = bakeAtlas(app.renderer, BOSS_ART);
     this.table = new Table(this.tex);
     this.idleTable = new Table(this.tex);
@@ -375,7 +380,7 @@ class Renderer implements GameRenderer {
         this.particles.cut(s.texture, view.root.x + s.x * k, view.root.y + s.y * k, s.scale.x * k, s.scale.y * k, s.rotation);
       };
       piece(view.body);
-      if (ev.kind === 'chip' || ev.kind === 'roulette' || ev.kind === 'snakeEyes') { piece(view.a); piece(view.b); }
+      if (ev.kind === 'chip' || ev.kind === 'roulette' || ev.kind === 'snakeEyes' || ev.kind === 'pilot' || ev.kind === 'bookmaker') { piece(view.a); piece(view.b); }
       this.enemies.forget(view);
     }
     this.particles.stain(ev.x, ev.y + 4, 0.85 * big, C.redDeep);
@@ -393,13 +398,39 @@ class Renderer implements GameRenderer {
     if (motion) this.camera.shake(ev.boss ? 1 : ev.elite ? 0.35 : 0.05);
   }
 
+  /** The sidearm speaks: its gun swings to the line of fire and flashes there. */
+  private muzzle(w: World, motion: boolean): void {
+    const p = w.player;
+    const gun = w.run.sidearm;
+    // The shots just leaving say where they went; a volley of two guns has two bearings.
+    const angles: number[] = [];
+    for (const s of w.shots) {
+      if (s.kind !== 'gun' || s.dead || s.hit.length || (s.x - p.x) ** 2 + (s.y - p.y) ** 2 > 45 ** 2) continue;
+      if (angles.every((a) => Math.abs(Math.atan2(Math.sin(s.angle - a), Math.cos(s.angle - a))) > (gun === 'sawedoff' ? 1 : 0.02))) angles.push(s.angle);
+    }
+    // A spread is one blast: its middle pellet is the gun's line.
+    if (gun === 'sawedoff') {
+      const pellets = w.shots.filter((s) => s.kind === 'gun' && !s.dead && (s.x - p.x) ** 2 + (s.y - p.y) ** 2 < 45 ** 2);
+      if (pellets.length) angles.splice(0, angles.length, pellets[pellets.length >> 1]!.angle);
+    }
+    if (!angles.length) return;
+    this.player.fired(angles, motion ? GUN_KICK[gun] : 0);
+    if (motion && GUN_KICK[gun] > 4) this.player.kick(GUN_KICK[gun] * 0.6);
+    const [life, size] = gun === 'sawedoff' || gun === 'derringer' || gun === 'rifle' ? [0.13, 1] : [0.08, 0.9];
+    for (const hand of gun === 'twins' ? ([0, 1] as const) : ([0] as const)) {
+      const at = this.player.muzzle(w, hand);
+      const angle = angles[hand] ?? angles[0]!;
+      this.particles.ghost(this.tex(`mz.${gun}`), at.x, at.y, 0xffffff, 0.95, life, size, size, angle);
+    }
+    if (gun === 'derringer') this.ringOut(p.x + Math.cos(angles[0]!) * 40, p.y + Math.sin(angles[0]!) * 40, 30, C.gold);
+  }
+
   private event(ev: GameEvent, w: World, motion: boolean): void {
     const p = w.player;
     const fx = this.particles;
     switch (ev.t) {
       case 'shoot':
-        if (motion) this.player.kick(2.5);
-        fx.ghost(this.tex('px.spark'), ev.x + Math.cos(p.aim) * 24, ev.y + Math.sin(p.aim) * 24, C.white, 0.8, 0.07, 0.9, 0.9, p.aim);
+        this.muzzle(w, motion);
         break;
       case 'enemyShoot':
         fx.ghost(this.tex('px.burst'), ev.x, ev.y, C.redLight, 0.6, 0.08, 0.22);
@@ -488,6 +519,7 @@ class Renderer implements GameRenderer {
         break;
       case 'bossIntro':
         this.camera.shake(0.5);
+        this.punctuation.hit(ENEMY_INFO[ev.kind].name, [], motion);
         break;
       case 'bossPhase':
         this.camera.shake(0.7);

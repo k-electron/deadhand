@@ -9,7 +9,7 @@ Protect this in every decision.
 
 ## Combat
 - Player: hp in pips (start 6). 1s invulnerability after a hit. Dash with i-frames (2 charges, recharge in world time).
-- Sidearm autofires at the nearest enemy in world time (weak, constant). Hands are the real damage.
+- A sidearm, one of six, autofires at the nearest enemy in world time (weak, constant). Hands are the real damage.
 - Hand of 8 cards (max 9) from a real 52-card deck. Draw 1 card per 0.55s world time. Empty draw pile reshuffles the discards.
 - After a hand the deal pauses for 1s of world time, so five cards played as one beat five thrown one by one.
 - Select up to 5 cards, play them toward the cursor. Playing a hand forces a 0.22s burst of full-speed time.
@@ -53,7 +53,11 @@ Elite affixes, Diablo style: swift, armoured, splitting, vampiric, volatile.
 Every attack that can hurt you is telegraphed. Contact with an enemy costs 1 hp.
 
 Bosses: act 1 **The Dealer** (deals fans and rings of cards), act 2 **Snake Eyes** (two linked dice; the rolled faces
-choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned").
+choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned"). Acts 1 and 2
+each have a second boss, **The Pilot** (walls of current) and **The Bookmaker** (lanes), picked by the seed.
+
+Room objectives: some fights from the fourth row of act 1 on ask to Hold the spotlight, Hunt the marked croupier or
+survive a Debt of world time. The map says which before the room is chosen.
 
 ## Pacing
 - The first act ramps from two gentle waves to four full ones. No hidden difficulty: enemies never scale with how well you play.
@@ -63,12 +67,13 @@ choose the attack), act 3 **The House** (three phases; imposes House Rules such 
 ## Run
 3 acts. Each act is a branching map of 6 rows and then a boss: fight, elite, shop, rest, event, treasure.
 After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites always give a vice. 20-30 minutes a run.
-- **Vices** (relics, max 6 slots; sell in shops): the build-defining part. About 36, plenty that change *how* you play.
+- **Vices** (relics, max 6 slots; sell in shops): the build-defining part. 54, some locked behind contracts, plenty that change *how* you play.
 - **Tricks**: level up one hand type.
 - **Shop**: vices, tricks, foiled cards, card removal, healing, reroll. **Rest**: heal 2 or remove/duplicate/foil a card.
 - **Characters**: Gunslinger (balanced), Card Counter (short deck: no 2-5, fewer hp), Widow (all hearts and spades),
   Cheat (starts with Wild cards, one fewer discard).
 - **Stakes** 0-7: ascension modifiers, unlocked by winning.
+- **Between runs** (`OUTER_LOOP.md`): contracts, mastery, decks and side-grades, sidearms, the Parlour.
 - **Debts** (meta currency, "markers"): small permanent perks. Death always pays something.
 - Daily run: fixed seed from the UTC date.
 

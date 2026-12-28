@@ -1,5 +1,5 @@
 import type { GameAudio } from '../game/contracts';
-import type { BossKind, EnemyKind, GameEvent, Settings, World } from '../shared/types';
+import type { BossKind, EnemyKind, GameEvent, Settings, SidearmId, World } from '../shared/types';
 import { FILTER_OPEN, applyVolumes, createGraph } from './graph';
 import { Music } from './music';
 import { SfxPlayer, type PlayOptions, type SfxName } from './sfx';
@@ -10,6 +10,12 @@ const UI_SOUNDS: Record<UiSound, SfxName> = {
   hover: 'hover', click: 'click', deny: 'denied', buy: 'buy', reward: 'reward', card: 'select',
   victory: 'victory', defeat: 'defeat',
 };
+const GUN_SOUNDS: Record<SidearmId, SfxName> = {
+  peacemaker: 'shoot', sawedoff: 'shootSawed', derringer: 'shootDerringer', rifle: 'shootRifle', twins: 'shootTwins', letter: 'shootLetter',
+};
+const INTROS: Partial<Record<BossKind, SfxName>> = { pilot: 'pilotIntro', bookmaker: 'bookmakerIntro' };
+/** Boss warnings with a voice of their own, so the dangerous one is heard coming. */
+const WARNINGS: Record<string, SfxName> = { 'pilot:current': 'foghorn', 'bookmaker:heats': 'offBell' };
 const SMALL_KINDS: ReadonlySet<EnemyKind | BossKind> = new Set(['chip', 'die', 'cherry', 'ante', 'cutpurse', 'croupier']);
 const LOOKAHEAD = 0.2;
 const TICK_MS = 30;
@@ -17,7 +23,7 @@ const TICK_MS = 30;
 const DUCK: Partial<Record<SfxName, [number, number]>> = {
   playerHit: [0.3, 0.35], playerDied: [0.15, 2.5], bossIntro: [0.35, 1.8], phase: [0.45, 1.2], stamp: [0.6, 0.4],
   four: [0.6, 0.6], straightFlush: [0.5, 1.6], royal: [0.3, 1.8], five: [0.35, 1.8], killBoss: [0.35, 1.5],
-  cleared: [0.55, 1], victory: [0.3, 2.2], defeat: [0.3, 2.2],
+  pilotIntro: [0.35, 1.8], bookmakerIntro: [0.35, 1.8], cleared: [0.55, 1], victory: [0.3, 2.2], defeat: [0.3, 2.2],
 };
 
 /** The whole mix on a given context: live in the game, offline in the audio check. */
@@ -107,7 +113,7 @@ export function createAudio(settings: Settings): GameAudio {
     const pan = (x: number): number => (w ? Math.max(-0.6, Math.min(0.6, (x - w.player.x) / 800)) : 0);
     const t = now + 0.005;
     switch (e.t) {
-      case 'shoot': en.play('shoot', t, { rate: slow * (0.96 + Math.random() * 0.08), pan: pan(e.x) }); break;
+      case 'shoot': en.play(GUN_SOUNDS[w?.run?.sidearm ?? 'peacemaker'], t, { rate: slow * (0.96 + Math.random() * 0.08), pan: pan(e.x) }); break;
       // A played hand forces full speed, so it is never pitched down.
       case 'handPlayed': en.play(e.score.type, t, { pan: pan(e.x) * 0.5 }); break;
       case 'handDenied': en.play('denied', t); break;
@@ -129,7 +135,7 @@ export function createAudio(settings: Settings): GameAudio {
         break;
       }
       case 'spawn': en.play('spawn', t, { rate: slow, pan: pan(e.x) }); break;
-      case 'telegraph': en.play('telegraph', t, { rate: slow, pan: pan(e.x) }); break;
+      case 'telegraph': en.play(WARNINGS[e.kind] ?? 'telegraph', t, { rate: slow, pan: pan(e.x) }); break;
       case 'enemyShoot': en.play('enemyShoot', t, { rate: slow * (0.92 + Math.random() * 0.16), pan: pan(e.x) }); break;
       case 'explosion': en.play('explosion', t, { rate: slow, pan: pan(e.x), k: Math.min(1, Math.max(0, e.r / 220)) }); break;
       case 'playerHit': en.play('playerHit', t); combo = 0; break;
@@ -147,7 +153,7 @@ export function createAudio(settings: Settings): GameAudio {
       case 'shatter': en.play('shatter', t); break;
       case 'viceTriggered': en.play('vice', t); break;
       case 'wave': en.play('wave', t); break;
-      case 'bossIntro': en.play('bossIntro', t); break;
+      case 'bossIntro': en.play(INTROS[e.kind] ?? 'bossIntro', t); break;
       case 'bossPhase': en.play('phase', t); break;
       case 'rule': if (e.rule) en.play('stamp', t); break;
       case 'cleared': en.play('cleared', t); break;

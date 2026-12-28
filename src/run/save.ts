@@ -30,6 +30,9 @@ const KEY = {
   screen: 'deadhand.screen',
   /** Which tab last started or continued the run; only that one may write it. */
   owner: 'deadhand.tab',
+  /** Second copies, read only when the first is there but cannot be. */
+  metaSpare: 'deadhand.meta.bak',
+  runSpare: 'deadhand.run.bak',
 };
 
 // ---------- Untrusted values ----------
@@ -49,6 +52,10 @@ function read(storage: StorageLike, key: string): unknown {
   } catch {
     return null;
   }
+}
+/** Something is stored under `key`, readable or not. */
+function present(storage: StorageLike, key: string): boolean {
+  try { return storage.getItem(key) !== null; } catch { return false; }
 }
 function write(storage: StorageLike, key: string, value: unknown): void {
   // Private mode and full quotas throw; the game carries on unsaved.
@@ -106,7 +113,9 @@ export function needsUpgrade(storage: StorageLike): boolean {
 }
 
 export function loadMeta(storage: StorageLike): MetaState {
-  const m = obj(read(storage, KEY.meta));
+  let m = obj(read(storage, KEY.meta));
+  // Scrambled, not merely absent: take the second copy rather than start the career again.
+  if (!Object.keys(m).length && present(storage, KEY.meta)) m = obj(read(storage, KEY.metaSpare));
   const perks: Record<string, number> = {};
   for (const p of PERKS) {
     const level = whole(obj(m.perks)[p.id], 0, 0, p.costs.length);
@@ -159,6 +168,12 @@ export function loadMeta(storage: StorageLike): MetaState {
     heard: strings(career.heard),
   };
   if (career !== m && !Object.keys(career).length) upgradeFromV1(meta);
+  // Each of these follows from another, so damage to one list costs nothing.
+  for (const x of CONTRACTS) if (meta.contracts.includes(x.id)) grant(meta, x.reward);
+  for (const key of [...meta.unlocked]) {
+    const id = oneOf(key.replace(/^character:/, ''), characterIds);
+    if (id && key.startsWith('character:') && !meta.characters.includes(id)) meta.characters.push(id);
+  }
   return meta;
 }
 
@@ -187,6 +202,7 @@ export function saveMeta(storage: StorageLike, meta: MetaState): void {
   if (num(stored.version, 1) > META_VERSION) return;
   if (stored.version === 1 && read(storage, KEY.backup) === null) write(storage, KEY.backup, stored);
   write(storage, KEY.meta, meta);
+  write(storage, KEY.metaSpare, meta);
   const { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard } = meta;
   write(storage, KEY.career, { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard });
 }
@@ -255,7 +271,9 @@ function readStats(v: unknown): RunStats {
 }
 
 export function loadRun(storage: StorageLike): RunState | null {
-  const r = obj(read(storage, KEY.run));
+  let r = obj(read(storage, KEY.run));
+  // As for the meta. A finished run is removed outright, so the spare never brings one back.
+  if (!Object.keys(r).length && present(storage, KEY.run)) r = obj(read(storage, KEY.runSpare));
   const character = oneOf(r.character, characterIds);
   const act = r.act === 1 || r.act === 2 || r.act === 3 ? r.act : null;
   // Version 1 runs resume as they were: the plain gun's nearest heir, their own deck, the full pools.
@@ -316,9 +334,15 @@ export function loadRun(storage: StorageLike): RunState | null {
     stats: readStats(r.stats),
   };
 }
-export const saveRun = (storage: StorageLike, run: RunState): void => write(storage, KEY.run, run);
+export function saveRun(storage: StorageLike, run: RunState): void {
+  write(storage, KEY.run, run);
+  write(storage, KEY.runSpare, run);
+}
 export function clearRun(storage: StorageLike): void {
-  try { storage.removeItem(KEY.run); } catch { /* blocked storage */ }
+  try {
+    storage.removeItem(KEY.run);
+    storage.removeItem(KEY.runSpare);
+  } catch { /* blocked storage */ }
 }
 
 // ---------- The screen in progress ----------

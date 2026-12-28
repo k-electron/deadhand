@@ -178,8 +178,11 @@ function BossBar({ name }: { name: string }) {
 export function WaveOrBoss() {
   const boss = useHud((w) => w.enemies.find((e) => e.boss && !e.dead)?.kind ?? '', '');
   const wave = useHud((w) => (w.waves > 1 ? `${Math.max(1, w.wave)}/${w.waves}` : ''), '');
-  const rule = useHud((w) => (w.rule ? `${w.rule.name}|${w.rule.text}` : ''), '');
-  const [ruleName, ruleText] = rule.value.split('|');
+  const rule = useHud((w) => (w.rule ? `${w.rule.id}|${w.rule.name}|${w.rule.text}` : ''), '');
+  const [ruleId = '', ruleName, ruleText = ''] = rule.value.split('|');
+  const objective = ruleId.startsWith('obj:');
+  // The count at the end of an objective must never break across two lines.
+  const [, lead = ruleText, count = ''] = /^(.*?)\s*(\d+s (?:to go|owed)\.)$/.exec(ruleText) ?? [];
   const name = boss.value ? ENEMY_INFO[boss.value as keyof typeof ENEMY_INFO].name : '';
 
   return (
@@ -188,9 +191,9 @@ export function WaveOrBoss() {
         <div class="wave"><span>Wave</span><Cut text={wave.value} /></div>
       )}
       {rule.value && (
-        <div class="rule" role="alert">
-          <b>House rule: {ruleName}</b>
-          <span>{ruleText}</span>
+        <div class={`rule${objective ? ' objective' : ''}${count ? ' counted' : ''}`} role={objective ? 'status' : 'alert'}>
+          <b>{objective ? 'Objective' : 'House rule'}: {ruleName}</b>
+          <span><span class="lead">{lead}</span>{count && <> <em>{count}</em></>}</span>
         </div>
       )}
     </>

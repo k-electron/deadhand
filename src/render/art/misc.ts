@@ -74,13 +74,6 @@ const shots: readonly ArtDef[] = [
   cardFace('sh.card', null),
   ...SUITS.map((s) => cardFace(`sh.card${s}`, s)),
   {
-    key: 'sh.gun', hw: 16, hh: 8,
-    draw(c) {
-      c.poly([10, 0, 4, -4, -12, -1.5, -12, 1.5, 4, 4], C.bone, { line: 2, jitter: 0 });
-      c.circle(4, 0, 2, C.white, { line: 0 });
-    },
-  },
-  {
     key: 'sh.pellet', hw: 13, hh: 11,
     draw(c) {
       c.poly([10, 0, 0, -7.5, -9, 0, 0, 7.5], 0xffffff, { line: 2.4, jitter: 0.4 });

@@ -3,8 +3,8 @@ import { chance, int, random, range } from '../shared/rng';
 import type { CombatApi, EnemyModule } from './api';
 import { AI, ENEMY_STATS, OBJECTIVES, WAVES, attackSlots, hpScale, tempo, windupStretch, type AttackGroup } from './enemyConfig';
 import {
-  angleTo, bossDeath, clamp, dist, enter, fan, initBoss, keepInside, lead, living, queueBlast, ring, shoot, steer, stop,
-  target, telegraph, updateBoss,
+  angleTo, bossDeath, clamp, dist, enter, fan, initBoss, isBoss, keepInside, lead, living, queueBlast, ring, shoot, spawnPoint, steer,
+  stop, target, telegraph, updateBoss,
 } from './bosses';
 import { segmentDistSq } from './collide';
 
@@ -22,11 +22,12 @@ export const ENEMY_INFO: Record<EnemyKind | BossKind, { name: string; hint: stri
   ante: { name: 'Ante', hint: 'A slow stack that throws shot and splits into chips.' },
   cooler: { name: 'Cooler', hint: 'You draw no cards while standing in its chill.' },
   dealer: { name: 'The Dealer', hint: 'Fans, rings and cards that hang before they come for you.' },
+  pilot: { name: 'The Pilot', hint: 'Sends walls of current across the deck. Ride the gap.' },
   snakeEyes: { name: 'Snake Eyes', hint: 'Each face is an attack. Double ones is the worst roll.' },
+  bookmaker: { name: 'The Bookmaker', hint: 'Every lane fills but one. Find it, then watch for his charge.' },
   house: { name: 'The House', hint: 'Writes the rules as it goes. Find the doorway in every wall.' },
 };
 
-const isBoss = (kind: Enemy['kind']): kind is BossKind => kind === 'dealer' || kind === 'snakeEyes' || kind === 'house';
 
 interface Ctx { w: World; api: CombatApi; e: Enemy; dt: number; speed: number; goal: Vec; d: number }
 
@@ -168,7 +169,8 @@ const HOLDS: Partial<Record<Enemy['kind'], { group: AttackGroup; states: readonl
 function mayAttack(c: Ctx): boolean {
   const { w, e } = c;
   const hold = HOLDS[e.kind];
-  if (!hold || e.elite) return true;
+  // The Hunt's mark is elite to look at, and takes its turn like anyone.
+  if (!hold || (e.elite && !e.data.mark)) return true;
   const beat = hold.group === 'melee' ? 'meleeAt' : 'rangedAt';
   if (w.time >= (w.director[beat] ?? 0)) {
     let busy = 0;
@@ -288,11 +290,11 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
         track(c, 0.15, e.data.odd ? t.speed : undefined);
         if (!elapsed(c)) return;
         e.data.odd = e.data.odd ? 0 : 1;
-        fan(w, api, e, e.angle, t.cards + (e.elite ? 2 : 0), t.spread, t.speed, 'card', t.r);
+        fan(w, api, e, e.angle, e.data.mark ? OBJECTIVES.hunt.cards : t.cards + (e.elite ? 2 : 0), t.spread, t.speed, 'card', t.r);
         enter(e, 'recover', t.recover);
       } else if (e.state === 'recover') {
         stop(e);
-        if (elapsed(c)) rest(c, 'chase', t.cooldown);
+        if (elapsed(c)) rest(c, 'chase', t.cooldown * (e.data.mark ? OBJECTIVES.hunt.cooldown : 1));
       } else {
         // A hunted croupier keeps further off.
         const keep = e.data.mark ? OBJECTIVES.hunt.keep : 1;
@@ -542,6 +544,25 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
     },
   },
 };
+
+/** The Hunt's mark turns up again well away from both you and where you had it. */
+export function slip(w: World, e: Enemy): void {
+  const clear = (at: Vec): number => Math.min(dist(at, w.player), dist(at, e));
+  let best = spawnPoint(w, e.r);
+  for (let i = 0; i < 11; i++) {
+    const at = spawnPoint(w, e.r);
+    if (clear(at) > clear(best)) best = at;
+  }
+  w.events.push({ t: 'spawn', x: e.x, y: e.y, kind: e.kind });
+  e.x = best.x;
+  e.y = best.y;
+  e.burn = 0;
+  e.vx = e.vy = 0;
+  e.data.kbx = e.data.kby = e.data.think = 0;
+  e.data.cd = 1;
+  enter(e, 'chase', 0);
+  w.events.push({ t: 'spawn', x: e.x, y: e.y, kind: e.kind });
+}
 
 export const enemies: EnemyModule = {
   init(w, e) {

@@ -2,8 +2,8 @@
 import type { GameEvent, World } from '../shared/types';
 import type { RoomFacts } from './contracts';
 
-/** A kill this long after a hand still belongs to it, in world seconds. */
-const HAND_REACH = 1.5;
+/** A kill this long after a hand still belongs to it, in world seconds: the longest attack is a 2.5 s sweep. */
+const HAND_REACH = 2.6;
 
 export function newRoom(w: World): RoomFacts {
   return {
@@ -41,7 +41,8 @@ export function trackRoom(room: RoomFacts, w: World, events: readonly GameEvent[
     }
   }
   room.discardsLeft = w.hand.discardsLeft;
-  room.seconds = w.realTime;
+  // The clock stops with the last enemy, not when the coins have finished flying in.
+  if (w.status !== 'cleared' || events.some((e) => e.t === 'cleared')) room.seconds = w.realTime;
   room.hp = w.player.hp;
   room.gold = w.run.gold + w.goldEarned;
 }
@@ -56,5 +57,6 @@ export function closeRoom(room: RoomFacts, w: World): void {
     tally.streakBest = Math.max(tally.streakBest ?? 0, tally.streak!);
   } else tally.streak = 0;
   if (room.kind === 'elite') bump(tally, 'elites');
+  // Whichever boss the seed put there; the key is older than the second one.
   if (room.kind === 'boss' && room.act === 1) bump(tally, 'dealer');
 }

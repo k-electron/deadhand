@@ -1,6 +1,11 @@
 // Visual review harness: play-size worlds per ?scene=&act=. Frames advance on demand via window.vis. Not part of the game build.
 import { createRenderer } from '../src/render';
-import type { BossKind, Bullet, Card, Effect, Enemy, EnemyKind, GameEvent, HandType, Settings, Suit, World } from '../src/shared/types';
+import { newRun } from '../src/run/run';
+import { loadMeta } from '../src/run/save';
+import type { BossKind, Bullet, Card, Effect, Enemy, EnemyKind, GameEvent, HandType, Settings, SidearmId, Suit, World } from '../src/shared/types';
+import { createWorld, step } from '../src/sim/combat';
+import { objectiveFor } from '../src/sim/director';
+import { BOSS, OBJECTIVES } from '../src/sim/enemyConfig';
 
 const params = new URLSearchParams(location.search);
 const scene = params.get('scene') ?? 'grid';
@@ -11,12 +16,12 @@ const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 const RADII: Record<EnemyKind | BossKind, number> = {
   chip: 13, die: 16, croupier: 18, cherry: 16, bouncer: 28, cutpurse: 14, shark: 17, roulette: 24, ante: 23, shill: 17,
-  collector: 16, cooler: 20, dealer: 46, snakeEyes: 40, house: 64,
+  collector: 16, cooler: 20, dealer: 46, pilot: 46, snakeEyes: 40, bookmaker: 44, house: 64,
 };
 const KINDS: EnemyKind[] = ['chip', 'die', 'croupier', 'cherry', 'bouncer', 'cutpurse', 'shark', 'roulette', 'shill', 'collector', 'ante', 'cooler'];
 
 function enemy(kind: EnemyKind | BossKind, x: number, y: number, o: Partial<Enemy> = {}): Enemy {
-  const boss = kind === 'dealer' || kind === 'snakeEyes' || kind === 'house';
+  const boss = ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'].includes(kind);
   return {
     id: nextId++, kind, boss, affixes: [], elite: false, x, y, vx: 0, vy: 0, r: Math.round(RADII[kind] * (o.elite ? 1.3 : 1)),
     hp: 100, maxHp: 100, spawnT: 0, state: 'chase', stateT: 0, stateLen: 0, angle: 0, flash: 0, burn: 0, slow: 0,
@@ -98,7 +103,7 @@ function packed(w: World): void {
   preview(w, 'three');
 }
 
-interface Built { w: World; fx?(w: World, frame: number): GameEvent[]; step?(w: World, dt: number): void }
+interface Built { w: World; fx?(w: World, frame: number): GameEvent[]; step?(w: World, dt: number): void; /** Run by the real sim, which moves everything itself. */ live?: boolean }
 
 const move = (w: World, dt: number): void => {
   const s = w.timeScale;
@@ -127,7 +132,46 @@ const big = (type: HandType, suit: Suit, make: (w: World) => Effect[], angle: nu
   };
 };
 
+/**
+ * A real room run by the real sim: ?scene=sim&kind=boss|fight&act=&alt=1&gun=&still=N. The player circles, cannot be
+ * hurt, and from frame N stands still so the table stops.
+ */
+function live(): Built {
+  if (params.has('alt')) {
+    (BOSS as { alternates: boolean }).alternates = true;
+    (BOSS.alternate as { chance: number }).chance = 1;
+  }
+  const meta = loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const run = newRun({ character: 'gunslinger', stake: 0, seed: params.get('seed') ?? 'view', daily: false, meta });
+  run.sidearm = (params.get('gun') ?? 'peacemaker') as SidearmId;
+  run.act = act;
+  const obj = params.get('obj');
+  const node = run.map.nodes.find((n) => n.kind === (params.get('kind') ?? 'fight') && (!obj || n.row >= OBJECTIVES.fromRow))!;
+  for (let i = 0; obj && objectiveFor(run, node) !== obj; i++) run.seed = `view~${i}`;
+  run.nodeId = node.id;
+  const w = createWorld(run, node);
+  const still = Number(params.get('still') ?? Infinity);
+  return {
+    w,
+    live: true,
+    fx: (wd, f) => {
+      const moving = f < still && !(window as { halt?: boolean }).halt;
+      const foe = wd.enemies.find((e) => e.boss && !e.dead) ?? wd.enemies.find((e) => !e.dead);
+      wd.player.invuln = Math.max(wd.player.invuln, 0.01);
+      step(wd, {
+        moveX: moving ? Math.cos(f / 50) : 0, moveY: moving ? Math.sin(f / 50) * 0.7 : 0,
+        aimX: foe?.x ?? 640, aimY: foe?.y ?? 0, dash: false, toggle: [], best: false, clear: false, play: false, discard: false, sort: null,
+      }, 1 / 60);
+      wd.player.hp = wd.player.maxHp;
+      const events = wd.events.splice(0);
+      for (const e of events) if (e.t === 'telegraph' && e.kind.includes(':')) Object.assign(window, { pattern: e.kind });
+      return events;
+    },
+  };
+}
+
 const build: Record<string, () => Built> = {
+  sim: live,
   calm() { const w = world(act); calm(w); return { w }; },
   calmstop() { const w = world(act); calm(w); w.timeScale = 0.04; w.player.vx = 0; w.player.vy = 0; return { w }; },
   crowd() { const w = world(act); packed(w); return { w }; },
@@ -212,11 +256,13 @@ async function main(): Promise<void> {
   const s = (build[scene] ?? build.calm)();
   renderer.setWorld(s.w);
   let f = 0;
+  const missed: GameEvent[] = [];
   const one = (): void => {
     f++;
     s.w.realTime += 1 / 60;
-    move(s.w, f < 30 ? 0 : 1 / 60);
-    const ev = s.fx?.(s.w, f) ?? [];
+    if (!s.live) move(s.w, f < 30 ? 0 : 1 / 60);
+    // Wind-ups begun while skipping are still announced, so the renderer knows what each one is.
+    const ev = [...missed.splice(0), ...(s.fx?.(s.w, f) ?? [])];
     renderer.frame(s.w, ev, 1 / 60);
   };
   // Frames advance only when the capture script asks, so each shot lands on a known phase.
@@ -226,7 +272,9 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
   });
   await run(44);
-  Object.assign(window, { vis: { run, renderer, world: s.w }, ready: true });
+  // Plays on without drawing, to get to a later moment of a live room quickly.
+  const skip = (): void => { f++; s.w.realTime += 1 / 60; missed.push(...(s.fx?.(s.w, f) ?? []).filter((e) => e.t === 'telegraph')); };
+  Object.assign(window, { vis: { run, skip, renderer, world: s.w }, ready: true });
 }
 
 void main();

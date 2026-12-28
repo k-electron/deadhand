@@ -1,5 +1,5 @@
 import type { GameEvent, Enemy, World } from '../shared/types';
-import { AI } from '../sim/enemyConfig';
+import { AI, OBJECTIVES } from '../sim/enemyConfig';
 import type { Atlas } from './art/atlas';
 import { C } from './palette';
 import { Stamps } from './views';
@@ -84,6 +84,50 @@ export class Telegraphs {
     for (let i = 0; i < n; i++) this.ray(e.x, e.y, e.angle + (i / n) * Math.PI * 2, e.r, len, p);
   }
 
+  /**
+   * The Pilot's next wall: the edge it comes from, the doorway in it, and the way through to the far side.
+   * Stays up between walls, so a stopped table always shows where to stand for the next one.
+   */
+  private current(e: Enemy, w: World, p: number): void {
+    const g = this.ground;
+    const right = e.data.side === 0 ? 0 : 1;
+    const x = right ? w.arena.w - 14 : 14;
+    const into = right ? Math.PI : 0;
+    const gap = e.data.gap!;
+    const door = 85;
+    for (const [from, to] of [[0, gap - door], [gap + door, w.arena.h]] as const) {
+      if (to - from < 20) continue;
+      g.line(x, from, Math.PI / 2, to - from, 26, C.red, 0.3 + 0.35 * p);
+      g.line(x + (right ? -13 : 13), from, Math.PI / 2, to - from, 3, C.redLight, 0.95);
+      for (let y = from + 40; y < to - 20; y += 90) g.put('px.chevron', x + (right ? -38 : 38), y, C.redLight, 0.5 + 0.45 * p, into, 1.3);
+    }
+    for (const side of [-1, 1]) {
+      const y = gap + side * door;
+      g.line(x, y, into, 70, 5, C.bone, 0.9);
+      for (let d = 110; d < w.arena.w - 60; d += 64) g.line(x + (right ? -d : d), y - side * 6, into, 26, 3, C.bone, 0.28);
+    }
+  }
+
+  /** The Bookmaker's next heat: four lanes filled red, one left open and fenced in bone. */
+  private heats(e: Enemy, w: World, p: number): void {
+    const g = this.ground;
+    const tall = w.arena.h / 5;
+    const right = e.data.side === 1;
+    const into = right ? Math.PI : 0;
+    for (let lane = 0; lane < 5; lane++) {
+      const y = (lane + 0.5) * tall;
+      if (lane === e.data.lane) {
+        for (const side of [-1, 1]) g.line(0, y + side * (tall / 2 - 8), 0, w.arena.w, 4, C.bone, 0.75);
+        for (let x = 90; x < w.arena.w - 40; x += 190) g.put('px.chevron', x, y, C.bone, 0.55, into, 1.4);
+        continue;
+      }
+      g.line(0, y, 0, w.arena.w, tall - 14, C.red, 0.15 + 0.11 * p);
+      const x = right ? w.arena.w - 16 : 16;
+      g.line(x, y - tall / 2 + 8, Math.PI / 2, tall - 16, 22, C.red, 0.6);
+      for (let n = 0; n < 3; n++) g.put('px.chevron', x + (right ? -34 - n * 26 : 34 + n * 26), y, C.redLight, 0.95 - n * 0.25 * (1 - p), into, 1.6);
+    }
+  }
+
   private chain(x1: number, y1: number, x2: number, y2: number, tint: number, alpha: number, drift: number): void {
     const dx = x2 - x1, dy = y2 - y1;
     const len = Math.hypot(dx, dy);
@@ -108,7 +152,7 @@ export class Telegraphs {
         this.lane(e.x, e.y, e.angle, AI.shark.lungeSpeed * AI.shark.lunge * swift + e.r, e.r, p);
         break;
       case 'croupier':
-        this.fan(e, AI.croupier.spread, AI.croupier.cards + (e.elite ? 2 : 0), 150, p);
+        this.fan(e, AI.croupier.spread, e.data.mark ? OBJECTIVES.hunt.cards : AI.croupier.cards + (e.elite ? 2 : 0), 150, p);
         break;
       case 'cherry':
         this.blast(e.x, e.y, AI.cherry.trigger + 15, p);
@@ -131,8 +175,20 @@ export class Telegraphs {
     g.put('px.ringThin', e.x, e.y, C.redLight, 0.9, 0, (ringR * (1.6 - 0.6 * p)) / 64);
     g.put('px.disc', e.x, e.y, C.red, 0.12 + 0.18 * p, 0, (ringR * p) / 64);
     switch (name) {
-      case 'snakeEyes:dash':
+      case 'snakeEyes:dash': case 'bookmaker:finish':
         this.lane(e.x, e.y, e.angle, 234 + e.r, e.r, p);
+        break;
+      case 'pilot:current': case 'bookmaker:heats':
+        g.put('px.dashRing', e.x, e.y, C.white, p, w.time * 2, ringR / 64);
+        break;
+      case 'pilot:wheel':
+        this.spokes(e, 4 + (e.data.phase ?? 0), 260, p);
+        break;
+      case 'pilot:horn':
+        this.fan(e, 0.14, 5, 240, p);
+        break;
+      case 'bookmaker:odds':
+        this.fan(e, 0.12, 5, 260, p);
         break;
       case 'dealer:fan': case 'house:shuffle': case 'snakeEyes:bite': case 'snakeEyes:trips':
         this.fan(e, 0.27, 7, 240, p);
@@ -156,12 +212,17 @@ export class Telegraphs {
         }
         break;
       }
-      case 'house:edict': case 'house:summon': case 'dealer:summon':
+      case 'house:edict': case 'house:summon': case 'dealer:summon': case 'bookmaker:runners':
         g.put('px.rays', e.x, e.y, C.gold, 0.35 * p, w.time, (ringR * 1.4) / 110);
         break;
       default:
         g.put('px.dashRing', e.x, e.y, C.white, p, w.time * 2, ringR / 64);
     }
+  }
+
+  /** Whether a volleyed pattern still has one to throw. */
+  private pending(e: Enemy, count: number): boolean {
+    return e.state === 'windup' || (e.state === 'fire' && (e.data.step ?? 0) < count);
   }
 
   update(w: World): void {
@@ -211,6 +272,10 @@ export class Telegraphs {
         }
       }
       const prog = clamp01(1 - e.stateT / (e.stateLen || 1));
+      const pattern = this.patterns.get(e.id);
+      // Both are settled one volley ahead (see their prepare), and the last volley leaves nothing to mark.
+      if (pattern === 'pilot:current' && this.pending(e, 2 + Math.min(e.data.phase ?? 0, 1))) this.current(e, w, prog);
+      else if (pattern === 'bookmaker:heats' && this.pending(e, 3)) this.heats(e, w, prog);
       if (e.state === 'windup') this.windup(e, w, prog);
       else if (e.state === 'aim') {
         const locked = e.stateT <= AI.collector.lock;

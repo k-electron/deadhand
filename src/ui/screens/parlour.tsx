@@ -1,5 +1,5 @@
 // The room between runs: a place to go for each thing you can do, and someone with a word about it.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { isOpen, ROOMS, served, type RoomId } from '../../run/bar';
 import { CONTRACTS } from '../../run/contracts';
 import { nextLine, SPEAKERS, type Speaker } from '../../run/story';
@@ -37,9 +37,15 @@ export function Parlour() {
     return home[m.runs % home.length]!;
   });
 
+  // Restoring a room removes the button that was focused; focus follows to the room it opened.
+  const [opened, setOpened] = useState<RoomId | null>(null);
+  useLayoutEffect(() => {
+    if (opened) document.querySelector<HTMLElement>(`[data-place="${opened}"]`)?.focus();
+  }, [opened]);
+
   const place = (id: 'board' | 'codex' | 'perks' | RoomId, name: string, note: string, first = false) => (
     <li class="place">
-      <button type="button" data-autofocus={first || undefined} onClick={() => { game.uiSound('click'); game.goto(id); }}>
+      <button type="button" data-place={id} data-autofocus={first || undefined} onClick={() => { game.uiSound('click'); game.goto(id); }}>
         <Art kind={id} />
         <span class="plaque"><Cut text={name} /></span>
         <small>{note}</small>
@@ -57,7 +63,7 @@ export function Parlour() {
           <small>{room.opens}</small>
           <Button
             off={short}
-            onClick={() => game.restoreRoom(id)}
+            onClick={() => { game.restoreRoom(id); setOpened(id); }}
             label={`Restore ${room.name} for ${room.cost} markers${short ? ', not enough markers' : ''}`}
           >
             {short ? `Needs ${room.cost} markers` : `Restore: ${room.cost} markers`}

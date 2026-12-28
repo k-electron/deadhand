@@ -255,6 +255,8 @@ interface Pattern {
   /** Seconds in the fire state. Dash patterns use it as the length of one dash. */
   fire: number;
   dashes?: number;
+  /** Run as the windup begins, for choices the warning has to show. */
+  prepare?(c: Ctx): void;
   start?(c: Ctx): void;
   tick?(c: Ctx): void;
 }
@@ -525,15 +527,16 @@ const HOUSE: Record<string, Pattern> = {
 const PILOT: Record<string, Pattern> = {
   current: {
     name: 'pilot:current', windup: 1, fire: 3.4,
-    start: ({ w, e }) => {
+    // The doorway of the next wall is always settled a wall ahead, so it can be marked.
+    prepare: ({ w, e }) => {
       e.data.side = w.player.x < w.arena.w / 2 ? 1 : 0;
-      e.data.gap = w.player.y;
+      e.data.gap = clamp(w.player.y + range(w, -190, 190), 100, w.arena.h - 100);
     },
     tick: (c) => {
       const { w, e } = c;
       volleys(e, 1.3, 2 + Math.min(phase(e), 1), () => {
+        wall(c, e.data.side as Side, e.data.gap!);
         e.data.gap = clamp(e.data.gap! + range(w, -190, 190), 100, w.arena.h - 100);
-        wall(c, e.data.side as Side, e.data.gap);
       });
     },
   },
@@ -551,22 +554,22 @@ const PILOT: Record<string, Pattern> = {
 const BOOKMAKER: Record<string, Pattern> = {
   heats: {
     name: 'bookmaker:heats', windup: 1.1, fire: 3.6,
-    start: ({ w, e }) => {
+    prepare: ({ w, e }) => {
       e.data.side = w.player.x < w.arena.w / 2 ? 1 : 0;
-      e.data.lane = int(w, 0, 4);
+      e.data.lane = clamp(Math.floor((w.player.y / w.arena.h) * 5) + int(w, -1, 1), 0, 4);
     },
     tick: (c) => {
       const { w, api, e } = c;
       const tall = w.arena.h / 5;
       volleys(e, 1.2, 3, () => {
-        // The open lane moves one over at most, so it can always be reached.
-        e.data.lane = clamp(e.data.lane! + int(w, -1, 1), 0, 4);
         for (let lane = 0; lane < 5; lane++) {
           if (lane === e.data.lane) continue;
           for (let n = 0; n < 3; n++) {
             shoot(w, api, e.data.side ? w.arena.w - 8 : 8, (lane + 0.25 + n * 0.25) * tall, e.data.side ? Math.PI : 0, 240, 'slug', 7, 8);
           }
         }
+        // The open lane moves one over at most, so it can always be reached.
+        e.data.lane = clamp(e.data.lane! + int(w, -1, 1), 0, 4);
       });
     },
   },
@@ -583,20 +586,25 @@ const BOOKMAKER: Record<string, Pattern> = {
   },
 };
 
-/** The second boss of an act, kept under the first one's kind until it can have its own. */
-const SECOND: Partial<Record<BossKind, Record<string, Pattern>>> = { dealer: PILOT, snakeEyes: BOOKMAKER };
-
 const DEALER_DECK = [['fan', 'rings', 'dealt'], ['fan', 'rings', 'dealt', 'riffle', 'summon'], ['fan', 'rings', 'dealt', 'riffle', 'summon']];
 const HOUSE_DECK = [['roulette', 'shuffle', 'wall'], ['roulette', 'shuffle', 'wall', 'grid', 'summon'], ['roulette', 'wall', 'grid', 'jackpot', 'summon']];
-const DECKS: Record<BossKind, Record<string, Pattern>> = { dealer: DEALER, snakeEyes: DIE, house: HOUSE };
-const patterns = (e: Enemy): Record<string, Pattern> => (e.data.alt ? SECOND[e.kind as BossKind]! : DECKS[e.kind as BossKind]);
+const DECKS: Record<BossKind, Record<string, Pattern>> = { dealer: DEALER, pilot: PILOT, snakeEyes: DIE, bookmaker: BOOKMAKER, house: HOUSE };
+const patterns = (e: Enemy): Record<string, Pattern> => DECKS[e.kind as BossKind];
+/** Every pattern is in play from the first phase for a boss without its own running order. */
+const ORDERS: Partial<Record<BossKind, readonly (readonly string[])[]>> = { dealer: DEALER_DECK, house: HOUSE_DECK };
 
 // ---------- Behaviour ----------
+
+const BOSSES: readonly (readonly [BossKind, BossKind])[] = [['dealer', 'pilot'], ['snakeEyes', 'bookmaker'], ['house', 'house']];
 
 /** Whether this act is run by its second boss. Fixed by the seed, so a map may say so beforehand. */
 export function hasSecondBoss(run: Pick<World['run'], 'seed' | 'act'>): boolean {
   return BOSS.alternates && run.act < 3 && chance({ rng: hashSeed(`${run.seed}:${run.act}:boss`) }, BOSS.alternate.chance);
 }
+
+export const bossFor = (run: Pick<World['run'], 'seed' | 'act'>): BossKind => BOSSES[run.act - 1]![hasSecondBoss(run) ? 1 : 0];
+
+export const isBoss = (kind: Enemy['kind']): kind is BossKind => kind in DECKS;
 
 export function initBoss(w: World, e: Enemy): void {
   const s = BOSS_STATS[e.kind as BossKind];
@@ -605,12 +613,8 @@ export function initBoss(w: World, e: Enemy): void {
   e.maxHp = e.hp = Math.round(s.hp * (1 + SCALE.hpPerStake * w.run.stake));
   e.data.phase = 0;
   e.data.ruleCd = 7;
-  if (hasSecondBoss(w.run) && SECOND[e.kind as BossKind]) {
-    e.data.alt = 1;
-    if (e.kind === 'snakeEyes') e.maxHp = e.hp = Math.round(BOSS.alternate.bookmakerHp * (1 + SCALE.hpPerStake * w.run.stake));
-  }
   // Split between the two dice.
-  e.gold = Math.round((AI.gold.boss + AI.gold.bossPerAct * w.run.act) / (e.kind === 'snakeEyes' && !e.data.alt ? 2 : 1));
+  e.gold = Math.round((AI.gold.boss + AI.gold.bossPerAct * w.run.act) / (e.kind === 'snakeEyes' ? 2 : 1));
   enter(e, 'spawn', AI.spawnT);
 }
 
@@ -625,12 +629,12 @@ const partnerOf = (w: World, e: Enemy): Enemy | undefined => w.enemies.find((o) 
 
 function phaseFor(w: World, e: Enemy): number {
   const f = e.hp / e.maxHp;
-  if (e.kind === 'snakeEyes' && !e.data.alt) return !partnerOf(w, e) ? 2 : f < BOSS.snake.secondPhase ? 1 : 0;
+  if (e.kind === 'snakeEyes') return !partnerOf(w, e) ? 2 : f < BOSS.snake.secondPhase ? 1 : 0;
   return BOSS.phases.filter((t) => f <= t).length;
 }
 
 const haste = (e: Enemy): number =>
-  e.kind === 'snakeEyes' && !e.data.alt && phase(e) === 2 ? BOSS.snake.enrageHaste : BOSS.phaseHaste[phase(e)]!;
+  e.kind === 'snakeEyes' && phase(e) === 2 ? BOSS.snake.enrageHaste : BOSS.phaseHaste[phase(e)]!;
 
 function begin(c: Ctx, id: string): void {
   const { w, e } = c;
@@ -638,6 +642,7 @@ function begin(c: Ctx, id: string): void {
   e.data.pattern = Object.keys(patterns(e)).indexOf(id);
   e.data.dashes = p.dashes ?? 0;
   aimed(w, e);
+  p.prepare?.(c);
   enter(e, 'windup', Math.max(0.7, p.windup));
   telegraph(w, e, p.name);
 }
@@ -648,7 +653,7 @@ function choose(c: Ctx): void {
   const { w, e } = c;
   if (e.kind === 'house' && !w.rule && e.data.ruleCd! <= 0) return begin(c, 'edict');
   const ids = Object.keys(patterns(e));
-  const deck = e.data.alt ? ids : (e.kind === 'house' ? HOUSE_DECK : DEALER_DECK)[phase(e)]!;
+  const deck = ORDERS[e.kind as BossKind]?.[phase(e)] ?? ids;
   const fresh = deck.filter((id) => ids.indexOf(id) !== e.data.pattern);
   begin(c, pick(w, fresh));
 }
@@ -674,7 +679,7 @@ function drift(c: Ctx): void {
   const { w, e } = c;
   const speed = BOSS_STATS[e.kind as BossKind].speed;
   if (e.kind === 'house') return steer(w, e, w.arena.w / 2, w.arena.h * 0.32, speed);
-  const keep = e.kind === 'dealer' ? 330 : 250;
+  const keep = e.kind === 'dealer' || e.kind === 'pilot' ? 330 : 250;
   // Circle the player at a comfortable distance; the two dice take opposite ways round.
   const a = angleTo(w.player, e) + (e.id % 2 ? 0.45 : -0.45);
   steer(w, e, clamp(w.player.x + Math.cos(a) * keep, e.r, w.arena.w - e.r), clamp(w.player.y + Math.sin(a) * keep, e.r, w.arena.h - e.r), speed);
@@ -700,7 +705,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     e.data.phase = next;
     e.data.hung = 0;
     w.events.push({ t: 'bossPhase', phase: next + 1 });
-    if (e.kind === 'dealer') api.heal(w, BOSS.dealerHeal);
+    if (w.run.act === 1) api.heal(w, BOSS.dealerHeal);
     api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
     stop(e);
     enter(e, 'recover', BOSS.phaseRecover);
@@ -711,7 +716,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   if (e.state === 'idle') {
     drift(c);
     if (e.stateT > 0) return;
-    if (e.kind === 'snakeEyes' && !e.data.alt) roll(c);
+    if (e.kind === 'snakeEyes') roll(c);
     else choose(c);
   } else if (e.state === 'windup') {
     stop(e);

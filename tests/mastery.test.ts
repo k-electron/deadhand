@@ -62,7 +62,7 @@ describe('mastery', () => {
     meta.mastery.gunslinger = 5000;
     const own = newRun({ character: 'gunslinger', stake: 0, seed: 'x', daily: false, meta, deckId: 'court', sidegrade: true });
     expect(own).toMatchObject({ deckId: 'court', sidegrade: true, maxHp: 5 });
-    expect(playerStats(own).handSize).toBe(playerStats(run).handSize - 1);
+    expect(playerStats(own).discards).toBe(playerStats(run).discards - 1);
     const daily = newRun({ character: 'gunslinger', stake: 0, seed: 'daily-x', daily: true, meta, deckId: 'court', sidegrade: true });
     expect(daily).toMatchObject({ deckId: 'standard', sidegrade: false });
   });

@@ -1,10 +1,13 @@
 import { Container, Sprite } from 'pixi.js';
+import { sidearmById } from '../run/sidearms';
 import type { Bullet, Shot, World } from '../shared/types';
 import type { Atlas } from './art/atlas';
 import { C, suitColor } from './palette';
 import { Keyed, Stamps, type View } from './views';
 
 interface Proj extends View { root: Sprite }
+
+const RIFLE = sidearmById('rifle');
 
 const pool = (layer: Container): Keyed<Proj> => new Keyed(layer, () => {
   const root = new Sprite();
@@ -83,20 +86,71 @@ export class Projectiles {
     }
   }
 
+  /** The sidearm's own shot: shape first, so six guns read apart in a frozen frame. */
+  private round(shot: Shot, w: World, s: Sprite): void {
+    const gun = w.run.sidearm;
+    const color = suitColor(shot.suit);
+    const speed = Math.hypot(shot.vx, shot.vy) || 1;
+    const cos = shot.vx / speed, sin = shot.vy / speed;
+    let key = `sg.${gun}`;
+    let scale = 1;
+    let rot = shot.angle;
+    // The streak behind: length, width and how solid.
+    let tail: readonly [number, number, number] = [30, 0.65, 0.55];
+    let tint: number = C.bone;
+    switch (gun) {
+      case 'sawedoff':
+        rot = shot.angle + w.time * 9 + shot.id;
+        tail = [20, 0.9, 0.4];
+        break;
+      case 'derringer':
+        scale = 1.05;
+        tail = [46, 2.1, 0.6];
+        tint = C.gold;
+        break;
+      case 'rifle': {
+        // It hits harder the further it has flown, and grows to say so.
+        const flown = Math.min(1, Math.max(0, RIFLE.range - shot.life * speed) / RIFLE.farAt!);
+        scale = 0.75 + flown * 0.55;
+        tail = [60 + flown * 150, 0.45 + flown * 0.55, 0.45 + flown * 0.4];
+        tint = flown >= 1 ? C.gold : C.white;
+        break;
+      }
+      case 'twins':
+        tail = [22, 0.4, 0.7];
+        tint = C.frost;
+        break;
+      case 'letter':
+        key = `sg.letter${shot.suit ?? ''}`;
+        rot = w.time * 8 + shot.id;
+        tail = [50, 1.2, 0.5];
+        tint = color;
+        break;
+      case 'peacemaker':
+        break;
+    }
+    s.texture = this.tex(key);
+    s.position.set(shot.x, shot.y);
+    s.rotation = rot;
+    s.scale.set(scale);
+    s.tint = 0xffffff;
+    // Kept when stopped: the streak is part of the shape, and says which way it is going.
+    const [len, wide, alpha] = tail;
+    this.tails.put('sh.tail', shot.x - cos * len * 0.5, shot.y - sin * len * 0.5, shot.crit ? C.gold : tint, shot.crit ? 0.95 : alpha, shot.angle, len / 60, wide);
+    if (shot.crit) this.tails.put('px.spark', shot.x, shot.y, C.gold, 0.95, w.time * 6, 1.5);
+  }
+
   private shot(shot: Shot, w: World, motion: boolean): void {
     const v = this.shots.get(shot.id);
     const s = v.root;
+    if (shot.kind === 'gun') return this.round(shot, w, s);
     const color = suitColor(shot.suit);
-    let key = 'sh.gun';
+    let key = 'sh.turret';
     let scale = shot.r / 4;
     let rot = shot.angle;
     let tint = 0xffffff;
     let tail = 0;
     switch (shot.kind) {
-      case 'gun':
-        scale = shot.r / 4;
-        tail = 30;
-        break;
       case 'card':
         key = `sh.card${shot.suit ?? ''}`;
         scale = (shot.r / 9) * 1.25;

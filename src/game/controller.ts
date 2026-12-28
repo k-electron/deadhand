@@ -4,7 +4,7 @@ import type { CardPick, GameEvent, MapNode, MetaState, Offer, RunState, Settings
 import { createWorld, finishRoom, step } from '../sim/combat';
 import * as runApi from '../run/run';
 import * as save from '../run/save';
-import { completed, judge, togglePin, type Contract, type Facts, type RoomFacts } from '../run/contracts';
+import { completed, CONTRACTS, judge, togglePin, type Contract, type Facts, type RoomFacts } from '../run/contracts';
 import { closeRoom, newRoom, trackRoom } from '../run/tracker';
 import { restoreRoom } from '../run/bar';
 import { hear } from '../run/story';
@@ -17,6 +17,7 @@ const LINGER = { cleared: 1.5, dead: 2 };
 /** Menus, which have no run to lose when another tab takes it over. */
 const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'board', 'parlour', 'bar', 'gunsmith', 'end'];
 const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
+const UNSAVED = 'This browser can’t save right now, so anything new will be lost when the page closes.';
 
 const isCombatNode = (k: string): boolean => k === 'fight' || k === 'elite' || k === 'boss';
 
@@ -47,11 +48,15 @@ export function createController(deps: {
   const paused = signal(false);
   const touch = signal(window.matchMedia('(pointer: coarse)').matches);
   const hasSavedRun = signal(save.loadRun(storage) !== null);
-  const notice = signal<string | null>(null);
+  // main.ts hands over a stand-in held in memory when the browser refuses its own storage.
+  const blocked = ((): boolean => {
+    try { return !!window.localStorage && storage !== window.localStorage; } catch { return true; }
+  })();
+  const notice = signal<string | null>(blocked ? UNSAVED : null);
   if (upgraded) {
     save.saveMeta(storage, meta.peek());
     const paid = meta.peek().contracts.length;
-    notice.value = `New: contracts and sidearms. Everything you had is still yours${paid ? `, and ${paid} contracts you had already met are paid` : ''}.`;
+    if (!blocked) notice.value = `New: contracts and sidearms. Everything you had is still yours${paid ? `, and ${paid} contracts you had already met are paid` : ''}.`;
   }
   const pick = signal<CardPick | null>(null);
   const unlocks = signal<readonly Unlock[]>([]);
@@ -110,7 +115,21 @@ export function createController(deps: {
   /** Judges contracts on the run as it stands, writing only when something is completed or `always`. */
   const judgeNow = (facts: Omit<Facts, 'meta'>, always = false): void => {
     if (!always && !completed({ ...facts, meta: meta.value }).length) return;
-    announce(updateMeta((m) => judge({ ...facts, meta: m })));
+    const done = updateMeta((m) => judge({ ...facts, meta: m }));
+    announce(done);
+    if (done.length && screen.value.id === 'combat') keepInStoredRun(done);
+  };
+  /**
+   * The stored run is the one from before this fight, and a reload replays from it: what was earned
+   * mid-fight has to be in it too. Nothing else from the fight is.
+   */
+  const keepInStoredRun = (done: readonly Contract[]): void => {
+    const stored = save.ownsRun(storage, tab) ? save.loadRun(storage) : null;
+    if (!stored) return;
+    const rewards: readonly string[] = done.map((x) => x.reward);
+    stored.locked = stored.locked.filter((key) => !rewards.includes(key));
+    stored.done.push(...done.map((x) => x.id).filter((id) => !stored.done.includes(id)));
+    save.saveRun(storage, stored);
   };
   const noteVices = (offers: readonly Offer[]): void => {
     const ids = offers.flatMap((o) => (o.kind === 'vice' ? [o.viceId] : []));
@@ -229,13 +248,20 @@ export function createController(deps: {
       paused.value = false;
       meta.value = save.loadMeta(storage);
       hasSavedRun.value = save.loadRun(storage) !== null;
+      if (id === 'title' && blocked) notice.value = UNSAVED;
       go({ id });
     },
     startRun({ character, stake, seed, daily, sidearm, deckId, sidegrade }: Parameters<GameController['startRun']>[0]) {
       const s = daily ? `daily-${deps.today()}` : seed?.trim() || deps.randomSeed();
       // A run walked away from pays out like an abandoned one.
       const old = save.loadRun(storage);
-      if (old && old.visited.length + old.act > 1) updateMeta((m) => runApi.settle(old, m, false));
+      if (old && old.visited.length + old.act > 1) {
+        announce(updateMeta((m) => {
+          const had = new Set(m.contracts);
+          runApi.settle(old, m, false);
+          return CONTRACTS.filter((x) => m.contracts.includes(x.id) && !had.has(x.id));
+        }));
+      }
       save.claimRun(storage, tab);
       meta.value = save.loadMeta(storage);
       notice.value = null;

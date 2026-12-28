@@ -3,24 +3,33 @@
  *   pnpm bot --runs 60 --policy smart,expert --seed bot --character gunslinger --stake 0 --jobs 4
  * --from N starts at seed N, so a long measurement can be split; --detail adds every hit source and vice.
  * Runs are spread over worker processes, each running a bundle of this file.
+ * --out F writes the raw records, --merge F1,F2 reports them together, so a long measurement can be done in slices.
+ * --set 'BOSS.patience=90;WAVES.opening.3.1=14' tries tuning numbers without editing them.
+ * --probe hunt|hold|debt also plays a copy of every plain fight that could be that kind of room, as that kind.
+ * --until 1 stops each run after that act, for tuning the early game quickly.
+ * --alt on|off forces the first or second boss of acts 1 and 2; --duel fights both from the same state at each.
  * Policies: gun (never plays a hand), novice (a first-timer: slow, short-sighted, random picks), mash (best hand on
  * cooldown), smart (dodges telegraphs, digs, aims), expert (smart with faster thinking and vice picks by synergy).
  * Bot results are evidence about these bots, not about people.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { Card, CharacterId, Enemy, FrameInput, HandScore, HandType, MapNode, Offer, RunState, World } from '../src/shared/types';
 import { createWorld, finishRoom, step } from '../src/sim/combat';
-import { objectiveOf, spotlit, type Objective } from '../src/sim/director';
+import { objectiveFor, objectiveOf, spotlit, type Objective } from '../src/sim/director';
+import { bossFor } from '../src/sim/bosses';
 import { chance, hashSeed, int, pick, range, type HasRng } from '../src/shared/rng';
 import { TUNING } from '../src/sim/config';
-import { AI, tempo } from '../src/sim/enemyConfig';
+import * as enemyConfig from '../src/sim/enemyConfig';
 import { bestHand, HAND_ORDER, scoreHand } from '../src/sim/hands';
 import * as runApi from '../src/run/run';
 import { loadMeta } from '../src/run/save';
 import { viceById } from '../src/run/vices';
 
+const { AI, BOSS, tempo } = enemyConfig;
+
 type Policy = 'gun' | 'novice' | 'mash' | 'smart' | 'expert';
-interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[] }
+interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[]; alt?: 'on' | 'off'; duel?: boolean; set?: string; probe?: Objective; until?: number }
 
 const DT = 1 / 60;
 /** Frames between steering decisions: the same hands on the keys for every policy. */
@@ -37,11 +46,13 @@ const ROOM_LIMIT = 60 * 60 * 10;
 
 // ---------- Records ----------
 
-interface RoomLog { obj: Objective | null; seed: string; depth: number; act: number; row: number; kind: string; lost: number; world: number; real: number; died: boolean }
+interface RoomLog { obj: Objective | null; seed: string; depth: number; act: number; row: number; kind: string; boss: string | null; lost: number; world: number; real: number; died: boolean }
 interface Result { seed: string; won: boolean; act: number; row: number; fights: number[]; real: number; world: number; cause: string }
 interface Out {
   results: Result[];
   rooms: RoomLog[];
+  /** Both bosses of an act fought from the same state, under --duel. */
+  duels: RoomLog[];
   hands: Record<string, number>;
   hits: Record<string, number>;
   /** Boss pattern casts, to set against the hits each one lands. */
@@ -829,6 +840,54 @@ function visitShop(run: RunState, policy: Policy): boolean {
   return run.gold >= shop.removalPrice + 30 && runApi.buyRemoval(run, shop).ok;
 }
 
+/** Writes tuning numbers given as `TABLE.path=json` into the tables of this process. */
+function override(set: string | undefined): void {
+  const roots: Record<string, unknown> = { ...enemyConfig, TUNING };
+  for (const pair of set ? set.split(';') : []) {
+    const [path, value] = pair.split('=') as [string, string];
+    const keys = path.split('.');
+    const last = keys.pop()!;
+    let at = roots as Record<string, unknown>;
+    for (const key of keys) at = at[key] as Record<string, unknown>;
+    if (at?.[last] === undefined) throw new Error(`no such number: ${path}`);
+    at[last] = JSON.parse(value);
+  }
+}
+
+// ---------- Bosses ----------
+
+function force(alt: Job['alt']): void {
+  if (!alt) return;
+  (BOSS as { alternates: boolean }).alternates = true;
+  (BOSS.alternate as { chance: number }).chance = alt === 'on' ? 1 : 0;
+}
+
+/** Fights each of the act's two bosses on a copy of the run, so both get the same hp, deck and vices. */
+function duel(run: RunState, node: MapNode, job: Job, seed: string, out: Out): void {
+  const was = { alternates: BOSS.alternates, chance: BOSS.alternate.chance };
+  for (const alt of ['off', 'on'] as const) {
+    force(alt);
+    const copy = structuredClone(run);
+    const scratch: Out = { results: [], rooms: [], duels: [], hands: {}, hits: {}, casts: {}, vices: {} };
+    const hp = copy.hp;
+    const boss = bossFor(copy);
+    const w = playRoom(copy, node, job.policy, scratch);
+    out.duels.push({ obj: null, seed, depth: w.depth, act: copy.act, row: node.row, kind: node.kind, boss, lost: hp - copy.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
+  }
+  (BOSS as { alternates: boolean }).alternates = was.alternates;
+  (BOSS.alternate as { chance: number }).chance = was.chance;
+}
+
+/** Plays a copy of this fight as an objective room of the asked kind: the seed is nudged until the room draws it. */
+function probe(run: RunState, node: MapNode, job: Job, seed: string, out: Out): void {
+  const copy = structuredClone(run);
+  for (let i = 0; objectiveFor(copy, node) !== job.probe; i++) copy.seed = `${run.seed}~${i}`;
+  const scratch: Out = { results: [], rooms: [], duels: [], hands: {}, hits: {}, casts: {}, vices: {} };
+  const hp = copy.hp;
+  const w = playRoom(copy, node, job.policy, scratch);
+  out.duels.push({ obj: objectiveOf(w), seed, depth: w.depth, act: copy.act, row: node.row, kind: node.kind, boss: null, lost: hp - copy.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
+}
+
 // ---------- A run ----------
 
 function playRun(seed: string, job: Job, out: Out): void {
@@ -861,8 +920,11 @@ function playRun(seed: string, job: Job, out: Out): void {
     const node = runApi.enterNode(run, whim ? pick(whim, runApi.reachable(run)) : chooseNode(run).id);
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
       const hp = run.hp;
+      if (job.duel && node.kind === 'boss' && run.act < 3) duel(run, node, job, seed, out);
+      if (job.probe && node.kind === 'fight' && (run.act > 1 || node.row >= enemyConfig.OBJECTIVES.fromRow)) probe(run, node, job, seed, out);
+      const boss = node.kind === 'boss' ? bossFor(run) : null;
       const w = playRoom(run, node, policy, out);
-      out.rooms.push({ obj: objectiveOf(w), seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
+      out.rooms.push({ obj: objectiveOf(w), seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, boss, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
       if (node.kind !== 'boss') fights[run.act - 1]!++;
       if (w.status !== 'cleared') return finish(false, node.row, w.status === 'fighting' ? 'stuck' : node.kind);
       if (node.kind !== 'boss' || run.act !== 3) {
@@ -888,19 +950,23 @@ function playRun(seed: string, job: Job, out: Out): void {
       settlePick(runApi.chooseEvent(run, ev, i));
       if (run.hp <= 0) return finish(false, node.row, 'event');
     }
-    if (runApi.completeNode(run) === 'victory') return finish(true, 7, '-');
+    const next = runApi.completeNode(run);
+    if (next === 'victory') return finish(true, 7, '-');
+    if (next === 'nextAct' && run.act > job.until!) return finish(false, 0, 'until');
   }
 }
 
 function runJob(job: Job): Out {
-  const out: Out = { results: [], rooms: [], hands: {}, hits: {}, casts: {}, vices: {} };
+  const out: Out = { results: [], rooms: [], duels: [], hands: {}, hits: {}, casts: {}, vices: {} };
+  override(job.set);
+  force(job.alt);
   for (const seed of job.seeds) playRun(seed, job, out);
   return out;
 }
 
 // ---------- Workers and report ----------
 
-const BUNDLE = 'node_modules/.cache/deadhand-bot.mjs';
+const BUNDLE = process.env.BOT_BUNDLE ?? 'node_modules/.cache/deadhand-bot.mjs';
 
 const arg = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -961,6 +1027,17 @@ function report(job: Job, parts: Out[], seconds: number, detail: boolean): void 
       console.log(`a${act} ${kind.padEnd(5)} ${String(rows.length).padStart(5)}  ${mean(rows.map((l) => l.lost)).toFixed(2).padStart(6)}  ${pct(rows.filter((l) => l.died).length, rows.length).padStart(4)}  ${mean(rows.map((l) => l.world)).toFixed(0).padStart(5)}`);
     }
   }
+  const line = (label: string, rows: RoomLog[]): void => {
+    if (!rows.length) return;
+    console.log(`${label.padEnd(16)} ${String(rows.length).padStart(5)}  lost ${mean(rows.map((l) => l.lost)).toFixed(2).padStart(5)}  died ${pct(rows.filter((l) => l.died).length, rows.length).padStart(4)}  ${mean(rows.map((l) => l.world)).toFixed(0).padStart(4)} world s`);
+  };
+  console.log(`reached act 2 ${share((r) => r.won || r.act > 1)} | reached act 3 ${share((r) => r.won || r.act > 2)}`);
+  for (const row of [0, 1, 2, 3, 4, 5]) line(`a1 row ${row + 1}`, rooms.filter((l) => l.act === 1 && l.row === row && (l.kind === 'fight' || l.kind === 'elite')));
+  line('a1 rows 4-6', rooms.filter((l) => l.act === 1 && l.row >= 3 && l.row <= 5 && (l.kind === 'fight' || l.kind === 'elite')));
+  for (const obj of ['hold', 'hunt', 'debt'] as const) for (const act of [1, 2, 3]) line(`a${act} ${obj}`, rooms.filter((l) => l.obj === obj && l.act === act));
+  for (const boss of ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'] as const) line(boss, rooms.filter((l) => l.boss === boss));
+  for (const obj of ['hold', 'hunt', 'debt'] as const) for (const act of [1, 2, 3]) line(`probe a${act} ${obj}`, parts.flatMap((p) => p.duels).filter((l) => l.obj === obj && l.act === act));
+  for (const boss of ['dealer', 'pilot', 'snakeEyes', 'bookmaker']) line(`duel ${boss}`, parts.flatMap((p) => p.duels).filter((l) => l.boss === boss));
   const depths = [...new Set(rooms.filter((l) => l.kind === 'fight').map((l) => l.depth))].sort((a, b) => a - b);
   console.log(`fight hp lost by depth: ${depths.map((d) => `${d}:${mean(rooms.filter((l) => l.depth === d && l.kind === 'fight').map((l) => l.lost)).toFixed(1)}`).join(' ')}`);
   console.log(`fight world s by depth: ${depths.map((d) => `${d}:${mean(rooms.filter((l) => l.depth === d && l.kind === 'fight').map((l) => l.world)).toFixed(0)}`).join(' ')}`);
@@ -994,11 +1071,23 @@ async function main(): Promise<void> {
   const prefix = arg('seed', 'bot');
   const character = arg('character', 'gunslinger') as CharacterId;
   const stake = Number(arg('stake', '0'));
+  const detail = process.argv.includes('--detail');
+  const merge = arg('merge', '');
+  if (merge) {
+    const loaded = merge.split(',').map((f) => JSON.parse(readFileSync(f, 'utf8')) as { job: Job; parts: Out[] });
+    for (const policy of new Set(loaded.map((l) => l.job.policy))) {
+      const same = loaded.filter((l) => l.job.policy === policy);
+      report(same[0]!.job, same.flatMap((l) => l.parts), 0, detail);
+    }
+    return;
+  }
+  const alt = arg('alt', '') as Job['alt'] | '';
+  const out = arg('out', '');
   const from = Number(arg('from', '0'));
   execFileSync('node_modules/.bin/rolldown', ['scripts/bot.ts', '--file', BUNDLE, '--platform', 'node', '--format', 'esm'], { stdio: 'ignore' });
   for (const policy of arg('policy', 'gun,novice,mash,smart,expert').split(',') as Policy[]) {
     const started = performance.now();
-    const base: Job = { policy, character, stake, seeds: [] };
+    const base: Job = { policy, character, stake, seeds: [], alt: alt || undefined, set: arg('set', '') || undefined, duel: process.argv.includes('--duel'), probe: (arg('probe', '') || undefined) as Objective | undefined, until: Number(arg('until', '3')) };
     // More slices than workers, so one long run does not leave the other cores idle.
     const slices = Math.min(runs, jobs * 3);
     const queue = Array.from({ length: slices }, (_, j) => Array.from({ length: runs }, (__, i) => `${prefix}-${from + i}`).filter((_s, i) => i % slices === j));
@@ -1006,7 +1095,8 @@ async function main(): Promise<void> {
     await Promise.all(Array.from({ length: jobs }, async () => {
       for (let seeds = queue.shift(); seeds; seeds = queue.shift()) parts.push(await inWorker({ ...base, seeds }));
     }));
-    report(base, parts, (performance.now() - started) / 1000, process.argv.includes('--detail'));
+    if (out) writeFileSync(out.replace('%', policy), JSON.stringify({ job: base, parts }));
+    else report(base, parts, (performance.now() - started) / 1000, detail);
   }
 }
 

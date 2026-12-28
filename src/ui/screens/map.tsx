@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { reachable } from '../../run/run';
+import { bossFor } from '../../sim/bosses';
 import { TUNING } from '../../sim/config';
+import { objectiveFor, type Objective } from '../../sim/director';
 import { ENEMY_INFO } from '../../sim/enemies';
 import type { MapNode, NodeKind, RunState } from '../../shared/types';
 import { useUi } from '../context';
@@ -17,7 +19,12 @@ const KINDS: Record<NodeKind, [string, string]> = {
   treasure: ['Treasure', 'A free reward'],
   boss: ['Boss', 'Ends the act'],
 };
-const BOSS_BY_ACT = { 1: 'dealer', 2: 'snakeEyes', 3: 'house' } as const;
+/** What a fight can ask besides winning it: the word on the map, and what it means. */
+const OBJECTIVES: Record<Objective, [string, string]> = {
+  hold: ['Hold', 'Stand in the spotlight until its count runs out.'],
+  hunt: ['Hunt', 'Kill the marked croupier and the fight is won.'],
+  debt: ['Debt', 'Stay alive until the count runs out.'],
+};
 
 /** Percent coordinates inside the board: row 0 at the bottom, the boss on top. */
 function layout(nodes: MapNode[], rows: number): Map<number, { x: number; y: number }> {
@@ -61,15 +68,20 @@ function Board({ run }: { run: RunState }) {
           const here = n.id === run.nodeId;
           const can = open.has(n.id);
           const cls = `node k-${n.kind}${can ? ' open' : ''}${here ? ' here' : ''}${visited.has(n.id) ? ' done' : ''}`;
-          const name = n.kind === 'boss' ? `Boss: ${ENEMY_INFO[BOSS_BY_ACT[run.act]].name}` : KINDS[n.kind][0];
+          const goal = visited.has(n.id) ? null : objectiveFor(run, n);
+          const name = n.kind === 'boss' ? `Boss: ${ENEMY_INFO[bossFor(run)].name}`
+            : goal ? `${KINDS[n.kind][0]}. ${OBJECTIVES[goal][0]}: ${OBJECTIVES[goal][1]}` : KINDS[n.kind][0];
+          const tag = goal && <em aria-hidden="true">{OBJECTIVES[goal][0]}</em>;
           const style = { left: `${p.x}%`, top: `${p.y}%` };
           return can ? (
             <button key={n.id} type="button" class={cls} style={style} data-node={n.id} data-autofocus aria-label={`Go to ${name}`} title={name} onClick={() => game.chooseNode(n.id)}>
               <NodeIcon kind={n.kind} />
+              {tag}
             </button>
           ) : (
             <span key={n.id} class={cls} style={style} role="img" aria-label={here ? `You are here: ${name}` : name} title={name}>
               <NodeIcon kind={n.kind} />
+              {tag}
               {here && <b aria-hidden="true">You</b>}
             </span>
           );
@@ -85,6 +97,9 @@ export function MapScreen() {
   const run = game.run.value;
   if (!run) return null;
   const perHeal = TUNING.blood.perHeal;
+  // Every word written on this map, explained where all three kinds of player can read it.
+  const goals = (Object.keys(OBJECTIVES) as Objective[])
+    .filter((kind) => run.map.nodes.some((n) => !run.visited.includes(n.id) && objectiveFor(run, n) === kind));
 
   return (
     <Screen name="map">
@@ -93,9 +108,14 @@ export function MapScreen() {
           <h1><Cut text={`Act ${run.act}`} /></h1>
           <p>
             {run.nodeId !== null ? '' : run.act === 1 ? 'Pick a lit room. ' : 'A new table. '}
-            {ENEMY_INFO[BOSS_BY_ACT[run.act]].name} waits at the top.
+            {ENEMY_INFO[bossFor(run)].name} waits at the top.
           </p>
         </header>
+        {goals.length > 0 && (
+          <ul class="objective-key" aria-label="Fights with a catch">
+            {goals.map((kind) => <li key={kind}><b>{OBJECTIVES[kind][0]}</b> {OBJECTIVES[kind][1]}</li>)}
+          </ul>
+        )}
         <div class="vitals">
           <HpPips hp={run.hp} max={run.maxHp} />
           <div class="blood-line">
