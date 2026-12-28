@@ -1,0 +1,188 @@
+import type { GameAudio } from '../game/contracts';
+import type { BossKind, EnemyKind, GameEvent, Settings, World } from '../shared/types';
+import { FILTER_OPEN, applyVolumes, createGraph } from './graph';
+import { Music } from './music';
+import { SfxPlayer, type PlayOptions, type SfxName } from './sfx';
+
+type UiSound = Parameters<GameAudio['ui']>[0];
+
+const UI_SOUNDS: Record<UiSound, SfxName> = {
+  hover: 'hover', click: 'click', deny: 'denied', buy: 'buy', reward: 'reward', card: 'select',
+  victory: 'victory', defeat: 'defeat',
+};
+const SMALL_KINDS: ReadonlySet<EnemyKind | BossKind> = new Set(['chip', 'die', 'cherry', 'ante', 'cutpurse', 'croupier']);
+const LOOKAHEAD = 0.2;
+const TICK_MS = 30;
+/** Music gain and seconds held while something important plays over it. */
+const DUCK: Partial<Record<SfxName, [number, number]>> = {
+  playerHit: [0.3, 0.35], playerDied: [0.15, 2.5], bossIntro: [0.35, 1.8], phase: [0.45, 1.2], stamp: [0.6, 0.4],
+  four: [0.6, 0.6], straightFlush: [0.5, 1.6], royal: [0.3, 1.8], five: [0.35, 1.8], killBoss: [0.35, 1.5],
+  cleared: [0.55, 1], victory: [0.3, 2.2], defeat: [0.3, 2.2],
+};
+
+/** The whole mix on a given context: live in the game, offline in the audio check. */
+export function createEngine(ctx: BaseAudioContext, settings: Settings) {
+  const graph = createGraph(ctx);
+  applyVolumes(graph, settings);
+  const sfx = new SfxPlayer(graph);
+  const music = new Music(graph);
+  let duckLevel = 1;
+  let duckUntil = 0;
+  let lastTs = 1;
+
+  return {
+    graph,
+    sfx,
+    music,
+    play(name: SfxName, t: number, o?: PlayOptions): void {
+      if (!sfx.play(name, t, o)) return;
+      const duck = DUCK[name];
+      if (!duck) return;
+      const [level, hold] = duck;
+      // A weaker duck never lifts a stronger one that is still running.
+      duckLevel = t < duckUntil ? Math.min(level, duckLevel) : level;
+      duckUntil = Math.max(duckUntil, t + hold);
+      const p = graph.duck.gain;
+      p.cancelScheduledValues(t);
+      p.setTargetAtTime(duckLevel, t, 0.025);
+      p.setTargetAtTime(1, duckUntil, 0.25);
+    },
+    /** timeScale 0..1: muffles, slows and flattens the music, like a held record. */
+    setTime(ts: number, t: number): void {
+      const x = Math.min(1, Math.max(0, ts));
+      if (Math.abs(x - lastTs) < 0.01 && !(x === 1 && lastTs !== 1)) return;
+      lastTs = x;
+      // 0.05s time constant: 95% of the way there in 0.15s.
+      graph.musicFilter.frequency.setTargetAtTime(430 * (FILTER_OPEN / 430) ** x, t, 0.05);
+      graph.tape.offset.setTargetAtTime(-90 * (1 - x), t, 0.05);
+      music.rate = 0.86 + 0.14 * x;
+    },
+  };
+}
+
+export function createAudio(settings: Settings): GameAudio {
+  let current = settings;
+  let ctx: AudioContext | null = null;
+  let engine: ReturnType<typeof createEngine> | null = null;
+  let scene: Parameters<GameAudio['setScene']>[0] = 'menu';
+  let timeScale = 1;
+  let combo = 0;
+  let comboAt = 0;
+  let coins = 0;
+  let coinAt = 0;
+
+  const live = (): boolean => ctx !== null && engine !== null && ctx.state === 'running';
+
+  function tick(): void {
+    if (live()) engine!.music.schedule(ctx!.currentTime + LOOKAHEAD);
+  }
+
+  function onVisibility(): void {
+    if (!ctx || ctx.state === 'closed') return;
+    void (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {});
+  }
+
+  function start(): void {
+    const Ctor = typeof AudioContext === 'function' ? AudioContext : null;
+    if (!Ctor) return;
+    try {
+      ctx = new Ctor({ latencyHint: 'interactive' });
+      engine = createEngine(ctx, current);
+    } catch {
+      // Audio is optional: a blocked or exhausted device must not stop the game.
+      void ctx?.close().catch(() => {});
+      ctx = null;
+      engine = null;
+      return;
+    }
+    engine.music.setScene(scene);
+    setInterval(tick, TICK_MS);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  }
+
+  function handle(e: GameEvent, w: World | null, now: number): void {
+    const en = engine!;
+    // World sounds drop in pitch while time crawls; cards and UI do not.
+    const slow = 0.8 + 0.2 * timeScale;
+    const pan = (x: number): number => (w ? Math.max(-0.6, Math.min(0.6, (x - w.player.x) / 800)) : 0);
+    const t = now + 0.005;
+    switch (e.t) {
+      case 'shoot': en.play('shoot', t, { rate: slow * (0.96 + Math.random() * 0.08), pan: pan(e.x) }); break;
+      // A played hand forces full speed, so it is never pitched down.
+      case 'handPlayed': en.play(e.score.type, t, { pan: pan(e.x) * 0.5 }); break;
+      case 'handDenied': en.play('denied', t); break;
+      case 'draw': en.play('draw', t); break;
+      case 'reshuffle': en.play('reshuffle', t); break;
+      case 'discard': en.play('discard', t, { k: e.count }); break;
+      case 'select': en.play('select', t, { rate: e.on ? 1.12 : 0.85 }); break;
+      case 'hit': {
+        combo = now - comboAt < 0.6 ? combo + 1 : 0;
+        comboAt = now;
+        const rate = slow * (1 + Math.min(combo, 24) * 0.025);
+        en.play('hit', t, { rate, pan: pan(e.x) });
+        if (e.crit) en.play('crit', t, { rate: slow, pan: pan(e.x) });
+        break;
+      }
+      case 'kill': {
+        const name: SfxName = e.boss ? 'killBoss' : e.elite || e.kind === 'bouncer' ? 'killBig' : SMALL_KINDS.has(e.kind) ? 'killSmall' : 'killMid';
+        en.play(name, t, { rate: slow * (0.93 + Math.random() * 0.14), pan: pan(e.x) });
+        break;
+      }
+      case 'spawn': en.play('spawn', t, { rate: slow, pan: pan(e.x) }); break;
+      case 'telegraph': en.play('telegraph', t, { rate: slow, pan: pan(e.x) }); break;
+      case 'enemyShoot': en.play('enemyShoot', t, { rate: slow * (0.92 + Math.random() * 0.16), pan: pan(e.x) }); break;
+      case 'explosion': en.play('explosion', t, { rate: slow, pan: pan(e.x), k: Math.min(1, Math.max(0, e.r / 220)) }); break;
+      case 'playerHit': en.play('playerHit', t); combo = 0; break;
+      case 'playerDied': en.play('playerDied', t); break;
+      case 'dash': en.play('dash', t, { pan: pan(e.x) }); break;
+      case 'heal': en.play('heal', t); break;
+      case 'gold': {
+        coins = now - coinAt < 0.8 ? coins + 1 : 0;
+        coinAt = now;
+        en.play('gold', t, { rate: 1 + Math.min(coins, 16) * 0.035, pan: pan(e.x) });
+        break;
+      }
+      case 'goldStolen': en.play('goldStolen', t); break;
+      case 'bulletCleared': en.play('bulletCleared', t, { rate: 0.9 + Math.random() * 0.2, pan: pan(e.x) }); break;
+      case 'shatter': en.play('shatter', t); break;
+      case 'viceTriggered': en.play('vice', t); break;
+      case 'wave': en.play('wave', t); break;
+      case 'bossIntro': en.play('bossIntro', t); break;
+      case 'bossPhase': en.play('phase', t); break;
+      case 'rule': if (e.rule) en.play('stamp', t); break;
+      case 'cleared': en.play('cleared', t); break;
+    }
+  }
+
+  return {
+    unlock() {
+      if (!ctx) start();
+      if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+    },
+    frame(w, events, _realDt) {
+      if (!live()) return;
+      const now = ctx!.currentTime;
+      const fighting = w !== null && w.status === 'fighting';
+      timeScale = fighting ? w.timeScale : 1;
+      engine!.setTime(timeScale, now);
+      let alive = 0;
+      if (fighting) for (const e of w.enemies) if (!e.dead) alive++;
+      const intensity = alive >= 13 ? 3 : alive >= 8 ? 2 : alive >= 4 ? 1 : 0;
+      engine!.music.setIntensity(intensity, fighting && w.player.hp <= 2);
+      for (const e of events) handle(e, w, now);
+      tick();
+    },
+    ui(sound) {
+      if (!live()) return;
+      engine!.play(UI_SOUNDS[sound], ctx!.currentTime + 0.005);
+    },
+    setScene(next) {
+      scene = next;
+      engine?.music.setScene(next);
+    },
+    applySettings(s) {
+      current = s;
+      if (engine) applyVolumes(engine.graph, s);
+    },
+  };
+}

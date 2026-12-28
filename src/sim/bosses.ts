@@ -1,0 +1,577 @@
+// Boss AI, plus the movement and bullet primitives that enemies.ts and director.ts share
+// (they live here so the imports only ever point one way).
+import type { BossKind, Bullet, Enemy, HandType, HouseRule, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
+import { chance, int, pick, range } from '../shared/rng';
+import type { CombatApi } from './api';
+import { AI, BOSS, BOSS_STATS, SCALE, WAVES, bulletScale } from './enemyConfig';
+
+const TAU = Math.PI * 2;
+
+// ---------- Primitives ----------
+
+export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+export const dist = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
+export const angleTo = (a: Vec, b: Vec): number => Math.atan2(b.y - a.y, b.x - a.x);
+
+/** What enemies go after: a decoy if one is standing, else the player. */
+export const target = (w: World): Vec => w.effects.find((f) => f.kind === 'decoy' && !f.dead) ?? w.player;
+
+export function enter(e: Enemy, state: string, len: number): void {
+  e.state = state;
+  e.stateT = len;
+  e.stateLen = len;
+}
+
+export function telegraph(w: World, e: Enemy, kind: string): void {
+  w.events.push({ t: 'telegraph', x: e.x, y: e.y, kind });
+}
+
+export const stop = (e: Enemy): void => {
+  e.vx = 0;
+  e.vy = 0;
+};
+
+/** Heads for a point, sliding around chip stacks. */
+export function steer(w: World, e: Enemy, tx: number, ty: number, speed: number): void {
+  let dx = tx - e.x;
+  let dy = ty - e.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 2) return stop(e);
+  dx /= d;
+  dy /= d;
+  for (const o of w.obstacles) {
+    if (o.dead) continue;
+    const od = Math.hypot(e.x - o.x, e.y - o.y) || 1;
+    const gap = od - o.r - e.r;
+    if (gap >= AI.avoidRange) continue;
+    const nx = (e.x - o.x) / od;
+    const ny = (e.y - o.y) / od;
+    const into = -(dx * nx + dy * ny);
+    if (into <= 0) continue;
+    const k = clamp(1 - gap / AI.avoidRange, 0, 1);
+    const cross = dy * nx - dx * ny;
+    // Nearly head-on, pick a side by id so the choice cannot flicker.
+    const side = Math.abs(cross) < 0.25 ? (e.id % 2 ? 1 : -1) : Math.sign(cross);
+    dx += k * (nx * into - ny * side * 1.3);
+    dy += k * (ny * into + nx * side * 1.3);
+  }
+  const n = Math.hypot(dx, dy) || 1;
+  e.vx = (dx / n) * speed;
+  e.vy = (dy / n) * speed;
+}
+
+/** Trims velocity so this step cannot leave the arena. True if a wall is in the way. */
+export function keepInside(w: World, e: Enemy, dt: number): boolean {
+  const m = e.r + AI.wallMargin;
+  let hit = false;
+  e.x = clamp(e.x, m, w.arena.w - m);
+  e.y = clamp(e.y, m, w.arena.h - m);
+  if (dt <= 0) return hit;
+  const nx = e.x + e.vx * dt;
+  const ny = e.y + e.vy * dt;
+  if (nx < m || nx > w.arena.w - m) {
+    e.vx = (clamp(nx, m, w.arena.w - m) - e.x) / dt;
+    hit = true;
+  }
+  if (ny < m || ny > w.arena.h - m) {
+    e.vy = (clamp(ny, m, w.arena.h - m) - e.y) / dt;
+    hit = true;
+  }
+  return hit;
+}
+
+export function shoot(w: World, api: CombatApi, x: number, y: number, angle: number, speed: number, kind: Bullet['kind'] = 'pellet', r = 7, life = 8): Bullet {
+  return api.spawnBullet(w, { x, y, angle, speed: speed * bulletScale(w.run.stake), kind, r, life, damage: 1 });
+}
+
+/** `n` bullets evenly round a circle; those within `gapWidth` of `gapAt` are left out. */
+export function ring(w: World, api: CombatApi, from: Vec, n: number, speed: number, offset: number, kind: Bullet['kind'] = 'pellet', gaps: number[] = [], gapWidth = 0): void {
+  for (let i = 0; i < n; i++) {
+    const a = offset + (i / n) * TAU;
+    if (gaps.some((g) => Math.abs(Math.atan2(Math.sin(a - g), Math.cos(a - g))) < gapWidth / 2)) continue;
+    shoot(w, api, from.x, from.y, a, speed, kind);
+  }
+}
+
+export function fan(w: World, api: CombatApi, from: Vec, angle: number, n: number, step: number, speed: number, kind: Bullet['kind'] = 'card', r = 8): void {
+  for (let i = 0; i < n; i++) shoot(w, api, from.x, from.y, angle + (i - (n - 1) / 2) * step, speed, kind, r);
+}
+
+export const living = (w: World): number => w.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0);
+
+/** A free point at least AI.spawnClear from the player, near `near` if one can be found there. */
+export function spawnPoint(w: World, r: number, near?: Vec, spread = 90): Vec {
+  const m = r + 12;
+  for (let i = 0; i < 60; i++) {
+    const local = near && i < 20;
+    const p = {
+      x: clamp(local ? near.x + range(w, -spread, spread) : range(w, m, w.arena.w - m), m, w.arena.w - m),
+      y: clamp(local ? near.y + range(w, -spread, spread) : range(w, m, w.arena.h - m), m, w.arena.h - m),
+    };
+    if (dist(p, w.player) < AI.spawnClear) continue;
+    if (w.obstacles.some((o) => !o.dead && dist(p, o) < o.r + r + 4)) continue;
+    return p;
+  }
+  return { x: w.player.x < w.arena.w / 2 ? w.arena.w - m : m, y: w.player.y < w.arena.h / 2 ? w.arena.h - m : m };
+}
+
+export function spawnAdd(w: World, api: CombatApi, kind: EnemyKind, r: number, near?: Vec, affixes: Affix[] = []): Enemy | null {
+  if (living(w) >= WAVES.maxAlive) return null;
+  const p = spawnPoint(w, r, near);
+  return api.spawnEnemy(w, kind, p.x, p.y, { elite: affixes.length > 0, affixes, spawnT: AI.spawnT });
+}
+
+/** Volatile corpses: the blast outlives its enemy, so it is kept in the director's scratch space. */
+export function queueBlast(w: World, id: number, x: number, y: number): void {
+  w.director[`vt${id}`] = AI.volatile.delay;
+  w.director[`vx${id}`] = x;
+  w.director[`vy${id}`] = y;
+  w.events.push({ t: 'telegraph', x, y, kind: 'volatile' });
+}
+
+/** Returns true while any blast is still pending. */
+export function stepBlasts(w: World, api: CombatApi, dt: number): boolean {
+  let pending = false;
+  for (const key of Object.keys(w.director)) {
+    if (!key.startsWith('vt')) continue;
+    const id = key.slice(2);
+    const left = w.director[key]! - dt;
+    if (left > 0) {
+      w.director[key] = left;
+      pending = true;
+      continue;
+    }
+    const x = w.director[`vx${id}`]!;
+    const y = w.director[`vy${id}`]!;
+    api.hostileBlast(w, x, y, AI.volatile.radius, 1);
+    delete w.director[key];
+    delete w.director[`vx${id}`];
+    delete w.director[`vy${id}`];
+  }
+  return pending;
+}
+
+// ---------- Hanging bullets ----------
+
+function hang(e: Enemy, b: Bullet): void {
+  const n = e.data.hung ?? 0;
+  e.data[`h${n}`] = b.id;
+  e.data.hung = n + 1;
+}
+
+function launch(w: World, e: Enemy, aim: (b: Bullet) => number, speed: number): void {
+  const ids = new Set<number>();
+  for (let i = 0; i < (e.data.hung ?? 0); i++) ids.add(e.data[`h${i}`]!);
+  e.data.hung = 0;
+  const v = speed * bulletScale(w.run.stake);
+  for (const b of w.bullets) {
+    if (!ids.has(b.id)) continue;
+    b.angle = aim(b);
+    b.vx = Math.cos(b.angle) * v;
+    b.vy = Math.sin(b.angle) * v;
+  }
+}
+
+// ---------- Patterns ----------
+
+interface Ctx { w: World; api: CombatApi; e: Enemy; dt: number }
+interface Pattern {
+  name: string;
+  windup: number;
+  /** Seconds in the fire state. Dash patterns use it as the length of one dash. */
+  fire: number;
+  dashes?: number;
+  start?(c: Ctx): void;
+  tick?(c: Ctx): void;
+}
+
+/** Calls fn once per volley, `count` times, `interval` apart from `from` seconds into the state. */
+function volleys(e: Enemy, interval: number, count: number, fn: (k: number) => void, from = 0): void {
+  while (e.data.step! < count && e.data.clock! >= from + e.data.step! * interval) {
+    fn(e.data.step!);
+    e.data.step!++;
+  }
+}
+
+const aimed = (w: World, e: Enemy): number => (e.angle = angleTo(e, target(w)));
+const phase = (e: Enemy): number => e.data.phase ?? 0;
+
+function dealLine(c: Ctx, dir: number, distance: number, count: number, spacing: number): void {
+  const { w, api, e } = c;
+  const cx = e.x + Math.cos(dir) * distance;
+  const cy = e.y + Math.sin(dir) * distance;
+  for (let i = 0; i < count; i++) {
+    const off = (i - (count - 1) / 2) * spacing;
+    const x = cx - Math.sin(dir) * off;
+    const y = cy + Math.cos(dir) * off;
+    if (x < 10 || y < 10 || x > w.arena.w - 10 || y > w.arena.h - 10 || dist({ x, y }, w.player) < 70) continue;
+    const b = shoot(w, api, x, y, dir, 0, 'card', 8, 7);
+    hang(e, b);
+  }
+}
+
+const DEALER: Record<string, Pattern> = {
+  fan: {
+    name: 'dealer:fan', windup: 0.7, fire: 1.8,
+    tick: ({ w, api, e }) => volleys(e, 0.55, 3 + (phase(e) > 1 ? 1 : 0), (k) =>
+      fan(w, api, e, aimed(w, e) + (k % 2 ? 0.1 : -0.1), 9, 0.2, 172)),
+  },
+  rings: {
+    name: 'dealer:rings', windup: 0.8, fire: 2.5,
+    tick: ({ w, api, e }) => volleys(e, 0.6, 4, (k) => ring(w, api, e, 18 + phase(e) * 2, 148, e.angle + (k % 2) * (Math.PI / (18 + phase(e) * 2)), 'card')),
+  },
+  dealt: {
+    name: 'dealer:dealt', windup: 0.8, fire: 2.4,
+    start: ({ w, e }) => {
+      e.data.tx = w.player.x;
+      e.data.ty = w.player.y;
+    },
+    tick: (c) => {
+      const { w, e } = c;
+      const dir = Math.atan2(e.data.ty! - e.y, e.data.tx! - e.x);
+      volleys(e, 0.35, 1 + Math.min(phase(e), 1), (k) => dealLine(c, dir, 90 + k * 70, 9, 62));
+      if (e.data.clock! >= 1.4 && e.data.hung! > 0) {
+        w.events.push({ t: 'telegraph', x: e.data.tx!, y: e.data.ty!, kind: 'collect' });
+        launch(w, e, (b) => Math.atan2(e.data.ty! - b.y, e.data.tx! - b.x), 235);
+      }
+    },
+  },
+  summon: {
+    name: 'dealer:summon', windup: 0.9, fire: 0.4,
+    start: ({ w, api, e }) => {
+      for (let i = 0; i < 3 + phase(e) && living(w) <= BOSS.maxAdds; i++) spawnAdd(w, api, 'chip', 13, e);
+    },
+  },
+  riffle: {
+    name: 'dealer:riffle', windup: 0.8, fire: 2.4,
+    start: ({ w, e }) => void aimed(w, e),
+    // Two streams close in from both flanks; the wedge between them is the safe place.
+    tick: ({ w, api, e }) => volleys(e, 0.12, 20, (k) => {
+      const spread = 1.5 - (k / 20) * 1.1;
+      shoot(w, api, e.x, e.y, e.angle - spread, 185, 'card', 8);
+      shoot(w, api, e.x, e.y, e.angle + spread, 185, 'card', 8);
+    }),
+  },
+};
+
+function spiral(c: Ctx, arms: number, interval: number, count: number, turn: number, speed: number, kind: Bullet['kind']): void {
+  const { w, api, e } = c;
+  volleys(e, interval, count, (k) => {
+    for (let i = 0; i < arms; i++) shoot(w, api, e.x, e.y, e.angle + (i / arms) * TAU + k * turn, speed, kind);
+  });
+}
+
+const DIE: Record<string, Pattern> = {
+  f1: {
+    name: 'snakeEyes:bite', windup: 0.8, fire: 1.4,
+    tick: ({ w, api, e }) => volleys(e, 0.12, 10, (k) => void shoot(w, api, e.x, e.y, aimed(w, e) + Math.sin(k * 1.1) * 0.22, 205, 'shard')),
+  },
+  f2: { name: 'snakeEyes:dash', windup: 0.7, fire: 0.45, dashes: 2 },
+  f3: {
+    name: 'snakeEyes:trips', windup: 0.75, fire: 1.7,
+    tick: ({ w, api, e }) => volleys(e, 0.55, 3, () => {
+      const a = aimed(w, e);
+      for (const side of [-0.6, 0, 0.6]) fan(w, api, e, a + side, 3, 0.11, 175, 'shard', 7);
+    }),
+  },
+  f4: {
+    name: 'snakeEyes:cross', windup: 0.8, fire: 2.2,
+    tick: (c) => spiral(c, 4, 0.18, 11 + phase(c.e), c.e.id % 2 ? 0.13 : -0.13, 160, 'pellet'),
+  },
+  f5: {
+    name: 'snakeEyes:five', windup: 0.8, fire: 1.8,
+    tick: ({ w, api, e }) => volleys(e, 0.7, 2 + (phase(e) > 0 ? 1 : 0), (k) => {
+      const g = e.angle + k * 0.6;
+      ring(w, api, e, 22, 150, k * 0.14, 'pellet', [g, g + Math.PI], 0.9);
+    }),
+  },
+  f6: {
+    name: 'snakeEyes:boxcars', windup: 0.9, fire: 2.2,
+    tick: (c) => spiral(c, 6, 0.3, 7, c.e.id % 2 ? 0.21 : -0.21, 140, 'shard'),
+  },
+  snake: {
+    name: 'snakeEyes:snake', windup: 1.1, fire: 3,
+    start: ({ w, e }) => void aimed(w, e),
+    // Rings with one slowly turning doorway, which begins on the player's side.
+    tick: ({ w, api, e }) => volleys(e, 0.7, 4, (k) => ring(w, api, e, 30, 135, 0, 'shard', [e.angle + k * (e.id % 2 ? 0.35 : -0.35)], 1)),
+  },
+};
+
+type Side = 0 | 1 | 2 | 3;
+/** A line of bullets along one edge, moving inwards, with a single doorway at `gap` along the edge. */
+function wall(c: Ctx, side: Side, gap: number): void {
+  const { w, api } = c;
+  const vertical = side < 2;
+  const len = vertical ? w.arena.h : w.arena.w;
+  for (let s = 10; s < len; s += 34) {
+    if (Math.abs(s - gap) < 85) continue;
+    const x = vertical ? (side === 0 ? 8 : w.arena.w - 8) : s;
+    const y = vertical ? s : side === 2 ? 8 : w.arena.h - 8;
+    shoot(w, api, x, y, [0, Math.PI, Math.PI / 2, -Math.PI / 2][side]!, 160, 'shard', 7, 11);
+  }
+}
+
+function gridLines(c: Ctx, vertical: boolean): void {
+  const { w, api, e } = c;
+  const across = vertical ? w.arena.w : w.arena.h;
+  const along = vertical ? w.arena.h : w.arena.w;
+  for (let p = range(w, 60, 200); p < across - 40; p += 340) {
+    const gap = range(w, 90, along - 90);
+    for (let s = 14; s < along; s += 36) {
+      if (Math.abs(s - gap) < 80) continue;
+      const at = vertical ? { x: p, y: s } : { x: s, y: p };
+      if (dist(at, w.player) < 75) continue;
+      // Life covers the hang plus roughly one line spacing of drift.
+      hang(e, shoot(w, api, at.x, at.y, 0, 0, 'slug', 7, 3.6));
+    }
+  }
+}
+
+const SUITS: readonly { s: Suit; name: string }[] = [
+  { s: 'S', name: 'Spades' }, { s: 'H', name: 'Hearts' }, { s: 'D', name: 'Diamonds' }, { s: 'C', name: 'Clubs' },
+];
+const BANNABLE: readonly { h: HandType; name: string }[] = [
+  { h: 'high', name: 'High Card' }, { h: 'pair', name: 'Pair' }, { h: 'twoPair', name: 'Two Pair' },
+  { h: 'three', name: 'Three of a Kind' }, { h: 'straight', name: 'Straight' }, { h: 'flush', name: 'Flush' },
+];
+
+function setRule(w: World, rule: HouseRule | null): void {
+  if (!rule && !w.rule) return;
+  w.rule = rule;
+  w.events.push({ t: 'rule', rule });
+}
+export const clearRule = (w: World): void => setRule(w, null);
+
+function imposeRule(w: World, e: Enemy): void {
+  const t = BOSS.rule.duration;
+  if (chance(w, 0.5)) {
+    const { s, name } = pick(w, SUITS);
+    setRule(w, { id: `ban-${s}`, name: `${name} are banned`, text: `${name} do not score.`, t, bannedSuit: s });
+  } else {
+    const { h, name } = pick(w, BANNABLE);
+    setRule(w, { id: `ban-${h}`, name: `No ${name}`, text: `${name} is banned at this table.`, t, bannedHand: h });
+  }
+  e.data.ruleT = t;
+}
+
+const HOUSE: Record<string, Pattern> = {
+  edict: { name: 'house:edict', windup: 1.2, fire: 0.4, start: ({ w, e }) => imposeRule(w, e) },
+  roulette: {
+    name: 'house:roulette', windup: 0.9, fire: 3,
+    start: ({ w, e }) => {
+      e.data.turn = chance(w, 0.5) ? 1 : -1;
+    },
+    tick: (c) => spiral(c, 4 + (phase(c.e) > 1 ? 1 : 0), 0.17, 17, c.e.data.turn! * 0.16, 155, 'pellet'),
+  },
+  shuffle: {
+    name: 'house:shuffle', windup: 0.8, fire: 2,
+    tick: ({ w, api, e }) => volleys(e, 0.55, 3, (k) => fan(w, api, e, aimed(w, e) + (k % 2 ? 0.095 : -0.095), 13, 0.19, 178)),
+  },
+  wall: {
+    name: 'house:wall', windup: 1, fire: 3.8,
+    start: ({ w, e }) => {
+      // Always from the edge farthest from the player, so it is seen coming.
+      const far: [Side, number][] = [[0, w.player.x], [1, w.arena.w - w.player.x], [2, w.player.y * 1.6], [3, (w.arena.h - w.player.y) * 1.6]];
+      e.data.side = far.sort((a, b) => b[1] - a[1])[0]![0];
+      e.data.gap = e.data.side < 2 ? w.player.y : w.player.x;
+    },
+    tick: (c) => {
+      const { w, e } = c;
+      volleys(e, 1.3, 3, () => {
+        const len = e.data.side! < 2 ? w.arena.h : w.arena.w;
+        // The doorway only shifts as far as the player can run between walls.
+        e.data.gap = clamp(e.data.gap! + range(w, -210, 210), 100, len - 100);
+        wall(c, e.data.side as Side, e.data.gap);
+      });
+    },
+  },
+  grid: {
+    name: 'house:grid', windup: 0.9, fire: 4.6,
+    start: ({ w, e }) => {
+      e.data.turn = chance(w, 0.5) ? 1 : -1;
+      e.data.launched = 0;
+    },
+    tick: (c) => {
+      const { w, e } = c;
+      volleys(e, 2.2, 2, (k) => gridLines(c, k === 0));
+      const due = e.data.launched! * 2.2 + 1.1;
+      if (e.data.launched! < 2 && e.data.clock! >= due) {
+        const dir = (e.data.launched === 0 ? 0 : Math.PI / 2) + (e.data.turn! > 0 ? 0 : Math.PI);
+        launch(w, e, () => dir, 130);
+        e.data.launched!++;
+      }
+    },
+  },
+  summon: {
+    name: 'house:summon', windup: 1, fire: 0.4,
+    start: ({ w, api, e }) => {
+      const elites = w.enemies.filter((o) => !o.dead && !o.boss && o.elite).length;
+      for (let i = elites; i < Math.min(2, phase(e)); i++) {
+        const kind = pick(w, ['bouncer', 'shark', 'collector', 'croupier'] as const);
+        spawnAdd(w, api, kind, 30, e, [pick(w, ['swift', 'armoured', 'splitting', 'volatile'] as const)]);
+      }
+    },
+  },
+  jackpot: {
+    name: 'house:jackpot', windup: 1.1, fire: 3.4,
+    tick: (c) => {
+      const { w, api, e } = c;
+      if (e.data.clock! >= (e.data.rings ?? 0) * 1.1 && (e.data.rings ?? 0) < 3) {
+        const k = e.data.rings ?? 0;
+        const g = angleTo(e, w.player) + (k % 2 ? 0.5 : -0.5);
+        ring(w, api, e, 34, 130, 0, 'card', [g, g + Math.PI], 0.8);
+        e.data.rings = k + 1;
+      }
+      spiral(c, 2, 0.14, 22, 0.29, 185, 'pellet');
+    },
+    start: ({ e }) => {
+      e.data.rings = 0;
+    },
+  },
+};
+
+const DEALER_DECK = [['fan', 'rings', 'dealt'], ['fan', 'rings', 'dealt', 'riffle', 'summon'], ['fan', 'rings', 'dealt', 'riffle', 'summon']];
+const HOUSE_DECK = [['roulette', 'shuffle', 'wall'], ['roulette', 'shuffle', 'wall', 'grid', 'summon'], ['roulette', 'wall', 'grid', 'jackpot', 'summon']];
+const DECKS: Record<BossKind, Record<string, Pattern>> = { dealer: DEALER, snakeEyes: DIE, house: HOUSE };
+
+// ---------- Behaviour ----------
+
+export function initBoss(w: World, e: Enemy): void {
+  const s = BOSS_STATS[e.kind as BossKind];
+  e.boss = true;
+  e.r = s.r;
+  e.maxHp = e.hp = Math.round(s.hp * (1 + SCALE.hpPerStake * w.run.stake));
+  e.data.phase = 0;
+  e.data.ruleCd = 7;
+  enter(e, 'spawn', AI.spawnT);
+}
+
+export function bossDeath(w: World, api: CombatApi, e: Enemy): void {
+  const other = w.enemies.some((o) => o !== e && o.boss && !o.dead);
+  if (other) return;
+  api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
+  if (e.kind === 'house') clearRule(w);
+}
+
+const partnerOf = (w: World, e: Enemy): Enemy | undefined => w.enemies.find((o) => o.id === e.data.partner && !o.dead);
+
+function phaseFor(w: World, e: Enemy): number {
+  const f = e.hp / e.maxHp;
+  if (e.kind === 'snakeEyes') return !partnerOf(w, e) ? 2 : f < BOSS.snake.secondPhase ? 1 : 0;
+  return BOSS.phases.filter((t) => f <= t).length;
+}
+
+const haste = (e: Enemy): number =>
+  e.kind === 'snakeEyes' && phase(e) === 2 ? BOSS.snake.enrageHaste : BOSS.phaseHaste[phase(e)]!;
+
+function begin(c: Ctx, id: string): void {
+  const { w, e } = c;
+  const p = DECKS[e.kind as BossKind][id]!;
+  e.data.pattern = Object.keys(DECKS[e.kind as BossKind]).indexOf(id);
+  e.data.dashes = p.dashes ?? 0;
+  aimed(w, e);
+  enter(e, 'windup', Math.max(0.7, p.windup));
+  telegraph(w, e, p.name);
+}
+
+const patternOf = (e: Enemy): Pattern => Object.values(DECKS[e.kind as BossKind])[e.data.pattern!]!;
+
+function choose(c: Ctx): void {
+  const { w, e } = c;
+  if (e.kind === 'house' && !w.rule && e.data.ruleCd! <= 0) return begin(c, 'edict');
+  const deck = (e.kind === 'house' ? HOUSE_DECK : DEALER_DECK)[phase(e)]!;
+  const ids = Object.keys(DECKS[e.kind as BossKind]);
+  const fresh = deck.filter((id) => ids.indexOf(id) !== e.data.pattern);
+  begin(c, pick(w, fresh));
+}
+
+/** The lower-numbered die rolls for both, once both are ready. */
+function roll(c: Ctx): void {
+  const { w, e } = c;
+  const mate = partnerOf(w, e);
+  if (mate && (mate.id < e.id || mate.state !== 'idle' || mate.stateT > 0)) return;
+  const dice = mate ? [e, mate] : [e];
+  e.data.since = (e.data.since ?? 0) + 1;
+  const forced = e.data.since >= BOSS.snake.signatureEvery || chance(w, BOSS.snake.signatureChance);
+  const faces = dice.map(() => (forced ? 1 : int(w, 1, 6)));
+  const signature = faces.every((f) => f === 1) && (mate !== undefined || forced);
+  if (signature) e.data.since = 0;
+  dice.forEach((die, i) => {
+    die.data.face = faces[i]!;
+    begin({ ...c, e: die }, signature ? 'snake' : `f${faces[i]}`);
+  });
+}
+
+function drift(c: Ctx): void {
+  const { w, e } = c;
+  const speed = BOSS_STATS[e.kind as BossKind].speed;
+  if (e.kind === 'house') return steer(w, e, w.arena.w / 2, w.arena.h * 0.32, speed);
+  const keep = e.kind === 'dealer' ? 330 : 250;
+  // Circle the player at a comfortable distance; the two dice take opposite ways round.
+  const a = angleTo(w.player, e) + (e.id % 2 ? 0.45 : -0.45);
+  steer(w, e, clamp(w.player.x + Math.cos(a) * keep, e.r, w.arena.w - e.r), clamp(w.player.y + Math.sin(a) * keep, e.r, w.arena.h - e.r), speed);
+}
+
+export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void {
+  const c: Ctx = { w, api, e, dt };
+  if (e.state === 'spawn') enter(e, 'idle', BOSS.introIdle);
+
+  if (e.kind === 'house') {
+    if (w.rule) {
+      e.data.ruleT = (e.data.ruleT ?? w.rule.t) - dt;
+      w.rule.t = Math.max(0, e.data.ruleT);
+      if (e.data.ruleT <= 0) {
+        clearRule(w);
+        e.data.ruleCd = BOSS.rule.cooldown;
+      }
+    } else e.data.ruleCd! -= dt;
+  }
+
+  const next = phaseFor(w, e);
+  if (next > phase(e)) {
+    e.data.phase = next;
+    e.data.hung = 0;
+    w.events.push({ t: 'bossPhase', phase: next + 1 });
+    api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
+    stop(e);
+    enter(e, 'recover', BOSS.phaseRecover);
+    return;
+  }
+
+  e.stateT -= dt;
+  if (e.state === 'idle') {
+    drift(c);
+    if (e.stateT > 0) return;
+    if (e.kind === 'snakeEyes') roll(c);
+    else choose(c);
+  } else if (e.state === 'windup') {
+    stop(e);
+    const p = patternOf(e);
+    // Aim follows the player, then holds still for the last moment so it can be sidestepped.
+    if (e.stateT > 0.25) aimed(w, e);
+    if (e.stateT > 0) return;
+    e.data.clock = 0;
+    e.data.step = 0;
+    enter(e, p.dashes ? 'dash' : 'fire', p.fire);
+    p.start?.(c);
+  } else if (e.state === 'fire') {
+    stop(e);
+    e.data.clock! += dt;
+    patternOf(e).tick?.(c);
+    if (e.stateT <= 0) enter(e, 'recover', BOSS.recover * haste(e));
+  } else if (e.state === 'dash') {
+    e.vx = Math.cos(e.angle) * 520;
+    e.vy = Math.sin(e.angle) * 520;
+    if (e.stateT > 0) return;
+    stop(e);
+    ring(w, api, e, 10 + phase(e) * 2, 145, e.angle, 'shard');
+    e.data.dashes!--;
+    if (e.data.dashes! > 0) {
+      enter(e, 'windup', 0.7);
+      telegraph(w, e, 'snakeEyes:dash');
+    } else enter(e, 'recover', BOSS.recover * haste(e));
+  } else {
+    stop(e);
+    if (e.stateT <= 0) enter(e, 'idle', BOSS.idle * haste(e));
+  }
+}
