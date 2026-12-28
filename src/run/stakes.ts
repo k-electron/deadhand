@@ -10,7 +10,7 @@ export interface Stake {
 
 export const STAKES: readonly Stake[] = [
   { level: 0, name: 'Friendly Game', text: 'No extra rules.' },
-  { level: 1, name: 'Short Change', text: 'You earn 20% less gold.', mods: { goldMult: -0.2 } },
+  { level: 1, name: 'Short Change', text: 'You earn 20% less gold. From here up, each stake also toughens enemies.', mods: { goldMult: -0.2 } },
   { level: 2, name: 'House Prices', text: 'Everything in the shop costs 25% more.' },
   { level: 3, name: 'Restless', text: 'The world moves at 8% speed, not 4%, while you stand still.', mods: { idleTime: 0.04 } },
   { level: 4, name: 'Thin Blood', text: 'You start with 1 less maximum health.' },
