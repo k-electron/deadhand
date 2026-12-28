@@ -58,7 +58,7 @@ function world(act: 1 | 2 | 3 = 1): World {
 }
 
 function preview(w: World, type: HandType): void {
-  w.hand.preview = { type, scoring: [], chips: 10, mult: 2, damage: 20, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [] };
+  w.hand.preview = { type, scoring: [], chips: 10, mult: 2, damage: 20, hit: 14, critHit: 28, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [] };
 }
 
 function obstacles(w: World): void {
@@ -245,7 +245,7 @@ function hits(w: World, n: number, damage = 240): GameEvent[] {
 }
 function handPlayed(type: HandType, suit: Suit, w: World, angle: number): GameEvent {
   const scoring = [card(10, suit), card(11, suit), card(12, suit), card(13, suit), card(14, suit)];
-  return { t: 'handPlayed', x: w.player.x, y: w.player.y, angle, score: { type, scoring, chips: 100, mult: 8, damage: 800, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [] } };
+  return { t: 'handPlayed', x: w.player.x, y: w.player.y, angle, score: { type, scoring, chips: 100, mult: 8, damage: 800, hit: 560, critHit: 1120, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [] } };
 }
 
 const settings: Settings = { master: 1, music: 1, sfx: 1, shake: 0, reducedMotion: false, bigSuits: false, damageNumbers: true };

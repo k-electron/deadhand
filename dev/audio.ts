@@ -224,7 +224,7 @@ const audio = createAudio(settings);
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const score = (type: HandScore['type']): HandScore => ({
-  type, scoring: [], chips: 10, mult: 2, damage: 20, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [],
+  type, scoring: [], chips: 10, mult: 2, damage: 20, hit: 14, critHit: 28, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [],
 });
 const card = { id: 1, rank: 14 as const, suit: 'S' as const, foil: null };
 const at = { x: 0, y: 0 };

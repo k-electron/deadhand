@@ -15,24 +15,28 @@ Protect this in every decision.
 - Select up to 5 cards, play them toward the cursor. Playing a hand forces a 0.22s burst of full-speed time.
 - Discard selected cards: 4 discard charges per room, +1 per 8 kills.
 - "Best hand" key auto-selects the strongest hand available. No penalty; it keeps the game approachable.
-- Damage = (base chips + card chips + bonuses) x mult, x2 on crit. Numbers are meant to get silly by act 3.
+- Score = (base chips + card chips + bonuses) x mult (x the run's damage multiplier), x2 on crit. Each projectile or
+  blow deals the hand's share of that score, and nothing is hidden: the preview, the codex and every Trick show the
+  share, the damage a hit and the number of hits. Numbers are meant to get silly by act 3.
+- **No rattling off single cards:** from Act 2, a High Card thrown straight after a High Card in the same room deals
+  half. The preview says so before the throw. The Needle lifts it.
 
-### Hands (chips x mult at level 1; each Trick level adds the bracket)
-| Hand | Base | Attack |
-|---|---|---|
-| High Card | 6 x1 (+8,+1) | One thrown card, pierces 1 |
-| Pair | 12 x2 (+10,+1) | Two homing cards |
-| Two Pair | 24 x3 (+14,+1) | Four cards that ricochet between enemies |
-| Three of a Kind | 32 x4 (+16,+1) | Wide shotgun cone |
-| Straight | 44 x6 (+20,+2) | Rail beam across the arena, pierces everything |
-| Flush | 46 x6 (+18,+2) | Expanding nova around you, clears bullets |
-| Full House | 54 x7 (+22,+2) | Drops a House turret for 8s |
-| Four of a Kind | 70 x10 (+26,+3) | Four meteors on the target area |
-| Straight Flush | 120 x14 (+36,+4) | Sweeping beam for 2.5s |
-| Royal Flush | 160 x20 (+45,+5) | Everything on screen is hit, bullets wiped |
-| Five of a Kind | 150 x20 (+40,+4) | Black hole that drags enemies in, then bursts |
+### Hands (chips x mult at level 1; each Trick level adds the bracket; share of the score each hit deals)
+| Hand | Base | Each hit | Attack |
+|---|---|---|---|
+| High Card | 6 x1 (+8,+1) | 65% | One thrown card, pierces 1 |
+| Pair | 12 x2 (+10,+1) | 70%, 2 | Two homing cards |
+| Two Pair | 24 x3 (+14,+1) | 40%, 4 | Four cards that ricochet between enemies |
+| Three of a Kind | 32 x4 (+16,+1) | 28% a pellet | Wide shotgun cone |
+| Straight | 44 x6 (+20,+2) | 75% | Rail beam across the arena, pierces everything |
+| Flush | 46 x6 (+18,+2) | 60% | Expanding nova around you, clears bullets |
+| Full House | 54 x7 (+22,+2) | 12%, 27 shots | Drops a House turret for 8s |
+| Four of a Kind | 70 x10 (+26,+3) | 50%, 4 | Four meteors on the target area |
+| Straight Flush | 120 x14 (+36,+4) | 35%, 2 passes | Sweeping beam for 2.5s |
+| Royal Flush | 160 x20 (+45,+5) | 70% | Everything on screen is hit, bullets wiped |
+| Five of a Kind | 150 x20 (+40,+4) | 80% burst, and 8 pulls | Black hole that drags enemies in, then bursts |
 
-Per-target damage is scaled per attack: see `HAND_SPECS`.
+The shares live in `HAND_SPECS`; `tests/preview.test.ts` holds every hand to the number shown.
 
 ### Suits (each *scoring* card)
 - **Spades**: +8% crit chance for that hand.
@@ -61,7 +65,9 @@ survive a Debt of world time. The map says which before the room is chosen.
 
 ## Pacing
 - The first act ramps from two gentle waves to four full ones. No hidden difficulty: enemies never scale with how well you play.
-- The Dealer hands a little health back when he changes game.
+- The first act's boss hands health back each time it changes game.
+- A competent player should take about a minute over an act 1 boss, a minute and a half to two over act 2's, and two
+  to two and a half over the House. The first boss is long rather than dense, so a beginner has time to read it.
 - A boss left alone for 150s world time starts piling on staff.
 
 ## Marked doors and last orders
@@ -90,7 +96,9 @@ One seed, character and House Law for everyone, chosen from the player's own cal
 server. Stake 0, nothing bought, ends at the House. The best result of each week is kept (30 weeks).
 
 ## Run
-3 acts. Each act is a branching map of 6 rows and then a boss: fight, elite, shop, rest, event, treasure.
+3 acts. Each act is a branching map of 6 rows and then a boss: fight, elite, shop, rest, event, treasure. Paths step
+one column at a time and never cross, so most rooms offer two or three ways on; the kinds are dealt so that those
+usually differ. Elites sit on the third and fifth rows and are never the only way forward.
 After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites always give a vice. 20-30 minutes a run.
 - **Vices** (relics, max 6 slots; sell in shops): the build-defining part. 54, some locked behind contracts, plenty that change *how* you play.
 - **Tricks**: level up one hand type.
@@ -98,7 +106,7 @@ After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites a
 - **Characters**: Gunslinger (balanced), Card Counter (short deck: no 2-5, fewer hp), Widow (all hearts and spades),
   Cheat (starts with Wild cards, one fewer discard), and two who change the rules:
   - **Undertaker:** the deck barely deals (1 card per 1.6s). Kills draw a card; elites and bosses pay one for each
-    slice of health taken off them; discards are replaced at once.
+    slice of health taken off them (every 8% of a boss); discards are replaced at once.
   - **Dealer's Daughter:** 3 health. A hit costs gold (40, plus 20 an act) instead of health while she can pay.
 - **Stakes** 0-7: ascension modifiers, unlocked by winning.
 - **Between runs** (`OUTER_LOOP.md`): contracts, mastery, decks and side-grades, sidearms, the Parlour.

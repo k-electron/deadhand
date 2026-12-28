@@ -5,7 +5,9 @@ import { HISTORY_KEPT } from '../../run/save';
 import { sidearmById } from '../../run/sidearms';
 import { VICES } from '../../run/vices';
 import { ENEMY_INFO } from '../../sim/enemies';
-import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
+import { TUNING } from '../../sim/config';
+import { biteDamage, HAND_ORDER, HAND_SPECS, HOLE_BITES, hitOf } from '../../sim/hands';
+import { playerStats } from '../../run/stats';
 import type { Card, HandType, Rank, Suit } from '../../shared/types';
 import { CardFace } from '../card';
 import { useUi } from '../context';
@@ -39,10 +41,12 @@ const SUIT_HELP: [Suit, string][] = [
 
 function Hands() {
   const { game } = useUi();
-  const levels = game.run.value?.handLevels;
+  const run = game.run.value;
+  const levels = run?.handLevels;
+  const damageMult = run ? playerStats(run).damageMult : 1;
   return (
     <>
-      <p class="note">Damage is (hand chips + card chips) × mult. A crit doubles it.</p>
+      <p class="note">(Hand chips + card chips) × mult, then each hit takes its hand’s share of that: the number is what one enemy loses. A crit multiplies it by {run ? Math.round(playerStats(run).critMult * 10) / 10 : 2}.</p>
       <ul class="suit-help" aria-label="What each scoring suit does">
         {SUIT_HELP.map(([suit, text]) => <li key={suit}><SuitIcon suit={suit} />{text}</li>)}
       </ul>
@@ -50,16 +54,28 @@ function Hands() {
         {HAND_ORDER.map((hand) => {
           const spec = HAND_SPECS[hand];
           const level = levels?.[hand] ?? 1;
+          const chips = spec.chips + (level - 1) * spec.levelChips;
+          const mult = spec.mult + (level - 1) * spec.levelMult;
+          const share = `${Math.round(spec.share * 100)}%`;
+          const hit = hitOf(chips, mult, spec.share, damageMult);
           return (
             <li key={hand} class="sheet hand-row" tabIndex={0}>
               <h2><Cut text={spec.name} /></h2>
               <span class="example" aria-hidden="true">{example(hand).map((c) => <CardFace key={c.id} card={c} />)}</span>
               <span class="score">
-                <b class="chips"><Cut text={spec.chips + (level - 1) * spec.levelChips} /></b>
+                <b class="chips"><Cut text={chips} /></b>
                 <Cut text="×" />
-                <b class="mult"><Cut text={spec.mult + (level - 1) * spec.levelMult} /></b>
+                <b class="mult"><Cut text={mult} /></b>
               </span>
-              <p>{spec.attack}<small>Level {level}. Each Trick adds +{spec.levelChips} chips, +{spec.levelMult} mult.</small></p>
+              <p>
+                {spec.attack}
+                <small>
+                  Each hit is {share} of chips × mult{damageMult === 1 ? '' : ` × ${Math.round(damageMult * 100) / 100}`}; {spec.hits} {spec.unit}
+                  {hand === 'five' ? ` and ${HOLE_BITES} pulls of ${biteDamage(hit)}` : ''}.
+                  {hand === 'high' && ` From Act ${TUNING.score.repeatFromAct}, one thrown straight after another High Card deals ${Math.round(TUNING.score.repeatHigh * 100)}%: play something else in between, or hold the Needle.`}
+                  {' '}Level {level}: {hit} a hit before cards and vices. Each Trick adds +{spec.levelChips} chips, +{spec.levelMult} mult.
+                </small>
+              </p>
             </li>
           );
         })}

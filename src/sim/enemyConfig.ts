@@ -59,8 +59,8 @@ export const bulletScale = (stake: number): number => 1 + SCALE.bulletPerStake *
 
 /** Boss hp is set per act rather than by depth; only stakes raise it. */
 export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number }> = {
-  dealer: { r: 46, hp: 8000, speed: 80 },
-  pilot: { r: 46, hp: 8000, speed: 70 },
+  dealer: { r: 46, hp: 17000, speed: 80 },
+  pilot: { r: 46, hp: 17000, speed: 70 },
   /** Per die. */
   snakeEyes: { r: 40, hp: 42000, speed: 90 },
   /** One body where Snake Eyes has two. */
@@ -82,7 +82,7 @@ export const BEYOND = {
 /** The two characters who play by other rules. */
 export const CHARACTER_RULES = {
   /** Cards for a kill. Elites and bosses also pay one for each share of their health taken off them. */
-  undertaker: { kill: 1, eliteShare: 0.15, bossShare: 0.012 },
+  undertaker: { kill: 1, eliteShare: 0.15, bossShare: 0.08 },
   /** Gold a hit costs the Daughter instead of health, by act. */
   heiress: { price: 40, perAct: 20 },
 };
@@ -195,8 +195,8 @@ export const BOSS = {
   /** Idle and recovery are multiplied by this in each successive phase. */
   phaseHaste: [1, 0.85, 0.7],
   /** Per boss: the Dealer is the first one anybody meets, so it leaves long gaps between its deals. */
-  idle: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3, founder: 0.35 },
-  recover: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7, founder: 0.7 },
+  idle: { dealer: 3, pilot: 3, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3, founder: 0.35 },
+  recover: { dealer: 2.8, pilot: 2.8, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7, founder: 0.7 },
   /** Speed of the first boss's shot, in place of the floor's tempo. */
   dealerTempo: 0.85,
   phaseRecover: 2,
@@ -213,11 +213,11 @@ export const BOSS = {
    * one bigger each time, so a room nobody can finish does not go on for ever.
    */
   patience: 150,
-  /** By act. */
-  addEvery: [18, 8, 8],
-  addCount: [2, 4, 4],
+  /** By act. The first boss sends few: its fight is long enough to learn without a crowd in it. */
+  addEvery: [90, 8, 8],
+  addCount: [1, 4, 4],
   /** Health the first boss hands back each time it changes its game: it forgives a mistake or two. */
-  dealerHeal: 3,
+  dealerHeal: 6,
   rule: { duration: 10, cooldown: 9 },
   /** The Pilot (act 1) and the Bookmaker (act 2), second bosses for those acts. */
   alternates: true,

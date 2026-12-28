@@ -1,7 +1,9 @@
 import { useRef } from 'preact/hooks';
 import { TUNING } from '../../sim/config';
-import { HAND_SPECS } from '../../sim/hands';
-import type { World } from '../../shared/types';
+import { biteDamage, HAND_SPECS, HOLE_BITES } from '../../sim/hands';
+import { overtime } from '../../sim/director';
+import { heartDamage, HEARTS_THROWN } from '../../run/vices';
+import type { HandScore, World } from '../../shared/types';
 import { CardBack, CardFace, cardLabel } from '../card';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
@@ -9,6 +11,7 @@ import { Icon } from '../icons';
 import { cardCursor, cursorShown, device } from '../../game/input';
 import { Key, playPrompt, prompt } from '../prompts';
 import { press, useHud, useHudEffect } from './use-hud';
+import './hand.css';
 
 const num = (n: number): string => (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(1));
 
@@ -46,7 +49,8 @@ export function DrawPile() {
     if (left !== was.left && count.current) count.current.textContent = String(left);
     if (state !== was.state) {
       root.current.dataset.state = state;
-      if (label.current) label.current.textContent = DRAW_LABEL[state];
+      // The Undertaker's cards come from kills; waiting on the deck is not what he should do.
+      if (label.current) label.current.textContent = state === 'stalled' && w.run.character === 'undertaker' ? 'Kill to draw' : DRAW_LABEL[state];
     }
     shown.current = { state, step, left };
   });
@@ -104,13 +108,33 @@ export function Hand({ onFull }: { onFull(): void }) {
   );
 }
 
+/** Everything the preview says about a selection, with what only the room knows (last orders) worked in. */
+function sumUp(w: World, score: HandScore) {
+  const spec = HAND_SPECS[score.type];
+  const late = overtime(w);
+  const hit = Math.round(score.hit * late);
+  const crit = Math.round(score.critHit * late);
+  const hearts = w.run.vices.some((v) => v.id === 'heart_on_back') ? Math.round(heartDamage(score) * late) : 0;
+  const bite = score.type === 'five' ? Math.round(biteDamage(score.hit) * late) : 0;
+  return {
+    spec, hit, crit, hearts, bite,
+    burn: score.burn ? Math.round(score.hit * late * TUNING.damage.burnFraction) : 0,
+    /** Multipliers on top of chips x mult, each written out. */
+    factors: [spec.share, w.player.stats.damageMult, score.repeat ?? 1, late].filter((f, i) => i === 0 || f !== 1),
+    times: `× ${spec.hits} ${spec.unit}${bite ? ` +${HOLE_BITES}×${num(bite)}` : ''}`,
+  };
+}
+
+const factor = (f: number, i: number): string => (i === 0 ? `${Math.round(f * 100)}%` : String(Math.round(f * 100) / 100));
+
 export function Preview() {
   const { game } = useUi();
   const key = useHud((w) => {
     const p = w.hand.preview;
     if (!p) return '';
     const banned = w.rule?.bannedHand === p.type;
-    return [p.type, p.chips, p.mult, p.damage, p.critChance, p.gold, p.blood, w.hand.selected.join('.'), banned].join('|');
+    const s = sumUp(w, p);
+    return [p.type, p.chips, p.mult, s.hit, s.crit, s.hearts, s.factors.join(), p.critChance, p.gold, p.blood, w.hand.selected.join('.'), banned].join('|');
   }, '');
   if (!key.value) return null;
   const world = game.hud.peek()?.world;
@@ -118,24 +142,27 @@ export function Preview() {
   if (!world || !score) return null;
   const level = world.run.handLevels[score.type];
   const banned = world.rule?.bannedHand === score.type;
-  const name = HAND_SPECS[score.type].name;
+  const s = sumUp(world, score);
+  const critChance = Math.round(score.critChance * 100);
 
   return (
     <div
-      key={`${score.type}|${score.damage}`}
+      key={`${score.type}|${s.hit}`}
       class={`preview${banned ? ' banned' : ''}`}
       role="status"
-      aria-label={`${name}, level ${level}: ${num(score.chips)} chips times ${num(score.mult)} is ${num(score.damage)} damage${banned ? '. Banned by the House' : ''}`}
+      aria-label={`${s.spec.name}, level ${level}: ${num(score.chips)} chips times ${num(score.mult)}, times ${s.factors.map(factor).join(', times ')}, is ${num(s.hit)} damage a hit, ${s.spec.hits} ${s.spec.unit}${s.bite ? ` and ${HOLE_BITES} pulls of ${num(s.bite)}` : ''}. ${critChance}% to crit for ${num(s.crit)}${s.hearts ? `. Plus ${HEARTS_THROWN} hearts of ${num(s.hearts)}` : ''}${score.repeat ? `. A High Card straight after a High Card: ${Math.round(score.repeat * 100)}%` : ''}${banned ? '. Banned by the House' : ''}`}
     >
       <div class="preview-name" aria-hidden="true">
-        <Cut text={name} />
+        <Cut text={s.spec.name} />
         <small>
           {banned ? 'Banned by the House' : (
             <>
-              Lv {level} · crit {Math.round(score.critChance * 100)}%
+              {score.repeat ? <b class="repeat">High Card again: {Math.round(score.repeat * 100)}% · </b> : null}
+              Lv {level} · crit {critChance}%: {num(s.crit)}
               {score.gold > 0 && ` · +${score.gold} gold`}
               {score.blood > 0 && ` · +${score.blood} blood`}
-              {score.burn && ' · burns'}
+              {s.burn > 0 && ` · burns +${num(s.burn)}`}
+              {s.hearts > 0 && ` · ${HEARTS_THROWN} hearts × ${num(s.hearts)}`}
             </>
           )}
         </small>
@@ -144,7 +171,8 @@ export function Preview() {
         <span class="chips"><Cut text={num(score.chips)} /></span>
         <Cut text="×" class="times" />
         <span class="mult"><Cut text={num(score.mult)} /></span>
-        <span class="total"><Cut text={num(score.damage)} /><small>damage</small></span>
+        <span class="share">{s.factors.map((f, i) => `× ${factor(f, i)}`).join(' ')}</span>
+        <span class="total"><b><Cut text={num(s.hit)} /></b><em>{s.times}</em></span>
       </div>
     </div>
   );

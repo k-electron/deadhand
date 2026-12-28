@@ -17,8 +17,13 @@ export interface HandScore {
   scoring: Card[];
   chips: number;
   mult: number;
-  /** chips * mult, before crit and per-attack scaling. */
+  /** chips * mult * the run's damage multiplier: the hand's score, before crit. */
   damage: number;
+  /** What each projectile or blow of the attack deals: `damage` times the hand's share. */
+  hit: number;
+  critHit: number;
+  /** Set on a High Card thrown straight after another: the share of its score it deals, already in the figures. */
+  repeat?: number;
   critChance: number;
   /** Size multiplier for the attack, 1 = normal. */
   area: number;
@@ -262,6 +267,8 @@ export interface HandState {
   drawBlocked: boolean;
   discardsLeft: number;
   discardKills: number;
+  /** The last hand thrown in this room. */
+  last?: HandType;
   /** Score of the current selection, or null. Recomputed on change. */
   preview: HandScore | null;
 }

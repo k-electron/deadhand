@@ -131,6 +131,7 @@ export function playSelected(w: World, api: CombatApi, aim: { x: number; y: numb
   h.cards = held;
   h.selected = [];
   h.drawTimer = -TUNING.hand.playPause;
+  h.last = score.type;
   for (const card of played) {
     if (score.shattered.includes(card.id)) {
       w.run.deck = w.run.deck.filter((c) => c.id !== card.id);

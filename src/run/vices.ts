@@ -1,7 +1,7 @@
 // Vices: the relics that make a build. Data first: add an entry to VICES and it is live everywhere.
 // Score hooks run for previews too, so they only read. Per-room memory lives in WeakMaps keyed by
 // the World (it dies with the room); `self.n` is the one counter that is saved with the run.
-import type { Card, Rank, Suit, World } from '../shared/types';
+import type { Card, HandScore, Rank, Suit, World } from '../shared/types';
 import type { Rarity, ScoreCtx, ViceDef, ViceHooks } from '../sim/api';
 import { TUNING } from '../sim/config';
 
@@ -32,6 +32,11 @@ const shout = (w: World, viceId: string, text?: string): void => {
 
 /** Hush Money's push, in px per second at the start. */
 const HUSH_SHOVE = 520;
+
+export const HEARTS_THROWN = 5;
+/** What each of Heart on Your Back's hearts deals for this hand, or 0 when it throws none. The preview shows it. */
+export const heartDamage = (score: Pick<HandScore, 'scoring' | 'damage'>): number =>
+  (score.scoring.some((c) => isSuit(c, 'H')) ? Math.round(score.damage * 0.4) : 0);
 
 const HAND_BIT = {
   high: 0, pair: 1, twoPair: 2, three: 3, straight: 4, flush: 5, fullHouse: 6, four: 7, straightFlush: 8, royal: 9, five: 10,
@@ -248,7 +253,7 @@ const STYLE: Vice[] = [
     },
   }),
   vice('hired_gun', 'Hired Gun', 'uncommon', 'bullet',
-    'After you play a hand, each sidearm shot deals 4% of that hand\'s damage for the rest of the room (never less than normal).', {
+    'After you play a hand, each sidearm shot deals 4% of its chips × mult for the rest of the room (never less than normal).', {
     handPlayed(w, _api, score) {
       const base = baseGun.get(w) ?? w.player.stats.gunDamage;
       baseGun.set(w, base);
@@ -293,14 +298,15 @@ const RARE: Vice[] = [
     score(c) { if (c.type === 'flush') c.chips += 30; },
   }),
   vice('heart_on_back', 'Heart on Your Back', 'rare', 'H',
-    'A hand with a scoring Heart also throws 5 hearts that seek enemies, each dealing 40% of its damage.', {
+    'A hand with a scoring Heart also throws 5 hearts that seek enemies, each dealing 40% of its chips × mult.', {
     handPlayed(w, api, score) {
-      if (!score.scoring.some((c) => isSuit(c, 'H'))) return;
+      const damage = heartDamage(score);
+      if (!damage) return;
       const shot = TUNING.attack.extra;
-      for (let i = -2; i <= 2; i++) {
+      for (let i = -(HEARTS_THROWN >> 1); i <= HEARTS_THROWN >> 1; i++) {
         api.spawnShot(w, {
           x: w.player.x, y: w.player.y, angle: w.player.aim + Math.PI + i * (Math.PI / 3), speed: shot.speed, r: shot.radius,
-          life: shot.life, kind: 'homing', suit: 'H', pierce: 0, damage: Math.round(score.damage * 0.4),
+          life: shot.life, kind: 'homing', suit: 'H', pierce: 0, damage,
         });
       }
     },
@@ -312,7 +318,7 @@ const RARE: Vice[] = [
     },
   }),
   vice('cutthroat_waltz', 'Cutthroat Waltz', 'rare', 'knife',
-    'Dashing through an enemy cuts it for twice the damage of your last hand (at least 100).', {
+    'Dashing through an enemy cuts it for twice your last hand\'s chips × mult (at least 100).', {
     handPlayed(w, _api, score) { lastHandDamage.set(w, score.damage); },
     dash(w) { waltzed.set(w, new Set()); },
     tick(w, api) {
@@ -349,7 +355,7 @@ const RARE: Vice[] = [
     score(c) { if (c.world) c.mult *= 1 + 0.5 * Math.max(0, c.world.player.maxHp - c.world.player.hp); },
   }),
   vice('needle', 'The Needle', 'rare', 'needle',
-    'High Cards get +40 chips and +4 mult. A kill within 1 world second of one adds a High Card Trick level for the room. Now +{n}.', {
+    'High Cards get +40 chips and +4 mult and can follow each other at full strength. A kill within 1 world second of one adds a High Card Trick level for the room. Now +{n}.', {
     roomStart(_w, _api, self) { self.n = 0; },
     handPlayed(w, _api, score) { if (score.type === 'high') lastHighCard.set(w, w.time); },
     kill(w, _api, _e, self) {
@@ -357,7 +363,7 @@ const RARE: Vice[] = [
       self.n += 1;
       shout(w, 'needle', `High Card +${self.n}`);
     },
-    score(c, self) { if (c.type === 'high') { c.chips += 40 + 8 * self.n; c.mult += 4 + self.n; } },
+    score(c, self) { if (c.type === 'high') { c.chips += 40 + 8 * self.n; c.mult += 4 + self.n; c.repeat = 1; } },
   }),
 ];
 

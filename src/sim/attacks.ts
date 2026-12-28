@@ -4,7 +4,7 @@ import type { Effect, Enemy, HandScore, Shot, Suit, World } from '../shared/type
 import type { CombatApi } from './api';
 import { clampToArena, obstacleAt, segmentDistSq, type Grid } from './collide';
 import { TUNING } from './config';
-import { HAND_SPECS } from './hands';
+import { biteDamage, SWEEPS } from './hands';
 
 const TAU = Math.PI * 2;
 const near: Enemy[] = [];
@@ -75,7 +75,7 @@ export function performHand(w: World, api: CombatApi, score: HandScore, aim: { x
   const p = w.player;
   const A = TUNING.attack;
   const crit = chance(w, score.critChance);
-  const damage = score.damage * HAND_SPECS[score.type].scale * (crit ? p.stats.critMult : 1);
+  const damage = crit ? score.critHit : score.hit;
   const { area, burn } = score;
   const suit = (score.scoring.find((c) => c.foil !== 'wild') ?? score.scoring[0])?.suit ?? null;
   const angle = p.aim;
@@ -293,6 +293,12 @@ function beamHits(w: World, api: CombatApi, f: Effect): void {
     if (!targetable(e) || segmentDistSq(e.x, e.y, f.x, f.y, x2, y2) > (f.r + e.r) ** 2) continue;
     inside.push(e.id);
     if (f.hit.includes(e.id)) continue;
+    if (f.kind === 'sweep') {
+      // No more passes than the preview promises, however wide the target stands.
+      const passes = f.data[`n${e.id}`] ?? 0;
+      if (passes >= SWEEPS) continue;
+      f.data[`n${e.id}`] = passes + 1;
+    }
     strike(w, api, e, f.x, f.y, f);
     connect(w, f);
   }
@@ -382,7 +388,7 @@ export function updateEffects(w: World, api: CombatApi, dt: number): void {
         f.data.tick = (f.data.tick ?? 0) + dt;
         if (f.data.tick >= s.tick) {
           f.data.tick -= s.tick;
-          areaHits(w, api, f, f.r, false, f.damage * s.tickScale, 0);
+          areaHits(w, api, f, f.r, false, biteDamage(f.damage), 0);
         }
         if (done) {
           const r = s.burstRadius * (f.data.area ?? 1);

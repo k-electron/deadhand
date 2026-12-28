@@ -52,6 +52,12 @@ export const TUNING = {
     killsPerDiscard: 8,
   },
   score: {
+    /**
+     * A High Card thrown straight after a High Card deals this share: single cards cannot be rattled off one after
+     * another. From act `repeatFromAct` on.
+     */
+    repeatHigh: 0.5,
+    repeatFromAct: 2,
     baseCrit: 0.05,
     spadeCrit: 0.08,
     clubArea: 0.12,

@@ -62,7 +62,8 @@ and once more in `settle`. A contract earned mid-fight is also written into the 
 ## Saves (version 3)
 Version 3 adds the run's door, Aces, floors past the House, House Laws and week, and the career's upstairs wins, endless
 best and weekly bests. Version 1 and 2 saves upgrade on load (`tests/migrate.test.ts`, with a version 2 save made by the
-version 2 code).
+version 2 code). A withdrawn perk drops out of `meta.perks` on load and its markers are handed back (`refundFor` in
+`src/run/perks.ts`); the shape of the save is unchanged, so this needs no new version.
 
 | Key | Holds |
 |---|---|

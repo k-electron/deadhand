@@ -1,49 +1,68 @@
 // One act: six rows of rooms and a boss. Edges between neighbouring rows are built as a monotone
-// staircase, so they never cross and every room has a way in and a way out.
-import { chance, int, pick, random, shuffle, weighted, type HasRng } from '../shared/rng';
+// staircase, so they never cross and every room has a way in and a way out. The staircase takes one
+// step at a time, which gives as many rooms two ways on as lines that do not cross allow.
+//
+// The choices are made by what stands side by side. Rows 0, 2 and 4 are all fights bar an elite, so no
+// route through an act has fewer than three; in the rows between, neighbours are different kinds of room.
+import { int, pick, shuffle, weighted, type HasRng } from '../shared/rng';
 import type { ActMap, MapNode, NodeKind } from '../shared/types';
 
 const ROOM_ROWS = 6;
 const BOSS_ROW = ROOM_ROWS;
-const SHOP_ROW = 3;
 const LAST_ROW = ROOM_ROWS - 1;
+const SHOP_ROW = 3;
+/** Past the first, the rows that are fights with an elite beside them. The marked doors stand in these. */
+const ELITE_ROWS = [2, 4] as const;
 
 function link(rng: HasRng, from: MapNode[], to: MapNode[]): void {
-  let i = 0;
+  const steps = to.length - 1;
+  const extra = new Set(shuffle(rng, from.map((_, i) => i)).slice(0, steps % from.length));
   let j = 0;
-  const a = from.length - 1;
-  const b = to.length - 1;
-  from[0]!.next.push(to[0]!.id);
-  while (i < a || j < b) {
-    const skew = i / a - j / b;
-    if (i < a && j < b && (Math.abs(skew) > 0.34 ? false : chance(rng, 0.55))) {
-      i++;
-      j++;
-    } else if (j >= b || (i < a && (skew < 0 || (skew === 0 && random(rng) < 0.5)))) i++;
-    else j++;
-    from[i]!.next.push(to[j]!.id);
-  }
+  from.forEach((n, i) => {
+    n.next.push(to[j]!.id);
+    for (let k = Math.floor(steps / from.length) + (extra.has(i) ? 1 : 0); k > 0; k--) n.next.push(to[++j]!.id);
+  });
 }
 
-/** Every room in these rows is a fight, so no route through an act has fewer than three. */
-const COMBAT_ROWS: readonly number[] = [0, 2, 4];
-
-function roomKind(rng: HasRng, row: number, stake: number): NodeKind {
-  const elite: [NodeKind, number] = ['elite', stake >= 5 ? 28 : 14];
-  if (row === 0) return 'fight';
-  if (COMBAT_ROWS.includes(row)) return weighted(rng, [['fight', 80], elite]);
-  const weights: [NodeKind, number][] = [['fight', 62], ['event', 24]];
-  if (row === 1 || row === LAST_ROW) weights.push(['shop', 7]);
-  if (row === SHOP_ROW) weights.push(elite, ['treasure', 9], ['rest', 7]);
-  return weighted(rng, weights);
+/** The fewest rooms that put one of them within a step of every room in `from`. */
+function cover(from: MapNode[]): Set<number> {
+  const got = new Set<number>();
+  // The furthest way on is shared with the most later rooms, so this takes as few as possible.
+  for (const n of from) if (!n.next.some((id) => got.has(id))) got.add(n.next[n.next.length - 1]!);
+  return got;
 }
 
-/** Makes sure every room in `from` has at least one exit of the given kind. */
-function cover(nodes: MapNode[], from: MapNode[], kind: NodeKind): void {
-  for (const n of from) {
-    if (n.next.some((id) => nodes[id]!.kind === kind)) continue;
-    // The furthest exit is shared with the most later rooms, so this converts as few as possible.
-    nodes[n.next[n.next.length - 1]!]!.kind = kind;
+type Palette = readonly (readonly [NodeKind, number])[];
+/** What stands in the rows between the fights, besides the shop or rest the row is sure to offer. */
+const MIXED: Readonly<Record<number, Palette>> = {
+  1: [['fight', 50], ['event', 36], ['shop', 14]],
+  [SHOP_ROW]: [['fight', 45], ['event', 30], ['elite', 9], ['treasure', 8], ['rest', 8]],
+  [LAST_ROW]: [['fight', 55], ['event', 32], ['shop', 13]],
+};
+
+/** Gives a row its kinds: the fixed ones first, then each other room something its neighbours are not. */
+function fill(rng: HasRng, row: MapNode[], palette: Palette, fixed: Set<number>, kind: NodeKind, spent: Set<NodeKind>): void {
+  const done = new Set<MapNode>();
+  for (const n of row) if (fixed.has(n.id)) { n.kind = kind; done.add(n); }
+  row.forEach((n, col) => {
+    if (done.has(n)) return;
+    const beside = [row[col - 1], row[col + 1]].filter((o) => o && done.has(o)).map((o) => o!.kind);
+    n.kind = weighted(rng, palette.filter(([k]) => !beside.includes(k) && !spent.has(k)));
+    done.add(n);
+    // One free reward an act is plenty.
+    if (n.kind === 'treasure') spent.add('treasure');
+  });
+}
+
+/** Turns `count` of a row of fights into elites, never one that is the only way on from somewhere. */
+function placeElites(rng: HasRng, row: MapNode[], before: MapNode[], count: number): void {
+  const only = new Set(before.filter((n) => n.next.length === 1).map((n) => n.next[0]!));
+  let free = row.filter((n) => !only.has(n.id));
+  for (let i = 0; i < count && free.length; i++) {
+    const n = pick(rng, free);
+    n.kind = 'elite';
+    // Two elites never stand side by side, so there is a plain table beside each.
+    free = free.filter((o) => Math.abs(o.col - n.col) > 1);
   }
 }
 
@@ -70,7 +89,7 @@ export function generateMap(rng: HasRng, act: 1 | 2 | 3, stake: number): ActMap 
   for (let row = 0; row < ROOM_ROWS; row++) {
     const width = int(rng, 3, 4);
     rows.push(Array.from({ length: width }, (_, col) => {
-      const node: MapNode = { id: nodes.length, row, col, kind: roomKind(rng, row, stake), next: [] };
+      const node: MapNode = { id: nodes.length, row, col, kind: 'fight', next: [] };
       nodes.push(node);
       return node;
     }));
@@ -80,19 +99,12 @@ export function generateMap(rng: HasRng, act: 1 | 2 | 3, stake: number): ActMap 
   for (let row = 0; row < LAST_ROW; row++) link(rng, rows[row]!, rows[row + 1]!);
   for (const n of rows[LAST_ROW]!) n.next.push(boss.id);
 
-  cover(nodes, rows[SHOP_ROW - 1]!, 'shop');
-  cover(nodes, rows[LAST_ROW - 1]!, 'rest');
+  const spent = new Set<NodeKind>();
+  fill(rng, rows[1]!, MIXED[1]!, new Set(), 'fight', spent);
+  fill(rng, rows[SHOP_ROW]!, MIXED[SHOP_ROW]!, cover(rows[SHOP_ROW - 1]!), 'shop', spent);
+  fill(rng, rows[LAST_ROW]!, MIXED[LAST_ROW]!, cover(rows[LAST_ROW - 1]!), 'rest', spent);
+  for (const row of ELITE_ROWS) placeElites(rng, rows[row]!, rows[row - 1]!, stake >= 5 ? 2 : 1);
 
-  const wantElites = stake >= 5 ? 3 : 1;
-  const middle = shuffle(rng, rows.slice(2, LAST_ROW).flat());
-  let elites = middle.filter((n) => n.kind === 'elite').length;
-  for (const n of middle) {
-    if (elites >= wantElites) break;
-    if (n.kind === 'fight' || n.kind === 'event' || n.kind === 'treasure') {
-      n.kind = 'elite';
-      elites++;
-    }
-  }
   if (!nodes.some((n) => n.kind === 'event')) {
     const spare = rows[1]!.filter((n) => n.kind === 'fight');
     if (spare.length) pick(rng, spare).kind = 'event';

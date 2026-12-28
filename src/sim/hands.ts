@@ -10,24 +10,38 @@ export interface HandSpec {
   name: string;
   /** Level 1 values, and what each Trick level adds. */
   chips: number; mult: number; levelChips: number; levelMult: number;
-  /** Fraction of the hand's damage dealt by each projectile or hit of its attack. */
-  scale: number;
+  /** The share of chips × mult that each projectile or blow of the attack deals. The player is shown it. */
+  share: number;
+  /** How many of them one hand makes, and the word for them. */
+  hits: number; unit: string;
   attack: string;
 }
 
+const A = TUNING.attack;
+/** A turret fires as it lands and then every interval; a sweeping beam crosses a target once a turn. */
+const TURRET_SHOTS = Math.floor(A.fullHouse.dur / A.fullHouse.interval) + 1;
+export const SWEEPS = Math.floor(A.straightFlush.dur * A.straightFlush.turnsPerSecond);
+/** A black hole also bites this many times before it bursts. */
+export const HOLE_BITES = Math.floor(A.five.dur / A.five.tick);
+export const biteDamage = (hit: number): number => Math.max(1, Math.round(hit * A.five.tickScale));
+
 export const HAND_SPECS: Record<HandType, HandSpec> = {
-  high: { name: 'High Card', chips: 6, mult: 1, levelChips: 8, levelMult: 1, scale: 0.65, attack: 'One thrown card that pierces 1.' },
-  pair: { name: 'Pair', chips: 12, mult: 2, levelChips: 10, levelMult: 1, scale: 0.7, attack: 'Two homing cards.' },
-  twoPair: { name: 'Two Pair', chips: 24, mult: 3, levelChips: 14, levelMult: 1, scale: 0.4, attack: 'Four cards that ricochet between enemies.' },
-  three: { name: 'Three of a Kind', chips: 32, mult: 4, levelChips: 16, levelMult: 1, scale: 0.28, attack: 'A wide shotgun cone.' },
-  straight: { name: 'Straight', chips: 44, mult: 6, levelChips: 20, levelMult: 2, scale: 0.75, attack: 'A rail beam across the arena that pierces everything.' },
-  flush: { name: 'Flush', chips: 46, mult: 6, levelChips: 18, levelMult: 2, scale: 0.6, attack: 'An expanding nova that clears bullets.' },
-  fullHouse: { name: 'Full House', chips: 54, mult: 7, levelChips: 22, levelMult: 2, scale: 0.12, attack: 'Drops a House turret for 8 seconds.' },
-  four: { name: 'Four of a Kind', chips: 70, mult: 10, levelChips: 26, levelMult: 3, scale: 0.5, attack: 'Four meteors on the target area.' },
-  straightFlush: { name: 'Straight Flush', chips: 120, mult: 14, levelChips: 36, levelMult: 4, scale: 0.35, attack: 'A sweeping beam for 2.5 seconds.' },
-  royal: { name: 'Royal Flush', chips: 160, mult: 20, levelChips: 45, levelMult: 5, scale: 0.7, attack: 'Everything on screen is hit and bullets are wiped.' },
-  five: { name: 'Five of a Kind', chips: 150, mult: 20, levelChips: 40, levelMult: 4, scale: 0.8, attack: 'A black hole that drags enemies in, then bursts.' },
+  high: { name: 'High Card', chips: 6, mult: 1, levelChips: 8, levelMult: 1, share: 0.65, hits: 1, unit: 'card', attack: 'One thrown card that pierces 1.' },
+  pair: { name: 'Pair', chips: 12, mult: 2, levelChips: 10, levelMult: 1, share: 0.7, hits: 2, unit: 'cards', attack: 'Two homing cards.' },
+  twoPair: { name: 'Two Pair', chips: 24, mult: 3, levelChips: 14, levelMult: 1, share: 0.4, hits: 4, unit: 'cards', attack: 'Four cards that ricochet between enemies.' },
+  three: { name: 'Three of a Kind', chips: 32, mult: 4, levelChips: 16, levelMult: 1, share: 0.28, hits: A.three.pellets, unit: 'pellets', attack: 'A wide shotgun cone.' },
+  straight: { name: 'Straight', chips: 44, mult: 6, levelChips: 20, levelMult: 2, share: 0.75, hits: 1, unit: 'beam', attack: 'A rail beam across the arena that pierces everything.' },
+  flush: { name: 'Flush', chips: 46, mult: 6, levelChips: 18, levelMult: 2, share: 0.6, hits: 1, unit: 'blast', attack: 'An expanding nova that clears bullets.' },
+  fullHouse: { name: 'Full House', chips: 54, mult: 7, levelChips: 22, levelMult: 2, share: 0.12, hits: TURRET_SHOTS, unit: 'shots', attack: 'Drops a House turret for 8 seconds.' },
+  four: { name: 'Four of a Kind', chips: 70, mult: 10, levelChips: 26, levelMult: 3, share: 0.5, hits: A.four.count, unit: 'meteors', attack: 'Four meteors on the target area.' },
+  straightFlush: { name: 'Straight Flush', chips: 120, mult: 14, levelChips: 36, levelMult: 4, share: 0.35, hits: SWEEPS, unit: 'passes', attack: 'A sweeping beam for 2.5 seconds.' },
+  royal: { name: 'Royal Flush', chips: 160, mult: 20, levelChips: 45, levelMult: 5, share: 0.7, hits: 1, unit: 'strike', attack: 'Everything on screen is hit and bullets are wiped.' },
+  five: { name: 'Five of a Kind', chips: 150, mult: 20, levelChips: 40, levelMult: 4, share: 0.8, hits: 1, unit: 'burst', attack: 'A black hole that drags enemies in, then bursts.' },
 };
+
+/** What one projectile or blow deals. Rounded here, once, so the number shown is the number that lands. */
+export const hitOf = (chips: number, mult: number, share: number, damageMult: number): number =>
+  Math.max(1, Math.round(Math.round(chips * mult * damageMult) * share));
 
 /** Weakest first. */
 export const HAND_ORDER: readonly HandType[] = [
@@ -140,6 +154,8 @@ function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, w
     chips: spec.chips + level * spec.levelChips,
     mult: spec.mult + level * spec.levelMult,
     critChance: t.baseCrit, area: 1, knockback: 1, burn: false, gold: 0, blood: 0,
+    // Single cards cannot be rattled off: the second of two in a row is weaker.
+    repeat: type === 'high' && world?.hand?.last === 'high' && run.act >= t.repeatFromAct ? t.repeatHigh : 1,
   };
 
   let glass = 1;
@@ -174,12 +190,19 @@ function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, w
     for (const c of scoring) if (c.foil === 'glass' && chance(rng, t.glassShatter)) shattered.push(c.id);
   }
 
+  const scale = env.stats.damageMult * ctx.repeat;
+  const damage = Math.round(ctx.chips * ctx.mult * scale);
+  const hit = hitOf(ctx.chips, ctx.mult, spec.share, scale);
+
   return {
     type,
     scoring,
     chips: ctx.chips,
     mult: ctx.mult,
-    damage: Math.round(ctx.chips * ctx.mult * env.stats.damageMult),
+    damage,
+    hit,
+    critHit: Math.round(hit * env.stats.critMult),
+    ...(ctx.repeat === 1 ? {} : { repeat: ctx.repeat }),
     critChance: Math.min(1, ctx.critChance),
     area: ctx.area * env.stats.areaMult,
     knockback: ctx.knockback,

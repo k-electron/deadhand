@@ -44,10 +44,6 @@ export const PERKS: readonly Perk[] = [
     apply(run, level) { addMod(run, 'discards', level); },
   },
   {
-    id: 'deep_breath', name: 'Deep Breath', text: 'The world moves 1% slower while you stand still.', costs: [14, 34],
-    apply(run, level) { addMod(run, 'idleTime', -0.01 * level); },
-  },
-  {
     id: 'killer_instinct', name: 'Killer Instinct', text: 'Crits deal 10% more of the base damage.', costs: [12, 26, 44],
     apply(run, level) { addMod(run, 'critMult', 0.1 * level); },
   },
@@ -59,6 +55,16 @@ export const PERKS: readonly Perk[] = [
     },
   },
 ];
+
+/** Perks no longer sold, and what each of their levels cost: whoever bought one gets the markers back. */
+const WITHDRAWN: Record<string, readonly number[]> = { deep_breath: [14, 34] };
+
+/** Markers owed for the withdrawn perks a save still owns. Saving drops them, so it is paid once. */
+export const refundFor = (owned: Record<string, unknown>): number =>
+  Object.entries(WITHDRAWN).reduce((sum, [id, costs]) => {
+    const level = owned[id];
+    return sum + (typeof level === 'number' ? costs.slice(0, Math.max(0, Math.floor(level))).reduce((a, b) => a + b, 0) : 0);
+  }, 0);
 
 export function buyPerk(meta: MetaState, id: string): boolean {
   const perk = PERKS.find((p) => p.id === id);

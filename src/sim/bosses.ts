@@ -291,12 +291,12 @@ const DEALER: Record<string, Pattern> = {
   fan: {
     name: 'dealer:fan', windup: 0.7, fire: 2.2,
     tick: ({ w, api, e }) => volleys(e, 0.5, 3 + phase(e), (k) =>
-      fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e) + 0.1, 7, 0.25, 200)),
+      fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e) + 0.1, 5, 0.25, 200)),
   },
   rings: {
     name: 'dealer:rings', windup: 0.8, fire: 2.6,
     tick: ({ w, api, e }) => volleys(e, 0.6, 3 + phase(e), (k) => {
-      const n = 16 + phase(e) * 5;
+      const n = 13 + phase(e) * 3;
       ring(w, api, e, n, 165, e.angle + (k % 2) * (Math.PI / n), 'card');
       if (k % 2 && phase(e) > 0) fan(w, api, e, angleTo(e, lead(w, e, 250)), 3, 0.09, 250);
     }),
@@ -330,8 +330,8 @@ const DEALER: Record<string, Pattern> = {
     name: 'dealer:riffle', windup: 0.8, fire: 2.4,
     start: ({ w, e }) => void aimed(w, e),
     // Two streams close in from both flanks; the wedge between them is the safe place.
-    tick: ({ w, api, e }) => volleys(e, 0.09, 26, (k) => {
-      const spread = 1.5 - (k / 26) * 1.15;
+    tick: ({ w, api, e }) => volleys(e, 0.12, 19, (k) => {
+      const spread = 1.5 - (k / 19) * 1.15;
       shoot(w, api, e.x, e.y, e.angle - spread, 210, 'card', 8);
       shoot(w, api, e.x, e.y, e.angle + spread, 210, 'card', 8);
       if (k % 7 === 6) shoot(w, api, e.x, e.y, e.angle, 190, 'card', 8);
@@ -551,11 +551,11 @@ const PILOT: Record<string, Pattern> = {
   },
   wheel: {
     name: 'pilot:wheel', windup: 0.8, fire: 2.6,
-    tick: (c) => spiral(c, 4 + phase(c.e), 0.16, 16, 0.11, 155, 'pellet'),
+    tick: (c) => spiral(c, 3 + phase(c.e), 0.16, 16, 0.11, 155, 'pellet'),
   },
   horn: {
     name: 'pilot:horn', windup: 0.8, fire: 2,
-    tick: ({ w, api, e }) => volleys(e, 0.65, 3 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e), 5, 0.14, 205)),
+    tick: ({ w, api, e }) => volleys(e, 0.65, 3 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e), 3, 0.14, 205)),
   },
 };
 

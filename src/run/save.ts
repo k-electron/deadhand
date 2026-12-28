@@ -9,7 +9,7 @@ import { HAND_ORDER } from '../sim/hands';
 import { CHARACTERS } from './characters';
 import { CONTRACTS, grant, judge } from './contracts';
 import { LAWS } from './laws';
-import { PERKS } from './perks';
+import { PERKS, refundFor } from './perks';
 import { FOILS } from './rewards';
 import { SIDEARMS } from './sidearms';
 import { MAX_STAKE } from './stakes';
@@ -160,7 +160,7 @@ export function loadMeta(storage: StorageLike): MetaState {
   }
   const meta: MetaState = {
     version: META_VERSION,
-    markers: whole(m.markers, 0),
+    markers: whole(m.markers, 0) + refundFor(obj(m.perks)),
     perks,
     characters: [...characters],
     stakes,

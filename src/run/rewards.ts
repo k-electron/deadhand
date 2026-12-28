@@ -1,10 +1,10 @@
 // Offers: what can be won or bought, how it is described and what taking it does.
-import { chance, int, pick, weighted } from '../shared/rng';
+import { int, pick, weighted } from '../shared/rng';
 import type { Card, Foil, HandType, MapNode, Offer, Rank, RunState, Suit } from '../shared/types';
 import type { Rarity } from '../sim/api';
 import { TUNING } from '../sim/config';
 import { DOOR } from '../sim/enemyConfig';
-import { HAND_ORDER, HAND_SPECS } from '../sim/hands';
+import { HAND_ORDER, HAND_SPECS, hitOf } from '../sim/hands';
 import { playerStats } from './stats';
 import { deckOf } from './decks';
 import { VICES, viceById } from './vices';
@@ -44,9 +44,37 @@ export function viceWeights(run: RunState, source: 'normal' | 'elite' | 'boss'):
   ][run.act - 1]!;
 }
 
-/** A vice the player does not own and has not been offered yet, or null when the pool is dry. */
+const suit = (s: Suit) => (c: Card): boolean => c.suit === s || c.foil === 'wild';
+
+/** Vices that work off certain cards: with none of them in the deck they would sit idle. A Wild card is every suit. */
+const NEEDS: Readonly<Record<string, readonly [string, (c: Card) => boolean]>> = {
+  gravedigger: ['No card of yours is a Spade.', suit('S')],
+  sweetheart: ['No card of yours is a Heart.', suit('H')],
+  heart_on_back: ['No card of yours is a Heart.', suit('H')],
+  transfusion: ['No card of yours is a Heart.', suit('H')],
+  pawned_ring: ['No card of yours is a Diamond.', suit('D')],
+  nightstick: ['No card of yours is a Club.', suit('C')],
+  court_bribe: ['You have no Jacks, Queens or Kings.', (c) => c.rank >= 11 && c.rank <= 13],
+  boot_ace: ['You have no Aces.', (c) => c.rank === 14],
+  aces_eights: ['You have no Aces or 8s.', (c) => c.rank === 14 || c.rank === 8],
+  small_fry: ['You have no 2s, 3s, 4s or 5s.', (c) => c.rank <= 5],
+};
+
+const DISCARDERS = ['burn_evidence', 'sunk_cost'];
+
+/** Why this vice could do nothing for this run, or null when it can work. Nobody is offered one that cannot. */
+export function idleVice(run: RunState, id: string): string | null {
+  const need = NEEDS[id];
+  if (need && !run.deck.some(need[1])) return need[0];
+  if (DISCARDERS.includes(id) && playerStats(run).discards === 0) return 'You have no discards for it to work on.';
+  if (id === 'empty_chair' && run.vices.length >= run.viceSlots - 1) return 'It would fill your last empty slot.';
+  return null;
+}
+
+/** A vice the player does not own, has not been offered yet and could use, or null when the pool is dry. */
 export function rollVice(run: RunState, weights: RarityWeights, taken: Set<string>): string | null {
-  const pool = VICES.filter((v) => !run.locked.includes(`vice:${v.id}`) && !taken.has(v.id) && !run.vices.some((o) => o.id === v.id));
+  const pool = VICES.filter((v) => !run.locked.includes(`vice:${v.id}`) && !taken.has(v.id) && !run.vices.some((o) => o.id === v.id)
+    && !idleVice(run, v.id));
   const tiers = (['common', 'uncommon', 'rare'] as const)
     .filter((r) => weights[r] > 0 && pool.some((v) => v.rarity === r))
     .map((r) => [r, weights[r]] as const);
@@ -65,17 +93,18 @@ const TRICK_WEIGHTS: Record<HandType, number> = {
 export function rollTrick(run: RunState): HandType {
   const counts = run.stats.handCounts;
   const total = Math.max(1, HAND_ORDER.reduce((s, h) => s + (counts[h] ?? 0), 0));
-  return weighted(run, HAND_ORDER.map((h) => [h, TRICK_WEIGHTS[h] + (40 * (counts[h] ?? 0)) / total] as const));
+  // No Trick for five of a kind while the deck cannot make one.
+  const five = run.deck.some((c) => run.deck.filter((o) => o.rank === c.rank).length >= 5);
+  return weighted(run, HAND_ORDER.filter((h) => five || h !== 'five').map((h) => [h, TRICK_WEIGHTS[h] + (40 * (counts[h] ?? 0)) / total] as const));
 }
 
-/** Always foiled or a high card, never outside what the character's deck is built from. */
+/** Always foiled, since a plain card only thins the deck's odds; never outside what the character's deck is built from. */
 export function rollCard(run: RunState): Card {
   const base = deckOf(run.character, run.deckId).build();
   const suits = [...new Set(base.map((c) => c.suit))];
   const ranks = [...new Set(base.map((c) => c.rank))].sort((a, b) => a - b);
-  const foil = chance(run, 0.7) ? pick(run, foilsFor(run)) : null;
-  const rank = pick(run, foil ? ranks : ranks.slice(-4));
-  return { id: 0, rank, suit: pick(run, suits), foil };
+  const foil = pick(run, foilsFor(run)) ?? null;
+  return { id: 0, rank: pick(run, ranks), suit: pick(run, suits), foil };
 }
 
 const offerKey = (o: Offer): string => {
@@ -185,16 +214,20 @@ export function describeOffer(run: RunState, offer: Offer): { title: string; tex
     case 'trick': {
       const spec = HAND_SPECS[offer.hand];
       const level = run.handLevels[offer.hand];
+      const damageMult = playerStats(run).damageMult;
+      const hit = (l: number): number =>
+        hitOf(spec.chips + (l - 1) * spec.levelChips, spec.mult + (l - 1) * spec.levelMult, spec.share, damageMult);
       return {
         title: `${spec.name} Trick`,
-        text: `${spec.name} level ${level} to ${level + 1}: +${spec.levelChips} chips, +${spec.levelMult} mult.`,
+        text: `Level ${level} to ${level + 1}: ${hit(level)} to ${hit(level + 1)} a hit, ${spec.hits} ${spec.unit}, before cards.`,
         icon: 'card',
       };
     }
     case 'card': {
       const { card } = offer;
-      const foil = card.foil ? `${foilName(card.foil)}: ${foilText(card.foil)}.` : 'A plain high card.';
-      return { title: cardName(card), text: `Add to your deck. ${foil}`, icon: card.suit };
+      // A reward saved by an older build may still hold a plain card.
+      const foil = card.foil ? ` ${foilName(card.foil)}: ${foilText(card.foil)}.` : '';
+      return { title: cardName(card), text: `Add to your deck.${foil}`, icon: card.suit };
     }
     case 'gold': return { title: `${offer.amount} Gold`, text: 'Money up front.', icon: 'coin' };
     case 'heal': return { title: 'Patch Up', text: `Heal ${offer.amount} health.`, icon: 'heart' };

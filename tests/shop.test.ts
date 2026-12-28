@@ -1,5 +1,6 @@
 // The shop takes no gold for something that would do nothing, and says why.
 import { describe, expect, it } from 'vitest';
+import { rollRewards } from '../src/run/rewards';
 import { newRun, rollShop } from '../src/run/run';
 import { loadMeta, type StorageLike } from '../src/run/save';
 import { buy, unsellable } from '../src/run/shop';
@@ -71,5 +72,21 @@ describe('the shop', () => {
     run.deck = [];
     const bound = VICES.filter((v) => unsellable(run, vice(v.id)) !== null).map((v) => v.id).sort();
     expect(bound).toEqual(['aces_eights', 'boot_ace', 'court_bribe', 'gravedigger', 'heart_on_back', 'nightstick', 'pawned_ring', 'small_fry', 'sweetheart', 'transfusion']);
+  });
+});
+
+describe('rewards and stock', () => {
+  it('never offer a vice that could do nothing for this run', () => {
+    // The Card Counter has no 2s to 5s; with no discards, nothing that works off them either.
+    const run = start('counter');
+    run.mods.discards = -99;
+    const offered = new Set<string>();
+    for (let i = 0; i < 400; i++) {
+      const rewards = rollRewards(run, { id: 1, row: 6, col: 0, kind: 'boss', next: [] }).choices;
+      const elite = rollRewards(run, { id: 1, row: 2, col: 0, kind: 'elite', next: [] }).choices;
+      for (const o of [...rewards, ...elite, ...rollShop(run).items.map((it) => it.offer)]) if (o.kind === 'vice') offered.add(o.viceId);
+    }
+    expect(offered.size).toBeGreaterThan(10);
+    for (const id of offered) expect(unsellable(run, vice(id)), id).toBeNull();
   });
 });

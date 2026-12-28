@@ -50,3 +50,25 @@ describe('upgrading a version 2 save', () => {
     expect(JSON.parse(s.data.get('deadhand.meta.v2')!)).toEqual(old('deadhand.meta'));
   });
 });
+
+describe('a withdrawn perk', () => {
+  const save = (perks: Record<string, number>, version = 3) => memory({
+    'deadhand.meta': JSON.stringify({ version, markers: 5, runs: 3, perks }),
+  });
+
+  it('hands back every marker spent on it, once', () => {
+    for (const [level, owed] of [[1, 14], [2, 48], [9, 48]] as const) {
+      const s = save({ deep_breath: level, nest_egg: 1 });
+      const meta = loadMeta(s);
+      expect(meta).toMatchObject({ markers: 5 + owed, perks: { nest_egg: 1 } });
+      expect(meta.perks).not.toHaveProperty('deep_breath');
+      saveMeta(s, meta);
+      expect(loadMeta(s).markers).toBe(5 + owed);
+    }
+  });
+
+  it('owes nothing where it was never bought, and pays a save from the first version too', () => {
+    expect(loadMeta(save({ nest_egg: 1 })).markers).toBe(5);
+    expect(loadMeta(save({ deep_breath: 1 }, 1)).markers).toBeGreaterThanOrEqual(19);
+  });
+});
