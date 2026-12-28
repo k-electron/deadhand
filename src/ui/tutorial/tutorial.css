@@ -5,18 +5,20 @@
 .deadhand .menu-row.four { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 /* A low screen has no height for a second row. */
 @media (max-height: 560px) {
-  .deadhand .menu-row.four { grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .deadhand .menu-row.four .btn { min-width: 0; padding-inline: 4px; font-size: 13px; line-height: 1.15; }
+  .deadhand .menu-row, .deadhand .menu-row.four { display: flex; flex-wrap: nowrap; gap: 6px; }
+  .deadhand .menu-row.four .btn { flex: 1 1 0; }
+  .deadhand .menu-row .btn { min-width: 0; padding-inline: 4px; font-size: 13px; line-height: 1.15; }
 }
 @media (max-height: 560px) and (min-width: 761px) {
-  .deadhand .menu { padding: 10px; gap: 6px; }
-  .deadhand .menu .btn.big { padding-block: 5px; }
+  .deadhand .menu { padding: 8px 10px; gap: 5px; }
+  .deadhand .menu .btn.big { padding-block: 3px; }
+  .deadhand .menu-row .btn { padding-block: 4px; }
 }
 
 /* A phone with a notch has that much less room for the one more button: the name gives it up. */
 @media (max-width: 760px) {
-  .deadhand .screen-title .wordmark { font-size: min(82px, 8.6vh); }
-  .deadhand .screen-title .poster { gap: 14px; }
+  .deadhand .screen-title .wordmark { font-size: min(82px, 8.6vh - (var(--safe-t) + var(--safe-b)) * .3); }
+  .deadhand .screen-title .poster { gap: 12px; }
 }
 
 /* ---------- Practice, over the fight ---------- */

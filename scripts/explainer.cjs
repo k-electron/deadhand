@@ -375,6 +375,18 @@ async function desktop(browser) {
     await page.mouse.move(inside.x, inside.y, { steps: 8 });
     await sleep(500);
     check((await s.entries()) === 'mult', at(`map: a word in the vice note opens, got "${await note()}"`));
+    // An unhurried hand crosses the gold on its way, and still gets there.
+    await page.mouse.move(640, 700);
+    await sleep(500);
+    await page.mouse.move(vice.x, vice.y, { steps: 3 });
+    await sleep(300);
+    const again = await word('.tip', 'mult');
+    for (let i = 1; again && i <= 12; i++) {
+      await page.mouse.move(vice.x + (again.x - vice.x) * i / 12, vice.y + (again.y - vice.y) * i / 12);
+      await sleep(70);
+    }
+    await sleep(400);
+    check((await s.entries()) === 'mult', at(`map: a slow hand reaches the word in the vice note, got "${await note()}"`));
     await s.shot('desktop-vice-nested');
   }
   await page.mouse.move(5, 5);

@@ -104,6 +104,8 @@ const HOLD_MS = 450;
 /** Sweeping the mouse over the fight's own words to aim should open nothing. */
 const DWELL_MS = 350;
 const SWAP_MS = 160;
+/** How much nearer the note the mouse must come to count as on its way there. */
+const CLOSER = 1;
 /** A click this soon after the finger or button lifts belongs to that press. */
 const AFTER_MS = 700;
 /** What a tap or a long press is inside of: its terms answer for it, and no other's. */
@@ -163,6 +165,9 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
     let dwelling: HTMLElement | null = null;
     /** Waiting to move a hover note to another word: the way to the note runs over other words. */
     let swap = 0;
+    let swapTo: HTMLElement | null = null;
+    /** How far the mouse was from the note when last seen coming nearer. */
+    let away = Infinity;
     /** Whether the last key was one that moves focus. Walking and playing keys are not. */
     let keys = false;
 
@@ -228,12 +233,34 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
         }, HOLD_MS);
       }
     };
+    const fromNote = (e: PointerEvent): number => {
+      const r = note.current?.getBoundingClientRect();
+      return r ? Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)) : Infinity;
+    };
+    const dropSwap = (): void => { clearTimeout(swap); swapTo = null; };
+    /** Waits until the mouse has settled on `term`, or gone some other way than to the note. */
+    const waitSwap = (term: HTMLElement): void => {
+      dropSwap();
+      swapTo = term;
+      swap = window.setTimeout(() => { swapTo = null; if (term.isConnected) open(term, 'hover'); }, SWAP_MS);
+    };
+    /** A slow hand is still on its way: while it comes nearer, the note stays and nothing it crosses takes its place. */
+    const approach = (e: PointerEvent): void => {
+      const now = pointed.peek();
+      if (!now || now.how !== 'hover' || !leaving) { away = Infinity; return; }
+      const d = fromNote(e);
+      if (d > away - CLOSER) return;
+      away = d;
+      leave(now.at);
+      if (swapTo) waitSwap(swapTo);
+    };
     const move = (e: PointerEvent): void => {
       if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) {
         press.moved = true;
         cancelHold();
       }
       if (e.pointerType === 'touch') return;
+      approach(e);
       // The mouse has taken over from the keys.
       keys = false;
       if (focused.peek()?.terms) focused.value = null;
@@ -289,7 +316,7 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
 
     const over = (e: PointerEvent): void => {
       if (e.pointerType === 'touch') return;
-      clearTimeout(swap);
+      dropSwap();
       if (note.current?.contains(e.target as Node)) stay();
       const term = termOf(e.target);
       // The fight's own words wait for the mouse to rest on them (see `move`).
@@ -297,11 +324,11 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       const now = pointed.peek();
       // Any note under the mouse waits: the way to it may cross another marked thing, such as the gold above the vices.
       if (now?.how !== 'hover' || now.at === term || note.current?.contains(term)) open(term, 'hover');
-      else swap = window.setTimeout(() => { if (term.isConnected) open(term, 'hover'); }, SWAP_MS);
+      else waitSwap(term);
     };
     const out = (e: PointerEvent): void => {
       if (e.pointerType === 'touch') return;
-      clearTimeout(swap);
+      dropSwap();
       const to = e.relatedTarget as Node | null;
       const now = pointed.peek();
       if (!now || (to && (now.at.contains(to) || note.current?.contains(to)))) return;
@@ -335,7 +362,7 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       for (const [type, f] of on) window.removeEventListener(type, f as EventListener, true);
       cancelHold();
       unhover();
-      clearTimeout(swap);
+      dropSwap();
       shut();
     };
   }, [note]);
