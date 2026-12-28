@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { FrameInput, Vec, World } from '../shared/types';
 import { aimed } from '../render/aim-point';
+import { hudInsets } from '../render/camera';
 import { TUNING } from '../sim/config';
 import {
   ACTIONS, defaultControls, loadControls, saveControls, STICK_ACTIONS, type Action, type Controls, type DeviceKind,
@@ -8,7 +9,12 @@ import {
 } from './bindings';
 import type { GameRenderer } from './contracts';
 import { PadReader, type PadFrame, type PadLike } from './pad';
+import { AIM_START, dragAim } from './touch-aim';
 
+/** A finger dragged from Play: aiming, or back where letting go cancels. */
+export const aimState = signal<'off' | 'aim' | 'cancel'>('off');
+/** Hands thrown by dragging from Play, for whoever teaches the gesture. */
+export const aimedThrows = signal(0);
 /** What was used last, which decides the prompts shown. */
 export const device = signal<'keys' | 'pad' | 'touch'>('keys');
 /** A mouse has moved or clicked, so hints can talk about aiming with it. */
@@ -82,6 +88,11 @@ export class InputManager {
   private waitingSince: number | null = null;
   private queued = emptyQueue();
   private lastAim = 0;
+  /** The finger's travel from where it pressed Play, in screen pixels, once it has gone far enough to aim. */
+  private drag: Vec | null = null;
+  private dragPicked = false;
+  /** A drag let go of, kept until the hand has left: hit-stop can hold a throw for a few frames. */
+  private thrown: { drag: Vec; played: number | null; at: number } | null = null;
 
   constructor(
     stage: HTMLElement,
@@ -97,7 +108,12 @@ export class InputManager {
     window.addEventListener('pointerdown', (e) => {
       hooks.onTouch(e.pointerType === 'touch');
       // A click can arrive without any movement before it.
-      if (e.pointerType !== 'touch') this.sawMouse(e);
+      if (e.pointerType !== 'touch') {
+        this.sawMouse(e);
+        // A mouse takes over from a finger's aim.
+        this.aimCancel();
+        this.thrown = null;
+      }
       leavePad(e.pointerType === 'touch' ? 'touch' : 'keys');
     }, true);
     stage.addEventListener('pointerdown', (e) => {
@@ -156,7 +172,33 @@ export class InputManager {
   queueToggle(i: number): void { this.queued.toggle.push(i); }
   queueSort(by: 'rank' | 'suit'): void { this.queued.sort = by; }
   setStick(x: number, y: number): void { this.stick.x = x; this.stick.y = y; }
+  /** A finger on Play has moved to (x, y) from where it came down. */
+  aimDrag(x: number, y: number): void {
+    const far = Math.hypot(x, y) > AIM_START;
+    if (!this.drag && !far) return;
+    this.drag = { x, y };
+    aimState.value = far ? 'aim' : 'cancel';
+  }
+  /** Let go: a plain tap plays as ever, a drag throws where it points, and one dragged back does nothing. */
+  aimRelease(): void {
+    const drag = this.drag;
+    this.aimCancel();
+    this.thrown = null;
+    if (drag) {
+      if (Math.hypot(drag.x, drag.y) <= AIM_START) return;
+      this.thrown = { drag, played: null, at: 0 };
+      aimedThrows.value++;
+    }
+    this.queued.play = true;
+  }
+  aimCancel(): void {
+    this.drag = null;
+    this.dragPicked = false;
+    aimState.value = 'off';
+  }
   reset(): void {
+    this.aimCancel();
+    this.thrown = null;
     this.keys.clear();
     this.tapped.clear();
     this.waitingSince = null;
@@ -262,6 +304,11 @@ export class InputManager {
     if (this.handSize && cardCursor.peek() >= this.handSize) cardCursor.value = this.handSize - 1;
     const q = this.queued;
     const waiting = this.cardNotYetDealt(w);
+    // Aiming with nothing picked chooses the best hand first, so there is something to see the shape of.
+    if (this.drag && !this.dragPicked && this.handSize && !w.hand.selected.length) {
+      this.queued.best = true;
+      this.dragPicked = true;
+    }
     // Playing with nothing selected picks the best hand first, so one button is enough to play.
     if (!waiting && !this.handSize && (q.play || q.best) && w.status === 'fighting') emptyPress.value++;
     const needsPick = q.play && !q.best && w.hand.selected.length === 0 && q.toggle.length === 0;
@@ -275,6 +322,20 @@ export class InputManager {
   }
 
   private aimPoint(w: World, renderer: GameRenderer, touch: boolean, mx: number, my: number): Vec {
+    const drag = this.drag ?? this.stillThrowing(w);
+    aimed.drag = !!drag && Math.hypot(drag.x, drag.y) > AIM_START;
+    if (drag && aimed.drag) {
+      const p = w.player;
+      const from = renderer.worldToScreen(p.x, p.y);
+      const zoom = (renderer.worldToScreen(p.x + 100, p.y).x - from.x) / 100;
+      const hud = hudInsets(window.innerWidth, window.innerHeight);
+      const box = { left: 16, top: hud.top * 0.6, right: window.innerWidth - 16, bottom: window.innerHeight - hud.bottom };
+      const to = dragAim(drag, from, box, zoom || 1);
+      this.lastAim = Math.atan2(to.y, to.x);
+      // The throw is kept inside the walls, so the preview must be too.
+      const inside = (v: number, hi: number): number => Math.max(0, Math.min(hi, v));
+      return (aimed.point = { x: inside(p.x + to.x, w.arena.w), y: inside(p.y + to.y, w.arena.h) });
+    }
     const pad = device.peek() === 'pad';
     if (pad) {
       const push = Math.hypot(this.padAim.x, this.padAim.y);
@@ -291,6 +352,15 @@ export class InputManager {
     if (pad || touch || !this.mouse) return (aimed.point = this.autoAim(w, mx, my));
     aimed.point = null;
     return renderer.screenToWorld(this.mouse.x, this.mouse.y);
+  }
+
+  private stillThrowing(w: World): Vec | null {
+    const t = this.thrown;
+    if (!t) return null;
+    if (t.played === null) { t.played = w.run.stats.handsPlayed; t.at = w.realTime; }
+    if (w.run.stats.handsPlayed === t.played && w.realTime - t.at <= AIM_HOLD) return t.drag;
+    this.thrown = null;
+    return null;
   }
 
   /** True while a card press is ahead of the deal and recent enough to hold for it. */

@@ -78,6 +78,14 @@ version 2 code). A withdrawn perk drops out of `meta.perks` on load and its mark
 A save from a newer version is read but never overwritten. If the browser refuses storage, `main.ts` keeps the game in
 memory and the title screen says so.
 
+## Installed app
+A plain web page the browser can add to a home screen; no store, no wrapper. `vite.config.ts` writes `sw.js` from
+`src/sw.template.js` with every file of the build. A new version downloads in the background and waits for the title
+screen's button or the next launch. **Every deploy must contain an `sw.js`**: without one, old copies never leave.
+If an offline copy goes bad, deploy a build made with `OFFLINE=off pnpm build` (`src/sw-off.js`), which removes them.
+`src/pwa.ts` holds updates, installing and the wake lock; `src/run/transfer.ts` turns progress into a code.
+`node scripts/pwa-check.cjs [dist]` tests all of it. New `deadhand.*` keys worth keeping go in `KEYS` in `transfer.ts`.
+
 ## Tools
 `scripts/bot.ts` plays whole runs (balance by character and stake; `--doors`, `--climb`, `--endless`, `--week`). `scripts/loadouts.ts` fights single rooms with every
 sidearm, deck, side-grade, drink, grip and vice (`--mode check`, `balance`, `gun`, `peaks`, `replay`). `scripts/e2e.cjs` drives a build.

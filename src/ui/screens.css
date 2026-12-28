@@ -643,3 +643,9 @@
   .deadhand .place small { font-size: 11px; }
   .deadhand .says .bust { width: 44px; height: 50px; }
 }
+
+/* Under a finger nothing is smaller than 44px. */
+.deadhand.touch .dossier .vice, .deadhand.touch .dossier .slot.empty { width: 44px; height: 44px; }
+.deadhand.touch .bind { min-height: 44px; }
+/* The door keeps its look and reaches further from the room it marks, never further over it. */
+.deadhand.touch .marked-door::before { content: ''; position: absolute; top: -10px; right: -16px; bottom: -2px; left: -2px; }

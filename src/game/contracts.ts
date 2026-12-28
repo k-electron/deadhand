@@ -114,6 +114,11 @@ export interface GameController {
   /** Combat actions from clicks and taps; merged into the next FrameInput. */
   toggleCard(index: number): void;
   playHand(): void;
+  /** A finger on Play has moved this far, in screen pixels, from where it came down. */
+  aimDrag(x: number, y: number): void;
+  /** The finger lifted: play, throw where it dragged, or nothing if it came back. */
+  aimRelease(): void;
+  aimCancel(): void;
   discardHand(): void;
   bestHand(): void;
   clearSelection(): void;

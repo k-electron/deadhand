@@ -227,11 +227,14 @@ describe('comfort choices', () => {
     const s = store();
     s.setItem('deadhand.access', '{"text":2,"thumb":"left"}');
     initComfort(s);
-    expect(comfort.value).toEqual({ text: 2, thumb: 'left' });
+    expect(comfort.value).toEqual({ text: 2, thumb: 'left', buzz: true });
     for (const bad of ['{"text":9,"thumb":"feet"}', 'null', 'not json']) {
       s.setItem('deadhand.access', bad);
       initComfort(s);
-      expect(comfort.value).toEqual({ text: 0, thumb: 'both' });
+      expect(comfort.value).toEqual({ text: 0, thumb: 'both', buzz: true });
     }
+    s.setItem('deadhand.access', '{"buzz":false}');
+    initComfort(s);
+    expect(comfort.value.buzz).toBe(false);
   });
 });

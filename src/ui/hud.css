@@ -187,6 +187,8 @@
 .deadhand.touch .act.discard { grid-area: 1 / 2; flex-direction: column; font-size: 11px; }
 .deadhand.touch .act.discard b { margin: 0; }
 .deadhand.touch .act.play { grid-area: 2 / 1; font-size: 18px; }
+.deadhand.touch .act.play.aiming { font-size: 13px; background: var(--gold); color: var(--ink); border-color: var(--ink); }
+.deadhand.touch .act.play.aiming.cancel { background: var(--ink); color: var(--bone); border-style: dashed; border-color: var(--bone); }
 .deadhand.touch .act.dash { grid-area: 2 / 2; background: var(--bone); color: var(--ink); border-color: var(--ink); font-size: 15px; }
 .deadhand.touch .act.dash .icon { width: 24px; height: 24px; }
 
@@ -215,6 +217,15 @@
   .deadhand .vitals-hud .pips { max-width: 176px; }
   .deadhand .counter { height: 32px; font-size: 15px; padding: 0 9px; }
   .deadhand .hud-bottom { padding-inline: 6px; gap: 8px; }
+  .deadhand .hud-top { grid-template-columns: minmax(0, 1fr) auto; }
+  .deadhand:not(.touch) .draw-pile, .deadhand:not(.touch) .sort { display: none; }
+  .deadhand:not(.touch) .table-row { flex-direction: column; align-items: stretch; }
+  .deadhand:not(.touch) .hud { --hand-cw: 48px; }
+  .deadhand:not(.touch) .hand-column { flex: none; }
+  .deadhand:not(.touch) .actions { grid-template-columns: repeat(3, auto); width: auto; align-self: center; }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
   /* One row of cards, then one row of thumb buttons: the table stays visible above them. */
   .deadhand.touch .hud-bottom { gap: 5px; padding-inline: calc(4px + var(--safe-l)) calc(4px + var(--safe-r)); }
   .deadhand.touch .table-row { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'hand hand' 'pile actions'; align-items: center; gap: 8px 6px; }
@@ -228,12 +239,39 @@
   .deadhand.touch .act.play { grid-area: 1 / 3; }
   .deadhand.touch .act.dash { grid-area: 1 / 4; }
   .deadhand.touch .stick-zone { --rest: 240px; top: 190px; }
-  .deadhand .hud-top { grid-template-columns: minmax(0, 1fr) auto; }
-  .deadhand:not(.touch) .draw-pile, .deadhand:not(.touch) .sort { display: none; }
-  .deadhand:not(.touch) .table-row { flex-direction: column; align-items: stretch; }
-  .deadhand:not(.touch) .hud { --hand-cw: 48px; }
-  .deadhand:not(.touch) .hand-column { flex: none; }
-  .deadhand:not(.touch) .actions { grid-template-columns: repeat(3, auto); width: auto; align-self: center; }
+}
+
+/* Nine cards across a narrow phone would be under a fingertip each: deal them in two overlapping rows. */
+@media (max-width: 400px) and (orientation: portrait) {
+  .deadhand.touch .hand.crowded { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; align-items: start; gap: 0; }
+  .deadhand.touch .hand.crowded .hand-card { width: var(--hand-cw); }
+  .deadhand.touch .hand.crowded .hand-card:nth-child(n+6) { margin-top: -18px; z-index: 1; }
+  .deadhand.touch .hand.crowded .hand-card.on { translate: 0 -8px; }
+}
+@media (max-height: 560px) {
+  .deadhand.touch .hand.crowded { gap: 0; }
+}
+
+/* A short wide phone is narrow enough for the rules above and not tall enough for them: put the top row back. */
+@media (max-width: 640px) and (orientation: landscape) {
+  .deadhand.touch .hud-top { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+  .deadhand.touch .hud-top > .purse { grid-column: 3; flex-direction: row; align-items: center; }
+  .deadhand.touch .hud-centre { grid-column: 2; grid-row: 1; width: min(440px, 40vw); }
+  .deadhand.touch .hud-bottom { padding-inline: calc(4px + var(--safe-l)) calc(4px + var(--safe-r)); }
+  .deadhand.touch .draw-pile { width: 46px; }
+}
+
+/* The narrowest phones: eight cards need every pixel to stay a fingertip wide. */
+@media (max-width: 370px) and (orientation: portrait) {
+  .deadhand.touch .hud-bottom { padding-inline: calc(2px + var(--safe-l)) calc(2px + var(--safe-r)); }
+}
+
+/* A phone on its side: the middle of the top row takes what the meters and the purse leave, so a boss's bar
+   never runs under either. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .deadhand.touch .hud-top { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .deadhand.touch .hud-centre { width: auto; justify-self: center; min-width: min(100%, 300px); max-width: 100%; }
+  .deadhand.touch .hud-centre:has(.boss) { justify-self: stretch; }
 }
 
 /* Phones: a shorter preview, without the word "damage". */
@@ -256,7 +294,7 @@
   .deadhand.touch.thumb-right .stick-zone, .deadhand.touch.thumb-left .stick-zone { --rest: 164px; top: 60px; }
   .deadhand.touch.thumb-left .table-row { padding-right: 0; padding-left: calc(160px + var(--safe-l)); }
 }
-@media (max-width: 640px) {
+@media (max-width: 640px) and (orientation: portrait) {
   .deadhand.touch.thumb-left .table-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'hand hand' 'actions pile'; }
   .deadhand.touch.thumb-left .act.dash { grid-area: 1 / 1; }
   .deadhand.touch.thumb-left .act.play { grid-area: 1 / 2; }

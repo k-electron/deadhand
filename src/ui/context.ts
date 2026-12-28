@@ -9,6 +9,8 @@ export type Overlay =
   | { id: 'controls' }
   | { id: 'deck' }
   | { id: 'menu' }
+  | { id: 'install' }
+  | { id: 'transfer' }
   | { id: 'confirm'; title: string; text: string; yes: string; onYes(): void };
 
 export interface Ui {

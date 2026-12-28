@@ -5,6 +5,7 @@ import { CardBack, CardFace } from '../card';
 import { useUi } from '../context';
 import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
 import { Cut } from '../glyphs';
+import { InstallRow } from '../install';
 import { Button, Screen } from '../widgets';
 
 /** Aces and eights, the hand you die holding. */
@@ -86,6 +87,7 @@ export function Title() {
             <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
             <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
           </div>
+          <InstallRow />
           {!newcomer(meta) && (
             <p class="record">
               <span>Runs <b>{meta.runs}</b></span>

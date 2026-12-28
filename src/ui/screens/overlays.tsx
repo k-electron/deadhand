@@ -4,6 +4,7 @@ import { viceById } from '../../run/vices';
 import type { Card, CardPick, Settings, Suit } from '../../shared/types';
 import { CardFace, cardLabel } from '../card';
 import { useUi, type Overlay } from '../context';
+import { HandLadder } from '../hints/ladder';
 import { Cut } from '../glyphs';
 import { ViceIcon } from '../icons';
 import { KeyHelp } from '../prompts';
@@ -89,6 +90,7 @@ export function PauseModal() {
       <Button onClick={() => open({ id: 'deck' })}>View deck</Button>
       <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
       <Button onClick={() => open(abandonPrompt(() => game.abandonRun()))}>Abandon run</Button>
+      <HandLadder />
       {!game.touch.value && <KeyHelp />}
       {run && <Pinned />}
       {run && run.vices.length > 0 && (

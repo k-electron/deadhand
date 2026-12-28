@@ -9,6 +9,7 @@ import { ACES } from '../../run/run';
 import './late.css';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
+import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { Button, Screen, ViceBar } from '../widgets';
 
@@ -122,6 +123,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
             </div>
           )}
           <div class="news">
+            <Tip at="end" />
             {screen.done.length > 0 && (
               <section class="done-list" aria-label="Contracts completed">
                 <h2>Contracts completed</h2>

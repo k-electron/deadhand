@@ -3,6 +3,7 @@ import { MIN_DECK, unsellable } from '../../run/shop';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
+import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { Icon } from '../icons';
 import { OfferFace } from '../offer';
@@ -51,6 +52,7 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
           );
         })}
       </ul>
+      <Tip at="shop" />
       {shop.items.some((it) => it.offer.kind === 'vice') && <Intro id="vices" />}
       {shop.items.some((it) => it.offer.kind === 'trick') && <Intro id="trick" />}
       <p class="message" role="status">{screen.message}</p>

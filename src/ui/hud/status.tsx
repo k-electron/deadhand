@@ -227,6 +227,8 @@ export function Purse() {
   const { game } = useUi();
   const gold = useHud((w) => Math.max(0, w.run.gold + w.goldEarned), 0);
   const discards = useHud((w) => w.hand.discardsLeft, 0);
+  const finger = useRef(false);
+  const pause = (): void => { game.uiSound('click'); game.setPaused(true); };
   return (
     <div class="purse">
       <div class="counter gold-counter" role="img" aria-label={`Gold ${gold.value}`}>
@@ -237,7 +239,12 @@ export function Purse() {
         <span>Discards</span>
         <Cut text={discards.value} />
       </div>
-      <button type="button" class="pause-button" aria-label={`Pause (${device.value === 'pad' ? prompt('pause') : 'Esc'})`} onPointerDown={(e) => e.preventDefault()} onClick={() => { game.uiSound('click'); game.setPaused(true); }}>
+      <button
+        type="button" class="pause-button" aria-label={`Pause (${device.value === 'pad' ? prompt('pause') : 'Esc'})`}
+        // A second finger never gets a click, so a finger pauses on the press; a mouse on the click, as ever.
+        onPointerDown={(e) => { e.preventDefault(); finger.current = e.pointerType === 'touch'; if (finger.current) pause(); }}
+        onClick={(e) => { if (!finger.current || e.detail === 0) pause(); }}
+      >
         <Icon name="pause" />
       </button>
     </div>

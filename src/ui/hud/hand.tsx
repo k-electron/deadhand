@@ -1,4 +1,5 @@
-import { useRef } from 'preact/hooks';
+import { useSignalEffect } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
 import { TUNING } from '../../sim/config';
 import { biteDamage, HAND_SPECS, HOLE_BITES } from '../../sim/hands';
 import { overtime } from '../../sim/director';
@@ -8,7 +9,7 @@ import { CardBack, CardFace, cardLabel } from '../card';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon } from '../icons';
-import { cardCursor, cursorShown, device } from '../../game/input';
+import { aimState, cardCursor, cursorShown, device } from '../../game/input';
 import { Key, playPrompt, prompt } from '../prompts';
 import { press, useHud, useHudEffect } from './use-hud';
 import './hand.css';
@@ -188,6 +189,59 @@ export function SortButtons() {
   );
 }
 
+/**
+ * Under a finger it acts on release, so the same press can be dragged out to aim: tap to throw at the nearest enemy,
+ * drag and let go to throw that way, drag back to think better of it. Anything else acts on the press.
+ */
+function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
+  const { game } = useUi();
+  const held = useRef<{ id: number; x: number; y: number; width: number } | null>(null);
+  const aim = aimState.value;
+  const drop = (): void => {
+    held.current = null;
+    game.aimCancel();
+  };
+  useEffect(() => {
+    // A turned phone leaves the start of the drag somewhere else on the glass.
+    const turned = (): void => { if (held.current && window.innerWidth !== held.current.width) drop(); };
+    window.addEventListener('resize', turned);
+    return () => {
+      window.removeEventListener('resize', turned);
+      drop();
+    };
+  }, [game]);
+  // A press the fight was paused under is over: lifting it later must not throw.
+  useSignalEffect(() => { if (game.paused.value) held.current = null; });
+  const lost = (e: PointerEvent): void => { if (held.current?.id === e.pointerId) drop(); };
+
+  return (
+    <button
+      type="button"
+      class={`act play${picked ? ' ready' : ' idle'}${aim === 'off' ? '' : ` aiming ${aim}`}`}
+      aria-label={picked ? `Play hand (${prompt('play')})` : `Pick your best hand (${prompt('play')}). Press again to play it.`}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (e.pointerType !== 'touch') { if (e.button === 0) game.playHand(); return; }
+        held.current ??= { id: e.pointerId, x: e.clientX, y: e.clientY, width: window.innerWidth };
+      }}
+      onPointerMove={(e) => {
+        const h = held.current;
+        if (h?.id === e.pointerId) game.aimDrag(e.clientX - h.x, e.clientY - h.y);
+      }}
+      onPointerUp={(e) => {
+        if (held.current?.id !== e.pointerId) return;
+        held.current = null;
+        game.aimRelease();
+      }}
+      onPointerCancel={lost}
+      onLostPointerCapture={lost}
+      onClick={(e) => { if (e.detail === 0) game.playHand(); }}
+    >
+      <Cut text={aim === 'aim' ? 'Release' : aim === 'cancel' ? 'Cancel' : picked || touch ? 'Play' : 'Pick best'} /><kbd aria-hidden="true">{playPrompt()}</kbd>
+    </button>
+  );
+}
+
 /** Desktop buttons with key hints, or the big thumb cluster on touch. */
 export function Actions({ touch }: { touch: boolean }) {
   const { game } = useUi();
@@ -199,9 +253,7 @@ export function Actions({ touch }: { touch: boolean }) {
       <button type="button" class="act best" aria-label={`Pick best hand (${prompt('best')})`} {...press(() => game.bestHand())}>
         <Cut text={touch ? 'Best' : 'Best hand'} /><Key action="best" />
       </button>
-      <button type="button" class={`act play${picked ? ' ready' : ' idle'}`} aria-label={picked ? `Play hand (${prompt('play')})` : `Pick your best hand (${prompt('play')}). Press again to play it.`} {...press(() => game.playHand())}>
-        <Cut text={picked || touch ? 'Play' : 'Pick best'} /><kbd aria-hidden="true">{playPrompt()}</kbd>
-      </button>
+      <PlayButton touch={touch} picked={picked} />
       <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
         <Cut text="Discard" /><b>{discards}</b><Key action="discard" />
       </button>

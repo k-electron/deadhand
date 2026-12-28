@@ -8,6 +8,7 @@ import type { MapNode, NodeKind, RunState } from '../../shared/types';
 import { useUi } from '../context';
 import { worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
+import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { Icon, NodeIcon } from '../icons';
 import { Button, HpPips, Screen, Stat, ViceBar } from '../widgets';
@@ -221,6 +222,7 @@ export function MapScreen() {
         )}
         {/* What needs reading gives way and scrolls; what needs pressing never moves off the panel. */}
         <div class="notes">
+          <Tip at="map" />
           {showBlood && run.blood > 0 && <Intro id="blood" />}
           {showVices && run.vices.length > 0 && <Intro id="vices" />}
           {showAces && (

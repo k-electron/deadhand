@@ -141,7 +141,7 @@ function inspect() {
 }
 
 /** Each entry puts the game on a screen; `press` then clicks buttons by their text, for the layers over it. */
-function scenes(fresh) {
+function scenes(fresh, touch) {
   const run = (patch = {}) => `d.startRun({ character: 'gunslinger', stake: 0, seed: 'layout' }); const r = d.run.value; ${fresh ? '' : `
     r.gold = 999; r.aces = [1]; r.blood = 7; r.hp = 3;
     r.vices = ${JSON.stringify(['cold_sweat', 'burn_evidence', 'gravedigger', 'nine_fingers', 'body_count', 'heart_on_back'].map((id) => ({ id, n: 12 })))};`} ${JSON.stringify(patch) === '{}' ? '' : `Object.assign(r, ${JSON.stringify(patch)});`}`;
@@ -175,6 +175,11 @@ function scenes(fresh) {
     ['deck', run(), ['Deck:']],
     ['settings', run(), ['Menu', 'Settings']],
     ['controls', run(), ['Menu', 'Settings', 'Controls']],
+    // By way of another screen, so no sheet from the scene before is still up over the title.
+    ['settings-title', `${run()} d.goto('title');`, ['Settings']],
+    ['transfer', `${run()} d.goto('title');`, ['Settings', 'Move progress']],
+    // Only a phone or tablet is offered the home screen.
+    ...(touch ? [['install', `${run()} d.goto('title');`, ['Add to home screen']]] : []),
     ['confirm', run(), ['Menu', 'Abandon']],
     ['paused', `${enter('fight')} d.setPaused(true);`],
     ['reward', reward('r.vices.length = 2;')],
@@ -211,7 +216,7 @@ async function sweep(browser, [width, height, touch], fresh, text, problems) {
   await page.waitForFunction(() => window.deadhand);
   // Unlock toasts pass by themselves; animations would be measured half way.
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; } .deadhand .unlocks { display: none !important; }' });
-  for (const [screen, code, press = []] of scenes(fresh)) {
+  for (const [screen, code, press = []] of scenes(fresh, touch)) {
     try {
       await page.evaluate((code) => {
         const d = window.deadhand;

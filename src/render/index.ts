@@ -3,7 +3,8 @@ import type { GameRenderer } from '../game/contracts';
 import type { GameEvent, HandType, Settings, SidearmId, Vec, World } from '../shared/types';
 import { ENEMY_INFO } from '../sim/enemies';
 import { Aim } from './aim';
-import { aimed } from './aim-point';
+import { Threats } from './threats';
+import { aimed, lens } from './aim-point';
 import { bakeAtlas, type Atlas } from './art/atlas';
 import { BOSS_ART } from './art/bosses';
 import { ENEMY_ART } from './art/enemies';
@@ -112,6 +113,7 @@ class Renderer implements GameRenderer {
   private readonly particles: Particles;
   private readonly numbers = new DamageNumbers();
   private readonly aim: Aim;
+  private readonly threats: Threats;
   private readonly pickups: Stamps;
   private readonly obstacleLayer = new Container();
   private readonly obstacles: Keyed<ObstacleView>;
@@ -135,6 +137,7 @@ class Renderer implements GameRenderer {
     this.effects = new Effects(this.tex);
     this.particles = new Particles(this.tex);
     this.aim = new Aim(this.tex);
+    this.threats = new Threats(this.tex);
     this.punctuation = new Punctuation(this.tex);
     this.death = new DeathScene(this.tex);
     this.pickups = new Stamps(this.tex);
@@ -175,6 +178,7 @@ class Renderer implements GameRenderer {
       this.telegraphs.top.root,
       this.player.root,
       this.aim.reticle.root,
+      this.threats.marks.root,
     );
     this.scene.addChild(this.world, this.idle);
     this.vignette.alpha = 0;
@@ -190,6 +194,7 @@ class Renderer implements GameRenderer {
     this.applySettings(settings);
     this.resize();
     this.setWorld(null);
+    lens.toScreen = (x, y) => this.worldToScreen(x, y);
   }
 
   applySettings(s: Settings): void {
@@ -232,6 +237,7 @@ class Renderer implements GameRenderer {
     this.objective.clear();
     this.effects.clear();
     this.aim.clear();
+    this.threats.clear();
     this.stall.reset();
     this.punctuation.clear();
     this.death.clear();
@@ -288,6 +294,7 @@ class Renderer implements GameRenderer {
     this.numbers.update(dt);
     this.death.update(dt);
     this.camera.follow(this.world, w, dt, this.settings.shake, motion);
+    this.threats.update(w, this.camera, this.app.screen.width, this.app.screen.height);
     const sw = this.app.screen.width, sh = this.app.screen.height;
     this.grade(w, motion, this.punctuation.update(dt, sw, sh, motion));
   }

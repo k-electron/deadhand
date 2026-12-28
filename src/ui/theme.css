@@ -23,6 +23,7 @@
   color: var(--bone);
   font: 500 16px/1.4 'Avenir Next', 'Segoe UI', Inter, system-ui, -apple-system, Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }

@@ -1,0 +1,57 @@
+import { install, offlineReady, promptInstall, updateNow, updateReady } from '../pwa';
+import { useUi } from './context';
+import { Button, Modal } from './widgets';
+
+const canInstall = (): boolean => install.value === 'prompt' || install.value === 'ios' || install.value === 'menu';
+
+/** On the title: a waiting update, or the way to the home screen. Nothing once neither applies. */
+export function InstallRow() {
+  const { game, open } = useUi();
+  if (updateReady.value) {
+    return <div class="menu-row"><Button kind="primary" onClick={updateNow}>New version ready. Restart</Button></div>;
+  }
+  if (!game.touch.value || !canInstall()) return null;
+  return <div class="menu-row"><Button onClick={() => open({ id: 'install' })}>Add to home screen</Button></div>;
+}
+
+/** The app's rows in Settings. Moving progress replaces it, so only from the title. */
+export function AppButtons() {
+  const { game, open } = useUi();
+  return (
+    <>
+      {canInstall() && <Button onClick={() => open({ id: 'install' })}>Add to home screen</Button>}
+      {game.screen.value.id === 'title' && <Button onClick={() => open({ id: 'transfer' })}>Move progress</Button>}
+    </>
+  );
+}
+
+export function InstallModal() {
+  const { game, open, close } = useUi();
+  const how = install.value;
+  const meta = game.meta.value;
+  const progress = meta.runs > 0 || game.hasSavedRun.value;
+  return (
+    <Modal title="Add to home screen" onClose={close} class="install">
+      <p>It opens full screen, starts faster and plays without a connection.</p>
+      {how === 'prompt' && <Button kind="primary" onClick={() => void promptInstall()}>Install</Button>}
+      {how === 'ios' && (
+        <ol>
+          <li>Open this page in Safari and tap <b>Share</b>.</li>
+          <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+          <li>Open Deadhand from its new icon.</li>
+        </ol>
+      )}
+      {how === 'menu' && <p>Open your browser's menu and tap <b>Install app</b> or <b>Add to Home screen</b>.</p>}
+      {how === 'installed' && <p><b>Done.</b> Open Deadhand from its icon.</p>}
+      {how === 'ios' && progress && (
+        <>
+          <p><b>Your progress does not follow by itself:</b> an iPhone keeps the app's saves apart from Safari's. Copy a code here first, then paste it in the app.</p>
+          {game.screen.value.id === 'title'
+            ? <Button onClick={() => { close(); open({ id: 'transfer' }); }}>Move progress</Button>
+            : <p>You will find Move progress on the title screen, under Settings.</p>}
+        </>
+      )}
+      {offlineReady.value && <p class="quiet-note">Ready to play offline.</p>}
+    </Modal>
+  );
+}

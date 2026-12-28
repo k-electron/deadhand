@@ -3,6 +3,7 @@ import type { Screen as ScreenState } from '../../game/contracts';
 import type { EventChoice, EventOutcome, RunState } from '../../shared/types';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
+import { Tip } from '../hints/screen';
 import { Icon } from '../icons';
 import { Button, HpPips, Screen, Stat, useLayerFocus } from '../widgets';
 
@@ -65,6 +66,7 @@ export function Rest({ screen }: { screen: Extract<ScreenState, { id: 'rest' }> 
         <Icon name="rest" class="room-art" />
         <h1><Cut text="Rest" /></h1>
         <p class="story">A back room, a cot and a candle. You get one thing done.</p>
+        <Tip at="rest" />
         <Status run={run} />
         {screen.outcome ? <Outcome outcome={screen.outcome} /> : <Choices choices={restOptions(run)} onChoose={(i) => game.restChoice(i)} />}
       </div>
@@ -83,6 +85,7 @@ export function EventScreen({ screen }: { screen: Extract<ScreenState, { id: 'ev
         <Icon name="event" class="room-art" />
         <h1><Cut text={screen.event.title} /></h1>
         <p class="story">{screen.event.text}</p>
+        <Tip at="event" />
         <Status run={run} />
         {screen.outcome ? <Outcome outcome={screen.outcome} /> : <Choices choices={screen.event.choices} onChoose={(i) => game.eventChoice(i)} />}
       </div>

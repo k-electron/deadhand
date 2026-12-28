@@ -260,6 +260,9 @@ const game: GameController = {
     world.hand.cards.sort((a, b) => (by === 'rank' ? b.rank - a.rank : a.suit.localeCompare(b.suit)));
     publish();
   },
+  aimDrag() {},
+  aimRelease() { game.playHand(); },
+  aimCancel() {},
   dash() { note('dash'); emit({ t: 'dash', x: 640, y: 400, dx: 1, dy: 0 }); },
   setStick(x, y) { stick.x = x; stick.y = y; },
 };

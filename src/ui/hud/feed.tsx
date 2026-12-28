@@ -7,6 +7,8 @@ import type { CharacterId, GameEvent } from '../../shared/types';
 import { comfort } from '../comfort';
 import { useUi } from '../context';
 import { characterHint, INTRO, stepHint, type Step } from '../disclose';
+import { FightHints } from '../hints/fight';
+import { useHintMode } from '../hints/prefs';
 import { device, mouseSeen } from '../../game/input';
 import { movePrompt, playPrompt, prompt } from '../prompts';
 import { drawState } from './hand';
@@ -69,11 +71,18 @@ export function Toasts({ list }: { list: Signal<readonly Toast[]> }) {
 const READ = { deal: 5, dash: 6, who: 9, blood: 7 };
 type Note = 'who' | 'blood';
 
+/** A newcomer is coached; anyone else keeps the few notes they always had; with hints off there is nothing. */
+export function Tutorial() {
+  const mode = useHintMode();
+  if (mode === 'off') return null;
+  return mode === 'teach' ? <FightHints /> : <Basics />;
+}
+
 /**
  * One hint at a time. The first fight walks through moving, picking and playing, each going away once done.
  * Apart from that, a character with other rules, and the first drop of blood, are explained when they turn up.
  */
-export function Tutorial() {
+function Basics() {
   const { game } = useUi();
   const done = useSignal<Record<Step, boolean>>({ move: false, pick: false, play: false, deal: false, dash: false });
   const movedAt = useRef<number | null>(null);

@@ -1,16 +1,19 @@
 import { signal } from '@preact/signals';
 import { useUi } from './context';
+import { canBuzz } from './haptics';
+import { HintRows, initHints } from './hints/prefs';
 
 /** Comfort choices the run's settings record has no field for, kept under their own key. */
-interface Comfort { text: 0 | 1 | 2; thumb: 'both' | 'right' | 'left' }
+interface Comfort { text: 0 | 1 | 2; thumb: 'both' | 'right' | 'left'; buzz: boolean }
 
 const KEY = 'deadhand.access';
-const DEFAULTS: Comfort = { text: 0, thumb: 'both' };
+const DEFAULTS: Comfort = { text: 0, thumb: 'both', buzz: true };
 let store: Storage | null = null;
 export const comfort = signal<Comfort>(DEFAULTS);
 
 export function initComfort(storage: Storage): void {
   store = storage;
+  initHints(storage);
   let saved: Partial<Record<keyof Comfort, unknown>> = {};
   try {
     saved = (JSON.parse(storage.getItem(KEY) ?? '{}') as typeof saved | null) ?? {};
@@ -20,6 +23,7 @@ export function initComfort(storage: Storage): void {
   comfort.value = {
     text: saved.text === 1 || saved.text === 2 ? saved.text : 0,
     thumb: saved.thumb === 'right' || saved.thumb === 'left' ? saved.thumb : 'both',
+    buzz: saved.buzz !== false,
   };
 }
 
@@ -57,7 +61,9 @@ export function ComfortRows() {
     <div class="comfort">
       <Choice label="Text size" name="text" options={[[0, 'Normal'], [1, 'Large'], [2, 'Largest']]} />
       {game.touch.value && <Choice label="Play with" name="thumb" options={[['both', 'Both thumbs'], ['right', 'Right'], ['left', 'Left']]} />}
+      {game.touch.value && canBuzz() && <Choice label="Vibration" name="buzz" options={[[true, 'On'], [false, 'Off']]} />}
       <p>Reduce motion also removes the flash on big hands.</p>
+      <HintRows />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { Vec, World } from '../shared/types';
 import { TUNING } from '../sim/config';
+import { aimed } from './aim-point';
 import type { Atlas } from './art/atlas';
 import { C } from './palette';
 import { Stamps } from './views';
@@ -99,7 +100,13 @@ export class Aim {
         for (let i = 0; i < 3; i++) this.circle(p.x, p.y, 130 + i * 110, spin * (i % 2 ? -1 : 1));
         break;
     }
-    this.reticle.put('ui.reticle', x, y, 0xffffff, 0.95, type ? spin * 3 : 0, type ? 1.2 : 1);
+    if (aimed.drag && aimed.point) {
+      // Dragged from Play: a heavy line out to where it will land, read at a glance past a thumb.
+      const to = Math.hypot(x - p.x, y - p.y);
+      const bearing = Math.atan2(y - p.y, x - p.x);
+      for (let d = 30; d < to - 16; d += 22) this.preview.line(p.x + Math.cos(bearing) * d, p.y + Math.sin(bearing) * d, bearing, 13, 6, C.gold, 0.9);
+    }
+    this.reticle.put('ui.reticle', x, y, 0xffffff, 0.95, type ? spin * 3 : 0, aimed.drag ? 1.8 : type ? 1.2 : 1);
     this.preview.end();
     this.reticle.end();
   }

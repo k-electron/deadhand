@@ -4,6 +4,7 @@ import type { Screen as ScreenState } from '../../game/contracts';
 import { useUi } from '../context';
 import { worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
+import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { OfferFace } from '../offer';
 import { Button, Screen, ViceBar } from '../widgets';
@@ -49,6 +50,7 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
           );
         })}
       </div>
+      <Tip at="reward" />
       {offered && <Intro id="vices" />}
       {screen.choices.some((c) => c.kind === 'trick') && <Intro id="trick" />}
       <p class="message" role="status">{screen.message ?? (full ? 'Your vice slots are full. Sell one below to take a vice.' : '')}</p>

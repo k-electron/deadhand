@@ -548,6 +548,9 @@ export function createController(deps: {
 
     toggleCard: (i) => inFight(() => input.queueToggle(i))(),
     playHand: inFight(() => input.queue('play')),
+    aimDrag: (x, y) => inFight(() => input.aimDrag(x, y))(),
+    aimRelease: inFight(() => input.aimRelease()),
+    aimCancel: () => input.aimCancel(),
     discardHand: inFight(() => input.queue('discard')),
     bestHand: inFight(() => input.queue('best')),
     clearSelection: inFight(() => input.queue('clear')),

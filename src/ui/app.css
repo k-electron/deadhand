@@ -1,0 +1,8 @@
+.deadhand .install, .deadhand .transfer { gap: 12px; }
+.deadhand .install p, .deadhand .transfer p { margin: 0; }
+.deadhand .install ol { list-style: decimal; margin: 0; padding-left: 26px; display: grid; gap: 8px; }
+.deadhand .install .btn, .deadhand .transfer .btn { min-height: 48px; }
+.deadhand .transfer label { display: grid; gap: 6px; font-weight: 750; }
+/* 16px or more, or iPhones zoom the page in when the field is tapped. */
+.deadhand .code { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 3px; background: transparent; color: var(--ink); font: 600 16px ui-monospace, Menlo, Consolas, monospace; resize: none; user-select: text; -webkit-user-select: text; }
+.deadhand .transfer .wrong { color: var(--red-deep); font-weight: 750; }

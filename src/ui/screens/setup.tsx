@@ -171,7 +171,7 @@ export function Setup() {
           <label class="seed">
             <span>Seed (optional)</span>
             <input
-              type="text" value={seed.value} maxLength={24} autocomplete="off" spellcheck={false} placeholder="Random"
+              type="text" value={seed.value} maxLength={24} autocomplete="off" spellcheck={false} placeholder="Random" enterkeyhint="go"
               onInput={(e) => { seed.value = e.currentTarget.value; }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) start(); }}
             />

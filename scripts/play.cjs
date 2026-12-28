@@ -1,15 +1,20 @@
 // Plays the first two fights from a fresh profile with real inputs, like someone who only knows what the hints say.
 // Usage: node scripts/play.cjs [outDir] [url] [kbm|keys|touch-p|touch-l|pad]. The pad is a made-up
 // Gamepad object: no physical controller is involved. On a build, the url needs ?debug=1.
+// node scripts/play.cjs [outDir] [url] [act-p|act-l|act-s] [seed] plays a whole first act by touch alone (act-s is a
+// 360x640 phone). The bot reads the world through ?debug to decide; every action is a finger on the glass.
 const { chromium } = require('playwright');
 
 const out = process.argv[2] || '.playtest/play';
 const url = new URL(process.argv[3] || 'http://localhost:5180/');
 url.searchParams.set('debug', '1');
 const mode = process.argv[4] || 'kbm';
-const touch = mode.startsWith('touch');
-const viewport = mode === 'touch-p' ? { width: 390, height: 844 } : mode === 'touch-l' ? { width: 844, height: 390 } : { width: 1280, height: 720 };
-const LIMIT_MS = 6 * 60 * 1000;
+const whole = mode.startsWith('act');
+const touch = mode.startsWith('touch') || whole;
+const viewport = mode === 'touch-p' || mode === 'act-p' ? { width: 390, height: 844 } : mode === 'touch-l' || mode === 'act-l' ? { width: 844, height: 390 }
+  : mode === 'act-s' ? { width: 360, height: 640 } : { width: 1280, height: 720 };
+const seed = process.argv[5] || '';
+const LIMIT_MS = (whole ? 25 : 6) * 60 * 1000;
 
 const fakePad = () => {
   const pad = {
@@ -54,12 +59,19 @@ const fakePad = () => {
 
   // ---- hands: each mode presses things its own way.
   const cdp = touch ? await context.newCDPSession(page) : null;
+  // A notch and a home bar, as on the phones these shapes belong to.
+  if (mode === 'act-p') await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } }).catch(() => {});
+  if (mode === 'act-l') await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, right: 47, bottom: 21 } }).catch(() => {});
   const points = new Map();
   const finger = async (type, id, x, y) => {
-    if (type === 'up') points.delete(id);
-    else points.set(id, { id, x, y });
-    const kind = type === 'down' ? 'touchStart' : points.size ? 'touchMove' : 'touchEnd';
-    await cdp.send('Input.dispatchTouchEvent', { type: kind, touchPoints: [...points.values()] });
+    // A touchEnd naming a point lifts that finger alone; leaving it out of a touchMove does not.
+    if (type === 'up') {
+      const gone = points.get(id);
+      points.delete(id);
+      return cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [gone] });
+    }
+    points.set(id, { id, x, y });
+    await cdp.send('Input.dispatchTouchEvent', { type: type === 'down' ? 'touchStart' : 'touchMove', touchPoints: [...points.values()] });
   };
   const padButton = async (i) => {
     for (const on of [true, false]) {
@@ -134,6 +146,176 @@ const fakePad = () => {
   }
 
   const stats = { taps: 0, deadPlays: 0, menuSteps: [] };
+  /** Everything from the map to the end of the first act, by finger. */
+  async function firstAct() {
+    const report = { cleared: false, rooms: [], throws: 0, lostThrows: 0, aimed: 0, lostAimed: 0, dashes: 0, lostDashes: 0, discards: 0, stuck: [], minutes: 0 };
+    const began = Date.now();
+    const look = () => ev(() => {
+      const w = window.deadhand.world;
+      if (!w) return null;
+      const p = w.player;
+      return {
+        status: w.status, x: p.x, y: p.y, speed: p.stats.moveSpeed, hp: p.hp, dashT: p.dashT, charges: p.dashCharges, invuln: p.invuln,
+        aw: w.arena.w, ah: w.arena.h, real: w.realTime, cards: w.hand.cards.length, selected: w.hand.selected.length,
+        preview: w.hand.preview && w.hand.preview.type, discards: w.hand.discardsLeft, played: w.run.stats.handsPlayed,
+        obstacles: w.obstacles.filter((o) => !o.dead).map((o) => [o.x, o.y, o.r]),
+        enemies: w.enemies.filter((e) => !e.dead).map((e) => [e.x - p.x, e.y - p.y, e.r, e.boss ? 1 : 0, e.state, e.spawnT > 0 ? 1 : 0]),
+        bullets: w.bullets.filter((b) => !b.dead && Math.hypot(b.x - p.x, b.y - p.y) < 320).map((b) => [b.x - p.x, b.y - p.y, b.vx, b.vy, b.r]),
+        zones: w.effects.filter((f) => !f.dead && f.damage === 0 && f.data.hostile).map((f) => [f.x - p.x, f.y - p.y, f.r]),
+        pickups: w.pickups.filter((k) => !k.dead && k.kind === 'heart').map((k) => [k.x - p.x, k.y - p.y]),
+      };
+    });
+    /** The best of sixteen ways to be in a moment, or staying put. */
+    function steer(s) {
+      let best = [0, 0];
+      let bestCost = Infinity;
+      const boss = s.enemies.find((e) => e[3]);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const vx = Math.cos(a), vy = Math.sin(a);
+        let cost = 0;
+        for (const t of [0.12, 0.3, 0.55]) {
+          const px = vx * s.speed * t, py = vy * s.speed * t;
+          for (const [bx, by, bvx, bvy, r] of s.bullets) {
+            const d = Math.hypot(bx + bvx * t - px, by + bvy * t - py) - r;
+            if (d < 46) cost += (46 - d) * 12;
+          }
+          for (const [ex, ey, r, big, st] of s.enemies) {
+            const d = Math.hypot(ex - px, ey - py) - r;
+            const room = (big ? 150 : 90) + (st === 'windup' ? 60 : 0);
+            if (d < room) cost += (room - d) * (st === 'lunge' || st === 'dash' ? 4 : 1);
+          }
+          const x = s.x + px, y = s.y + py;
+          const wall = Math.min(x, y, s.aw - x, s.ah - y);
+          if (wall < 110) cost += (110 - wall) * 1.5;
+          for (const [ox, oy, r] of s.obstacles) if (Math.hypot(ox - x, oy - y) < r + 20) cost += 60;
+          for (const [zx, zy, r] of s.zones) if (Math.hypot(zx - px, zy - py) < r + 20) cost += 120;
+        }
+        // Otherwise keep circling the middle, at a range the gun reaches.
+        const turn = s.real * 0.9;
+        const gx = s.aw / 2 + Math.cos(turn) * 300 - s.x, gy = s.ah / 2 + Math.sin(turn) * 190 - s.y;
+        cost -= ((vx * gx + vy * gy) / (Math.hypot(gx, gy) || 1)) * 30;
+        if (boss) cost += Math.abs(Math.hypot(boss[0] - vx * 90, boss[1] - vy * 90) - 320) * 0.05;
+        for (const [hx, hy] of s.pickups) if (s.hp < 5) cost -= ((vx * hx + vy * hy) / (Math.hypot(hx, hy) || 1)) * 40;
+        if (cost < bestCost) { bestCost = cost; best = [vx, vy]; }
+      }
+      return best;
+    }
+    const rest = {};
+    const spot = async (name) => {
+      if (!rest[name]) rest[name] = await centre(page.locator(`.act.${name}`));
+      return rest[name];
+    };
+    const thumb = async (name) => { const c = await spot(name); await finger('down', 2, c.x, c.y); await sleep(30); await finger('up', 2); };
+    async function fight(label) {
+      delete rest.best; delete rest.play; delete rest.dash; delete rest.discard;
+      // The left thumb goes down a third of the way up the open table and stays there.
+      const anchor = viewport.width > viewport.height ? { x: 150, y: viewport.height - 170 } : { x: 95, y: viewport.height - 330 };
+      await finger('down', 1, anchor.x, anchor.y);
+      let lastThink = 0, lastDash = 0, throws = 0, shotIn = false, lastHp = 0;
+      const room = { label, hits: 0, seconds: 0, hp: 0 };
+      const t0 = Date.now();
+      while ((await screen()) === 'combat' && Date.now() - began < LIMIT_MS) {
+        const s = await look();
+        if (!s || s.status !== 'fighting') { await sleep(150); continue; }
+        if (lastHp && s.hp < lastHp) room.hits += lastHp - s.hp;
+        lastHp = s.hp;
+        if (await ev(() => window.deadhand.paused.value)) { report.stuck.push(`${label}: paused by itself`); await tapOn(page.locator('.pause .btn.primary')); }
+        const [x, y] = steer(s);
+        await finger('move', 1, anchor.x + x * 52, anchor.y + y * 52);
+        const crowding = s.bullets.some(([bx, by]) => Math.hypot(bx, by) < 45) || s.enemies.some(([ex, ey, r, , st]) => Math.hypot(ex, ey) - r < 40 || ((st === 'lunge' || st === 'dash') && Math.hypot(ex, ey) < 130));
+        if (crowding && s.charges > 0 && s.invuln <= 0 && Date.now() - lastDash > 500) {
+          lastDash = Date.now();
+          await thumb('dash');
+          await sleep(60);
+          const after = await look();
+          report.dashes++;
+          if (after && after.status === 'fighting' && after.charges >= s.charges && after.dashT <= 0) report.lostDashes++;
+        }
+        const live = s.enemies.filter((e) => !e[5]);
+        if (Date.now() - lastThink > 900 && s.cards >= 5 && live.length) {
+          lastThink = Date.now();
+          if (!s.selected) await thumb('best');
+          await sleep(60);
+          let now = await look();
+          if (!now || now.status !== 'fighting') continue;
+          if (now.preview === 'high' && now.discards > 0 && now.cards >= 7 && live.length > 1 && !live.some((e) => e[3])) {
+            await thumb('discard');
+            report.discards++;
+          } else if (now.selected) {
+            throws++;
+            const b = await spot('play');
+            // Every third throw is aimed by dragging from Play, at whatever is nearest.
+            if (throws % 3 === 0) {
+              const [ex, ey] = live.reduce((p, q) => (Math.hypot(q[0], q[1]) < Math.hypot(p[0], p[1]) ? q : p));
+              const len = Math.hypot(ex, ey) || 1;
+              await finger('down', 2, b.x, b.y);
+              await finger('move', 2, b.x + (ex / len) * 70, b.y + (ey / len) * 70);
+              await sleep(60);
+              await finger('up', 2);
+              report.aimed++;
+            } else await thumb('play');
+            await sleep(250);
+            const after = await look();
+            report.throws++;
+            if (after && after.status === 'fighting' && after.played === now.played) { report.lostThrows++; if (throws % 3 === 0) report.lostAimed++; }
+          }
+        }
+        if (!shotIn && Date.now() - t0 > 6000) { shotIn = true; await shot(`${label}-fight`); }
+        if (Date.now() - t0 > 6 * 60 * 1000) { report.stuck.push(`${label}: fight over six minutes`); break; }
+        await sleep(30);
+      }
+      await finger('up', 1);
+      room.seconds = Math.round((Date.now() - t0) / 1000);
+      room.hp = await ev(() => window.deadhand.run.value?.hp);
+      report.rooms.push(room);
+      console.log(JSON.stringify(room));
+    }
+    let lastScreen = '', same = 0, n = 0;
+    while (Date.now() - began < LIMIT_MS) {
+      await ready();
+      const id = await screen();
+      const run = await ev(() => { const r = window.deadhand.run.value; return r && { act: r.act, hp: r.hp, max: r.maxHp, gold: r.gold }; });
+      if (run && run.act > 1) { report.cleared = true; await shot('act2-map'); break; }
+      if (id === 'end') { await shot('end'); break; }
+      same = id === lastScreen ? same + 1 : 0;
+      lastScreen = id;
+      if (same > 8) { report.stuck.push(`${id}: no way on`); await shot(`stuck-${id}`); break; }
+      const layered = page.locator('.layer:not([inert]) .modal');
+      if (await layered.count()) {
+        if (await page.locator('.modal.pick').count()) {
+          await page.locator('.modal.pick .card-button').first().tap();
+          await page.locator('.pick-foot button').last().tap();
+        } else await page.locator('.modal button').first().tap();
+        await sleep(300);
+      } else if (id === 'map') {
+        const open = page.locator('button.node.open');
+        // A room with an objective (a tag under it) asks for more than this bot knows how to do.
+        const kinds = await open.evaluateAll((els) => els.map((e) => `${(e.className.match(/k-(\w+)/) || [])[1]}${e.querySelector('em') ? '+goal' : ''}`));
+        const order = run.hp < run.max ? ['rest', 'treasure', 'shop', 'event', 'fight', 'fight+goal', 'elite', 'boss'] : ['treasure', 'fight', 'shop', 'event', 'rest', 'fight+goal', 'elite', 'boss'];
+        const kind = order.find((k) => kinds.includes(k));
+        n++;
+        if (n === 1) await shot('map');
+        await open.nth(kinds.indexOf(kind)).tap();
+        await sleep(500);
+      } else if (id === 'combat') {
+        const kind = await ev(() => window.deadhand.world?.kind);
+        await fight(`${String(n).padStart(2, '0')}-${kind}`);
+      } else {
+        await shot(`${String(n).padStart(2, '0')}-${id}`);
+        const go = id === 'reward' ? page.locator('.offers .offer:not([aria-disabled="true"])').first()
+          : id === 'shop' ? page.locator('button.leave')
+          : page.locator('.choices .choice:not([aria-disabled])').first();
+        const on = page.getByRole('button', { name: /^(Continue|Skip reward|Leave)/ }).first();
+        if (await on.count() && (id === 'reward' ? same > 0 : true)) await on.tap();
+        else if (await go.count()) await go.tap();
+        else if (await on.count()) await on.tap();
+        await sleep(600);
+      }
+    }
+    report.minutes = +((Date.now() - began) / 60000).toFixed(1);
+    return report;
+  }
   const state = () => ev(() => {
     const d = window.deadhand;
     const w = d.world;
@@ -158,11 +340,20 @@ const fakePad = () => {
   await shot('00-title');
   await choose(page.getByRole('button', { name: 'Play', exact: true }));
   await page.waitForFunction(() => window.deadhand.screen.value.id === 'setup');
+  if (seed) await page.locator('.seed input').fill(seed);
   await choose(page.getByRole('button', { name: 'Start run' }));
   await page.waitForFunction(() => window.deadhand.screen.value.id === 'map');
   await ready();
   await shot('01-map');
   await ev(() => { window.__nodraw = true; });
+
+  if (whole) {
+    const report = await firstAct();
+    console.log(JSON.stringify({ mode, ...report, errors: errors.slice(0, 5) }));
+    await browser.close();
+    process.exitCode = errors.length || !report.cleared ? 1 : 0;
+    return;
+  }
 
   const started = Date.now();
   const hints = new Set();

@@ -1,25 +1,51 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { useUi } from '../context';
-
-const REACH = 52;
-const DEADZONE = 0.14;
+import { REACH, StickTracker, type Thumb } from './stick-track';
 
 /** Floating stick: it appears wherever the left thumb lands. */
 export function Stick() {
   const { game } = useUi();
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLElement>(null);
-  const held = useRef<{ id: number; x: number; y: number } | null>(null);
+  const track = useRef(new StickTracker()).current;
 
-  const release = (e: PointerEvent): void => {
-    if (held.current?.id !== e.pointerId) return;
-    held.current = null;
-    base.current?.classList.remove('live');
-    if (base.current) base.current.style.translate = '';
-    if (knob.current) knob.current.style.translate = '';
-    game.setStick(0, 0);
+  const draw = (thumb: Thumb | null): void => {
+    const b = base.current;
+    if (!b) return;
+    b.classList.toggle('live', !!thumb);
+    // Measured from where it rests, so the last offset has to be off it first.
+    b.style.translate = '';
+    if (knob.current) knob.current.style.translate = thumb ? `${thumb.stick.x * REACH}px ${thumb.stick.y * REACH}px` : '';
+    if (!thumb) return;
+    const rest = b.getBoundingClientRect();
+    b.style.translate = `${thumb.ax - rest.left - rest.width / 2}px ${thumb.ay - rest.top - rest.height / 2}px`;
   };
-  useEffect(() => () => game.setStick(0, 0), [game]);
+  const apply = (): void => {
+    const thumb = track.driver;
+    draw(thumb);
+    game.setStick(thumb?.stick.x ?? 0, thumb?.stick.y ?? 0);
+  };
+  const screen = () => ({ w: window.innerWidth, h: window.innerHeight });
+  const release = (e: PointerEvent): void => {
+    if (!track.up(e.pointerId)) return;
+    apply();
+  };
+
+  useEffect(() => {
+    let width = window.innerWidth;
+    // A turned phone leaves every anchor somewhere else on the glass. A height change alone is only a browser bar.
+    const turned = (): void => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      track.lose();
+      apply();
+    };
+    window.addEventListener('resize', turned);
+    return () => {
+      window.removeEventListener('resize', turned);
+      game.setStick(0, 0);
+    };
+  }, [game]);
 
   return (
     <div
@@ -27,24 +53,12 @@ export function Stick() {
       aria-hidden="true"
       onPointerDown={(e) => {
         e.preventDefault();
-        if (held.current || !base.current) return;
-        held.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
         e.currentTarget.setPointerCapture(e.pointerId);
-        const b = base.current.getBoundingClientRect();
-        base.current.classList.add('live');
-        base.current.style.translate = `${e.clientX - b.left - b.width / 2}px ${e.clientY - b.top - b.height / 2}px`;
+        track.down(e.pointerId, e.clientX, e.clientY, screen());
+        apply();
       }}
       onPointerMove={(e) => {
-        const h = held.current;
-        if (h?.id !== e.pointerId) return;
-        const dx = e.clientX - h.x;
-        const dy = e.clientY - h.y;
-        const len = Math.hypot(dx, dy);
-        const scale = len > REACH ? REACH / len : 1;
-        if (knob.current) knob.current.style.translate = `${dx * scale}px ${dy * scale}px`;
-        const push = Math.min(1, len / REACH);
-        if (push < DEADZONE) game.setStick(0, 0);
-        else game.setStick((dx / len) * push, (dy / len) * push);
+        if (track.move(e.pointerId, e.clientX, e.clientY, screen())) apply();
       }}
       onPointerUp={release}
       onPointerCancel={release}

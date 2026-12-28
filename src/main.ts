@@ -2,9 +2,11 @@ import { createAudio } from './audio';
 import { createController, seedFromNumbers } from './game/controller';
 import { device, initInput, pollPad } from './game/input';
 import { initComfort } from './ui/comfort';
+import { initPwa, initWakeLock, keepSave, rescue, updateAtLaunch } from './pwa';
 import { createRenderer } from './render';
 import { loadSettings } from './run/save';
 import { mountUi } from './ui';
+import { initTransfer } from './ui/transfer';
 
 /** Private mode can make localStorage throw on access; the game then just forgets. */
 function safeStorage(): Storage {
@@ -30,6 +32,15 @@ function safeStorage(): Storage {
   }
 }
 
+/** False when progress lives in memory only. */
+function lasts(storage: Storage): boolean {
+  try {
+    return storage === window.localStorage;
+  } catch {
+    return false;
+  }
+}
+
 function fatal(message: string): void {
   const el = document.getElementById('fatal')!;
   el.textContent = message;
@@ -37,6 +48,8 @@ function fatal(message: string): void {
 }
 
 async function boot(): Promise<void> {
+  if (await updateAtLaunch()) return;
+  initPwa();
   const stage = document.getElementById('stage')!;
   const storage = safeStorage();
   const settings = loadSettings(storage);
@@ -45,6 +58,7 @@ async function boot(): Promise<void> {
   const audio = createAudio(settings);
   initInput(storage, window.matchMedia('(pointer: coarse)').matches);
   initComfort(storage);
+  initTransfer(storage, lasts(storage));
   const game = createController({
     stage, renderer, audio, storage,
     randomSeed: () => seedFromNumbers(Date.now(), Math.random()),
@@ -52,8 +66,16 @@ async function boot(): Promise<void> {
   });
   if (settings.reducedMotion) game.setSettings({ reducedMotion: true });
   mountUi(document.getElementById('ui')!, game);
-  window.addEventListener('pointerdown', () => audio.unlock());
-  window.addEventListener('keydown', () => audio.unlock());
+  // A finger going down is no gesture to a phone browser: sound may only start when it lifts.
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+  }
+  initWakeLock(() => (game.touch.value && game.screen.value.id === 'combat' ? (game.world?.time ?? 0) : null));
+  const stopAsking = game.screen.subscribe((s) => {
+    if (s.id !== 'map' || !game.touch.peek()) return;
+    keepSave();
+    queueMicrotask(() => stopAsking());
+  });
   window.addEventListener('resize', () => renderer.resize());
   document.addEventListener('visibilitychange', () => { if (document.hidden) game.setPaused(true); });
   window.addEventListener('blur', () => game.setPaused(true));
@@ -80,5 +102,7 @@ async function boot(): Promise<void> {
 
 boot().catch((err: unknown) => {
   console.error(err);
+  // If this copy is what is broken, a newer one may be ready to replace it.
+  void rescue();
   fatal('Deadhand could not start. It needs WebGL: try updating your browser or turning on hardware acceleration.');
 });

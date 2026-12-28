@@ -1,0 +1,33 @@
+/* The fight's hint. Out of the flow, so it moves nothing; no pointer, so it takes nothing. */
+.deadhand .hud .coach { position: absolute; left: 0; top: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: min(520px, calc(100% - 20px)); margin: 0; padding: 4px 10px; background: rgb(20 12 14 / .88); color: var(--bone); border: 1.5px solid var(--gold); border-radius: 3px; font-size: 14px; font-weight: 700; line-height: 1.3; text-align: center; text-wrap: balance; pointer-events: none; transition: opacity .15s linear; }
+.deadhand .hud .coach[hidden] { display: none; }
+.deadhand .hud .coach i { font-style: normal; color: var(--bone-dim); }
+.deadhand .hud .coach kbd { flex: none; font-size: 10px; background: var(--ink); color: var(--bone-dim); border-color: var(--bone-dim); }
+/* Something behind it matters more. */
+.deadhand .hud .coach.faint { background: transparent; border-color: transparent; opacity: .6; text-shadow: 0 0 3px #000, 0 0 6px #000; }
+.deadhand .hud .coach.faint kbd, .deadhand .hud .coach.faint i, .deadhand .hud .coach.faint.pinned::before { visibility: hidden; }
+.deadhand .hud .coach.pinned::before { content: ''; position: absolute; left: 50%; top: -7px; translate: -50% 0; border: 6px solid transparent; border-top: 0; border-bottom-color: var(--gold); }
+@media (max-width: 640px), (max-height: 560px) {
+  .deadhand .hud .coach { font-size: 13px; max-width: min(340px, calc(100% - 16px)); }
+  .deadhand.touch .hud .coach { max-width: min(340px, 46vw); }
+}
+@media (max-width: 640px) {
+  .deadhand.touch .hud .coach { max-width: calc(100% - 16px); }
+}
+.deadhand.text-1 .hud .coach { font-size: 15px; }
+.deadhand.text-2 .hud .coach { font-size: 17px; }
+.deadhand .coach-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The thing a hint is about. An outline takes no room. */
+.deadhand [data-hint] { outline: 3px dashed var(--gold); outline-offset: 2px; animation: dh-glow 1.1s ease-in-out infinite; }
+.deadhand .hand-card[data-hint] { border-radius: 7px; outline-color: var(--gold); }
+@keyframes dh-glow { 50% { outline-offset: 5px; outline-color: var(--bone); } }
+@media (prefers-reduced-motion: reduce) { .deadhand [data-hint] { animation: none; } }
+
+/* On the screens between fights it keeps its place while waiting and after it goes, so nothing jumps under a finger. */
+.deadhand .coach-screen.away { visibility: hidden; }
+.deadhand .coach-screen i { font-style: normal; }
+
+.deadhand .ladder { margin-top: 10px; font-size: 12px; line-height: 1.35; }
+.deadhand .ladder h3 { margin: 0 0 4px; font-size: 11px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+.deadhand .ladder ol { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 1px 12px; margin: 0; padding: 0; list-style: none; }

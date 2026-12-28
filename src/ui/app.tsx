@@ -8,6 +8,9 @@ import { Hud } from './hud/hud';
 import { ComfortRows, comfort } from './comfort';
 import { ControlsModal } from './controls';
 import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
+import { AppButtons, InstallModal } from './install';
+import { useSystemBack } from './system-back';
+import { TransferModal } from './transfer';
 import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal } from './screens/overlays';
 import { Board } from './screens/board';
 import { Parlour } from './screens/parlour';
@@ -176,6 +179,7 @@ function SettingsExtra() {
       <ComfortRows />
       <div class="settings-more">
         <Button onClick={() => open({ id: 'controls' })}>Controls</Button>
+        <AppButtons />
       </div>
     </>
   );
@@ -188,6 +192,8 @@ function OverlayView({ overlay }: { overlay: Overlay }) {
     case 'menu': return <MenuModal />;
     case 'confirm': return <ConfirmModal {...overlay} />;
     case 'controls': return <ControlsModal />;
+    case 'install': return <InstallModal />;
+    case 'transfer': return <TransferModal />;
   }
 }
 
@@ -197,6 +203,7 @@ export function App() {
   const screenId = useComputed(() => game.screen.value.id);
   const settings = game.settings.value;
   const guarding = useInputGuard();
+  useSystemBack(ui, back);
 
   useSignalEffect(() => {
     void screenId.value;
