@@ -1,0 +1,222 @@
+// Poker logic: what a set of cards is, and what it is worth.
+import { chance, type HasRng } from '../shared/rng';
+import type { Card, HandScore, HandType, PlayerStats, Rank, RunState, Suit, World } from '../shared/types';
+import { playerStats } from '../run/run';
+import { viceById } from '../run/vices';
+import type { ScoreCtx, ViceHooks } from './api';
+import { TUNING } from './config';
+
+export interface HandSpec {
+  name: string;
+  /** Level 1 values, and what each Trick level adds. */
+  chips: number; mult: number; levelChips: number; levelMult: number;
+  /** Fraction of the hand's damage dealt by each projectile or hit of its attack. */
+  scale: number;
+  attack: string;
+}
+
+export const HAND_SPECS: Record<HandType, HandSpec> = {
+  high: { name: 'High Card', chips: 8, mult: 1, levelChips: 8, levelMult: 1, scale: 1, attack: 'One thrown card that pierces 1.' },
+  pair: { name: 'Pair', chips: 12, mult: 2, levelChips: 10, levelMult: 1, scale: 0.7, attack: 'Two homing cards.' },
+  twoPair: { name: 'Two Pair', chips: 20, mult: 2, levelChips: 14, levelMult: 1, scale: 0.4, attack: 'Four cards that ricochet between enemies.' },
+  three: { name: 'Three of a Kind', chips: 28, mult: 3, levelChips: 16, levelMult: 1, scale: 0.28, attack: 'A wide shotgun cone.' },
+  straight: { name: 'Straight', chips: 32, mult: 4, levelChips: 20, levelMult: 2, scale: 0.75, attack: 'A rail beam across the arena that pierces everything.' },
+  flush: { name: 'Flush', chips: 36, mult: 4, levelChips: 18, levelMult: 2, scale: 0.6, attack: 'An expanding nova that clears bullets.' },
+  fullHouse: { name: 'Full House', chips: 42, mult: 4, levelChips: 22, levelMult: 2, scale: 0.12, attack: 'Drops a House turret for 8 seconds.' },
+  four: { name: 'Four of a Kind', chips: 60, mult: 7, levelChips: 26, levelMult: 3, scale: 0.5, attack: 'Four meteors on the target area.' },
+  straightFlush: { name: 'Straight Flush', chips: 100, mult: 8, levelChips: 36, levelMult: 4, scale: 0.35, attack: 'A sweeping beam for 2.5 seconds.' },
+  royal: { name: 'Royal Flush', chips: 140, mult: 12, levelChips: 45, levelMult: 5, scale: 0.7, attack: 'Everything on screen is hit and bullets are wiped.' },
+  five: { name: 'Five of a Kind', chips: 120, mult: 12, levelChips: 40, levelMult: 4, scale: 0.8, attack: 'A black hole that drags enemies in, then bursts.' },
+};
+
+/** Weakest first. */
+export const HAND_ORDER: readonly HandType[] = [
+  'high', 'pair', 'twoPair', 'three', 'straight', 'flush', 'fullHouse', 'four', 'straightFlush', 'royal', 'five',
+];
+
+export type HandRules = NonNullable<ViceHooks['rules']>;
+
+export function mergedRules(run: RunState): HandRules {
+  const out: HandRules = {};
+  for (const v of run.vices) {
+    const r = viceById(v.id)?.hooks.rules;
+    if (!r) continue;
+    out.shortFlush ||= r.shortFlush;
+    out.shortStraight ||= r.shortStraight;
+    out.gapStraight ||= r.gapStraight;
+    out.twinSuits ||= r.twinSuits;
+  }
+  return out;
+}
+
+const SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
+const TWIN: Record<Suit, Suit> = { S: 'C', C: 'S', H: 'D', D: 'H' };
+
+const countsAs = (c: Card, suit: Suit, rules: HandRules): boolean =>
+  c.foil === 'wild' || c.suit === suit || (!!rules.twinSuits && c.suit === TWIN[suit]);
+
+/** Ranks of the best run of at least `size` distinct ranks, or null. Ace also counts as 1. */
+function findRun(cards: Card[], size: number, gap: number): Rank[] | null {
+  if (cards.length < size) return null;
+  let mask = 0;
+  for (const c of cards) mask |= 1 << c.rank;
+  if (mask & (1 << 14)) mask |= 1 << 1;
+  let best: number[] | null = null;
+  let cur: number[] = [];
+  for (let v = 1; v <= 14; v++) {
+    if (!(mask & (1 << v))) continue;
+    if (cur.length && v - cur[cur.length - 1]! > gap) cur = [];
+    cur.push(v);
+    if (cur.length >= size && (!best || cur.length >= best.length)) best = cur.slice();
+  }
+  return best && best.map((v) => (v === 1 ? 14 : v) as Rank);
+}
+
+export function evaluate(cards: Card[], rules: HandRules = {}): { type: HandType; scoring: Card[] } {
+  if (cards.length === 0) return { type: 'high', scoring: [] };
+
+  // Rank groups, biggest first, then highest rank first.
+  const groups: Card[][] = [];
+  for (const c of cards) {
+    const g = groups.find((x) => x[0]!.rank === c.rank);
+    if (g) g.push(c);
+    else groups.push([c]);
+  }
+  groups.sort((a, b) => b.length - a.length || b[0]!.rank - a[0]!.rank);
+  const n0 = groups[0]!.length;
+  const n1 = groups[1]?.length ?? 0;
+
+  if (n0 >= 5) return { type: 'five', scoring: groups[0]!.slice() };
+
+  const flushSize = rules.shortFlush ? 4 : 5;
+  const straightSize = rules.shortStraight ? 4 : 5;
+  const gap = rules.gapStraight ? 2 : 1;
+
+  let flush: Card[] | null = null;
+  let straightFlush: Card[] | null = null;
+  if (cards.length >= flushSize) {
+    for (const s of SUITS) {
+      const suited = cards.filter((c) => countsAs(c, s, rules));
+      if (suited.length < flushSize) continue;
+      flush ??= suited;
+      const run = findRun(suited, Math.max(flushSize, straightSize), gap);
+      if (!run) continue;
+      const scoring = suited.filter((c) => run.includes(c.rank));
+      if (run.includes(14) && run.every((r) => r >= 10)) return { type: 'royal', scoring };
+      straightFlush ??= scoring;
+    }
+  }
+  if (straightFlush) return { type: 'straightFlush', scoring: straightFlush };
+  if (n0 === 4) return { type: 'four', scoring: groups[0]!.slice() };
+  if (n0 === 3 && n1 >= 2) return { type: 'fullHouse', scoring: [...groups[0]!, ...groups[1]!] };
+  if (flush) return { type: 'flush', scoring: flush };
+  const run = findRun(cards, straightSize, gap);
+  if (run) return { type: 'straight', scoring: cards.filter((c) => run.includes(c.rank)) };
+  if (n0 === 3) return { type: 'three', scoring: groups[0]!.slice() };
+  if (n0 === 2 && n1 === 2) return { type: 'twoPair', scoring: [...groups[0]!, ...groups[1]!] };
+  if (n0 === 2) return { type: 'pair', scoring: groups[0]!.slice() };
+  return { type: 'high', scoring: [groups[0]![0]!] };
+}
+
+const cardChips = (rank: Rank): number => (rank === 14 ? 11 : Math.min(rank, 10));
+
+interface ScoreEnv { rules: HandRules; stats: PlayerStats }
+
+const scoreEnv = (run: RunState, world: World | null): ScoreEnv => ({
+  rules: mergedRules(run),
+  stats: world?.player.stats ?? playerStats(run),
+});
+
+function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, world: World | null, live: boolean, rng: HasRng): HandScore {
+  const { type, scoring } = evaluate(played, env.rules);
+  const spec = HAND_SPECS[type];
+  const t = TUNING.score;
+  const level = (run.handLevels[type] ?? 1) - 1;
+  const banned = world?.rule?.bannedSuit;
+  const counted = banned ? scoring.filter((c) => c.foil === 'wild' || c.suit !== banned) : scoring;
+
+  const ctx: ScoreCtx = {
+    type, played, held, scoring: counted, world, live,
+    chips: spec.chips + level * spec.levelChips,
+    mult: spec.mult + level * spec.levelMult,
+    critChance: t.baseCrit, area: 1, knockback: 1, burn: false, gold: 0, blood: 0,
+  };
+
+  let glass = 1;
+  for (const c of counted) {
+    ctx.chips += cardChips(c.rank);
+    for (const s of SUITS) {
+      // A wild card is every suit at once, minus the one the House has banned.
+      if (s === banned || (c.foil !== 'wild' && c.suit !== s)) continue;
+      if (s === 'S') ctx.critChance += t.spadeCrit;
+      else if (s === 'H') ctx.blood += t.heartBlood;
+      else if (s === 'D') ctx.gold += t.diamondGold;
+      else {
+        ctx.area += t.clubArea;
+        ctx.knockback += t.clubKnockback;
+        ctx.burn = true;
+      }
+    }
+  }
+  // Foils still work on a card whose suit is banned.
+  for (const c of scoring) {
+    if (c.foil === 'lead') ctx.chips += t.leadChips;
+    else if (c.foil === 'loaded') ctx.mult += t.loadedMult;
+    else if (c.foil === 'gilded') ctx.gold += t.gildedGold;
+    else if (c.foil === 'glass') glass *= t.glassMult;
+  }
+  ctx.mult *= glass;
+
+  for (const v of run.vices) viceById(v.id)?.hooks.score?.(ctx, v);
+
+  const shattered: number[] = [];
+  if (live) {
+    for (const c of scoring) if (c.foil === 'glass' && chance(rng, t.glassShatter)) shattered.push(c.id);
+  }
+
+  return {
+    type,
+    scoring,
+    chips: ctx.chips,
+    mult: ctx.mult,
+    damage: Math.round(ctx.chips * ctx.mult * env.stats.damageMult),
+    critChance: Math.min(1, ctx.critChance),
+    area: ctx.area * env.stats.areaMult,
+    knockback: ctx.knockback,
+    burn: ctx.burn,
+    gold: ctx.gold,
+    blood: ctx.blood,
+    shattered,
+  };
+}
+
+export function scoreHand(
+  played: Card[], held: Card[], run: RunState, world: World | null, live: boolean, rngOwner?: HasRng,
+): HandScore {
+  return scoreWith(scoreEnv(run, world), played, held, run, world, live, rngOwner ?? world ?? run);
+}
+
+/** Ids of the 1-5 cards with the highest expected damage; ties keep more cards in hand. */
+export function bestHand(cards: Card[], run: RunState, world: World | null): number[] {
+  const env = scoreEnv(run, world);
+  const needHeld = run.vices.some((v) => viceById(v.id)?.hooks.score);
+  const banned = world?.rule?.bannedHand;
+  const n = Math.min(cards.length, TUNING.hand.max);
+  const played: Card[] = [];
+  let best: number[] = [];
+  let bestValue = -1;
+  for (let mask = 1; mask < 1 << n; mask++) {
+    played.length = 0;
+    for (let i = 0; i < n; i++) if (mask & (1 << i)) played.push(cards[i]!);
+    if (played.length > TUNING.hand.selectMax) continue;
+    const held = needHeld ? cards.filter((c) => !played.includes(c)) : [];
+    const s = scoreWith(env, played, held, run, world, false, run);
+    if (s.type === banned) continue;
+    const value = s.damage * (1 + s.critChance * (env.stats.critMult - 1));
+    if (value > bestValue || (value === bestValue && played.length < best.length)) {
+      bestValue = value;
+      best = played.map((c) => c.id);
+    }
+  }
+  return best;
+}

@@ -1,0 +1,428 @@
+import type { BossKind, Enemy, EnemyKind, Vec, World } from '../shared/types';
+import { random, range } from '../shared/rng';
+import type { CombatApi, EnemyModule } from './api';
+import { AI, ENEMY_STATS, WAVES, hpScale } from './enemyConfig';
+import {
+  angleTo, bossDeath, clamp, dist, enter, fan, initBoss, keepInside, living, queueBlast, ring, shoot, steer, stop,
+  target, telegraph, updateBoss,
+} from './bosses';
+
+export const ENEMY_INFO: Record<EnemyKind | BossKind, { name: string; hint: string }> = {
+  chip: { name: 'Chip', hint: 'Swarms you. Weak alone, deadly as a wall.' },
+  die: { name: 'Die', hint: 'Stops, aims, then dashes in a straight line. Step aside.' },
+  croupier: { name: 'Croupier', hint: 'Keeps its distance and deals slow cards at you.' },
+  cherry: { name: 'Cherry', hint: 'Runs in and bursts into a ring of shot. Dying sets it off too.' },
+  bouncer: { name: 'Bouncer', hint: 'Heavy charger. Bait it into a wall to stun it.' },
+  cutpurse: { name: 'Cutpurse', hint: 'Steals gold and runs. Kill it to get back double.' },
+  shark: { name: 'Shark', hint: 'Circles, then lunges when you give it an opening.' },
+  roulette: { name: 'Roulette', hint: 'Never moves. Walk between the arms of its spiral.' },
+  shill: { name: 'Shill', hint: 'Shields the staff around it. Take it out first.' },
+  collector: { name: 'Collector', hint: 'Paints you with a laser, then fires one very fast slug.' },
+  ante: { name: 'Ante', hint: 'A slow stack that throws shot and splits into chips.' },
+  cooler: { name: 'Cooler', hint: 'You draw no cards while standing in its chill.' },
+  dealer: { name: 'The Dealer', hint: 'Fans, rings and cards that hang before they come for you.' },
+  snakeEyes: { name: 'Snake Eyes', hint: 'Each face is an attack. Double ones is the worst roll.' },
+  house: { name: 'The House', hint: 'Writes the rules as it goes. Find the doorway in every wall.' },
+};
+
+const isBoss = (kind: Enemy['kind']): kind is BossKind => kind === 'dealer' || kind === 'snakeEyes' || kind === 'house';
+
+interface Ctx { w: World; api: CombatApi; e: Enemy; dt: number; speed: number; goal: Vec; d: number }
+
+const pace = (e: Enemy): number => (e.affixes.includes('swift') ? AI.swift : 1);
+
+/** Heads for the player with a personal offset that fades out up close, so swarms fan out. */
+function chase(c: Ctx, speed = c.speed): void {
+  const k = clamp((c.d - 40) / 220, 0, 1);
+  steer(c.w, c.e, c.goal.x + c.e.data.ox! * k, c.goal.y + c.e.data.oy! * k, speed);
+}
+
+/** Moves to the point `radius` from the goal, a little further round it. */
+function circle(c: Ctx, radius: number, lead: number, speed = c.speed): void {
+  const a = angleTo(c.goal, c.e) + lead * (c.e.data.dir ?? 1);
+  const m = c.e.r + 10;
+  steer(c.w, c.e, clamp(c.goal.x + Math.cos(a) * radius, m, c.w.arena.w - m), clamp(c.goal.y + Math.sin(a) * radius, m, c.w.arena.h - m), speed);
+}
+
+/** Counts the state down; true once it has run out. */
+const elapsed = (c: Ctx): boolean => (c.e.stateT -= c.dt) <= 0;
+
+/** A straight rush along e.angle. True if a wall or chip stack ends it. */
+function rush(c: Ctx, speed: number): boolean {
+  const { w, e, dt } = c;
+  e.vx = Math.cos(e.angle) * speed * pace(e);
+  e.vy = Math.sin(e.angle) * speed * pace(e);
+  const next = { x: e.x + e.vx * dt, y: e.y + e.vy * dt };
+  const stack = w.obstacles.some((o) => !o.dead && dist(next, o) < o.r + e.r && dist(next, o) < dist(e, o));
+  return keepInside(w, e, dt) || stack;
+}
+
+function windUp(c: Ctx, len: number, state = 'windup'): void {
+  c.e.angle = angleTo(c.e, c.goal);
+  enter(c.e, state, len);
+  telegraph(c.w, c.e, c.e.kind);
+}
+
+/** Tracks the target through the first part of a windup, then commits. */
+function track(c: Ctx, commit: number): void {
+  stop(c.e);
+  if (c.e.stateT > commit) c.e.angle = angleTo(c.e, c.goal);
+}
+
+const cooled = (c: Ctx): boolean => (c.e.data.cd! -= c.dt) <= 0;
+
+function rest(c: Ctx, state: string, cooldown: number): void {
+  c.e.data.cd = cooldown * range(c.w, 0.8, 1.25);
+  enter(c.e, state, 0);
+}
+
+const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
+  chip: {
+    first: 'chase',
+    act: (c) => chase(c, c.speed * (0.9 + (c.e.id % 5) * 0.05)),
+  },
+
+  die: {
+    first: 'chase',
+    act(c) {
+      const { e } = c;
+      const t = AI.die;
+      if (e.state === 'chase') {
+        chase(c);
+        if (cooled(c) && c.d < t.trigger) windUp(c, t.windup);
+      } else if (e.state === 'windup') {
+        track(c, t.windup * 0.45);
+        if (elapsed(c)) enter(e, 'dash', t.dash);
+      } else if (e.state === 'dash') {
+        if (rush(c, t.dashSpeed) || elapsed(c)) enter(e, 'recover', t.recover);
+      } else {
+        stop(e);
+        if (elapsed(c)) rest(c, 'chase', 1.3);
+      }
+    },
+  },
+
+  croupier: {
+    first: 'chase',
+    act(c) {
+      const { w, api, e } = c;
+      const t = AI.croupier;
+      if (e.state === 'windup') {
+        track(c, 0.2);
+        if (!elapsed(c)) return;
+        fan(w, api, e, e.angle, t.cards + (e.elite ? 2 : 0), t.spread, t.speed, 'card', t.r);
+        enter(e, 'recover', t.recover);
+      } else if (e.state === 'recover') {
+        stop(e);
+        if (elapsed(c)) rest(c, 'chase', t.cooldown);
+      } else {
+        if (c.d < t.near) {
+          e.state = 'flee';
+          circle(c, t.far, 0.35);
+        } else if (c.d > t.far) {
+          e.state = 'chase';
+          chase(c);
+        } else {
+          e.state = 'orbit';
+          circle(c, c.d, 0.4, c.speed * 0.6);
+        }
+        if (cooled(c) && c.d < 620) windUp(c, t.windup);
+      }
+    },
+  },
+
+  cherry: {
+    first: 'chase',
+    act(c) {
+      const { w, api, e } = c;
+      if (e.state === 'windup') {
+        chase(c, c.speed * 0.25);
+        if (!elapsed(c)) return;
+        enemies.onDeath(w, api, e);
+        e.dead = true;
+      } else {
+        chase(c);
+        if (c.d < AI.cherry.trigger) windUp(c, AI.cherry.fuse);
+      }
+    },
+  },
+
+  bouncer: {
+    first: 'chase',
+    act(c) {
+      const { e } = c;
+      const t = AI.bouncer;
+      if (e.state === 'chase') {
+        chase(c);
+        if (cooled(c) && c.d < t.trigger) windUp(c, t.windup);
+      } else if (e.state === 'windup') {
+        track(c, 0.3);
+        if (elapsed(c)) enter(e, 'dash', t.charge);
+      } else if (e.state === 'dash') {
+        if (rush(c, t.chargeSpeed)) enter(e, 'recover', t.wallStun);
+        else if (elapsed(c)) enter(e, 'recover', t.recover);
+      } else {
+        stop(e);
+        if (elapsed(c)) rest(c, 'chase', 1.8);
+      }
+    },
+  },
+
+  cutpurse: {
+    first: 'chase',
+    act(c) {
+      const { w, api, e } = c;
+      const t = AI.cutpurse;
+      const p = w.player;
+      if (e.state === 'chase') {
+        chase(c);
+        if (p.dashT > 0 || dist(e, p) > e.r + p.r + 4) return;
+        // Gold earned this room is not on the run yet, but it is just as stealable.
+        const amount = Math.min(Math.max(0, w.run.gold + w.goldEarned), t.steal + t.stealPerAct * (w.run.act - 1));
+        if (amount > 0) {
+          api.addGold(w, -amount, e.x, e.y);
+          e.gold += amount;
+        }
+        enter(e, 'flee', t.fleeFor);
+        return;
+      }
+      const speed = t.fleeSpeed * pace(e);
+      e.stateT = Math.max(0, e.stateT - c.dt);
+      if (e.stateT > 0) {
+        // Away from the player, curling along the walls instead of pinning itself in a corner.
+        let a = angleTo(p, e);
+        const m = 70;
+        for (let turn = 0; turn < 6; turn++) {
+          const x = e.x + Math.cos(a) * 110;
+          const y = e.y + Math.sin(a) * 110;
+          if (x > m && y > m && x < w.arena.w - m && y < w.arena.h - m) break;
+          a += 0.55 * (e.data.dir ?? 1);
+        }
+        steer(w, e, e.x + Math.cos(a) * 200, e.y + Math.sin(a) * 200, speed);
+        return;
+      }
+      const sides = [
+        { gap: e.x, x: 0, y: e.y },
+        { gap: w.arena.w - e.x, x: w.arena.w, y: e.y },
+        { gap: e.y, x: e.x, y: 0 },
+        { gap: w.arena.h - e.y, x: e.x, y: w.arena.h },
+      ];
+      const exit = sides.reduce((a, b) => (b.gap < a.gap ? b : a));
+      if (exit.gap <= e.r + AI.wallMargin + 4) e.dead = true;
+      else steer(w, e, exit.x, exit.y, speed);
+    },
+  },
+
+  shark: {
+    first: 'orbit',
+    act(c) {
+      const { e } = c;
+      const t = AI.shark;
+      if (e.state === 'orbit') {
+        circle(c, t.orbit, 0.55);
+        if (cooled(c) && c.d < t.orbit + 110) windUp(c, t.windup);
+      } else if (e.state === 'windup') {
+        track(c, 0.25);
+        if (elapsed(c)) enter(e, 'lunge', t.lunge);
+      } else if (e.state === 'lunge') {
+        if (rush(c, t.lungeSpeed) || elapsed(c)) enter(e, 'recover', t.recover);
+      } else {
+        stop(e);
+        if (!elapsed(c)) return;
+        e.data.dir = -e.data.dir!;
+        rest(c, 'orbit', t.orbitFor);
+      }
+    },
+  },
+
+  roulette: {
+    first: 'idle',
+    act(c) {
+      const { w, api, e } = c;
+      const t = AI.roulette;
+      stop(e);
+      if (e.state === 'idle') {
+        if (cooled(c)) windUp(c, t.windup);
+      } else if (e.state === 'windup') {
+        if (!elapsed(c)) return;
+        e.data.acc = 0;
+        enter(e, 'fire', t.fire);
+      } else if (e.state === 'fire') {
+        e.data.acc! -= c.dt;
+        e.angle += t.turn * c.dt * e.data.dir!;
+        if (e.data.acc! <= 0) {
+          e.data.acc! += t.interval;
+          const arms = t.arms + (e.elite ? 1 : 0);
+          for (let i = 0; i < arms; i++) shoot(w, api, e.x, e.y, e.angle + (i / arms) * Math.PI * 2, t.speed);
+        }
+        if (elapsed(c)) enter(e, 'recover', t.recover);
+      } else if (elapsed(c)) {
+        e.data.dir = -e.data.dir!;
+        rest(c, 'idle', t.idle);
+      }
+    },
+  },
+
+  shill: {
+    first: 'shield',
+    act(c) {
+      const { w, e } = c;
+      const t = AI.shill;
+      e.data.aura = t.aura;
+      let friend: Enemy | null = null;
+      for (const o of w.enemies) {
+        if (o === e || o.dead || o.boss || o.kind === 'shill' || o.spawnT > 0) continue;
+        if (dist(e, o) <= t.aura) {
+          o.shielded = true;
+          o.data.shieldBy = e.id;
+        }
+        if (!friend || dist(e, o) < dist(e, friend)) friend = o;
+      }
+      if (c.d < t.keep || !friend) circle(c, t.keep + 60, 0.3);
+      else {
+        const a = angleTo(c.goal, friend);
+        steer(w, e, friend.x + Math.cos(a) * 80, friend.y + Math.sin(a) * 80, c.speed);
+      }
+    },
+  },
+
+  collector: {
+    first: 'chase',
+    act(c) {
+      const { w, api, e } = c;
+      const t = AI.collector;
+      if (e.state === 'aim') {
+        track(c, t.lock);
+        if (!elapsed(c)) return;
+        shoot(w, api, e.x, e.y, e.angle, t.speed, 'slug', t.r);
+        enter(e, 'recover', t.recover);
+      } else if (e.state === 'recover') {
+        stop(e);
+        if (elapsed(c)) rest(c, 'chase', t.cooldown);
+      } else {
+        const seen = !api.blocked(w, e.x, e.y, c.goal.x, c.goal.y);
+        if (c.d < t.keep - 80) {
+          e.state = 'flee';
+          circle(c, t.keep, 0.5);
+        } else if (c.d > t.keep + 80 || !seen) {
+          e.state = 'chase';
+          circle(c, t.keep, 0.3);
+        } else {
+          e.state = 'idle';
+          stop(e);
+        }
+        e.angle = angleTo(e, c.goal);
+        if (cooled(c) && seen) windUp(c, t.aim, 'aim');
+      }
+    },
+  },
+
+  ante: {
+    first: 'chase',
+    act(c) {
+      const { w, api, e } = c;
+      const t = AI.ante;
+      if (e.state === 'chase') {
+        chase(c);
+        if (cooled(c) && c.d < 420) windUp(c, t.windup);
+      } else if (e.state === 'windup') {
+        stop(e);
+        if (!elapsed(c)) return;
+        ring(w, api, e, t.ring, t.ringSpeed, random(w) * Math.PI);
+        enter(e, 'recover', t.recover);
+      } else {
+        stop(e);
+        if (elapsed(c)) rest(c, 'chase', t.cooldown);
+      }
+    },
+  },
+
+  cooler: {
+    first: 'chase',
+    act(c) {
+      const { w, e } = c;
+      const t = AI.cooler;
+      e.data.aura = t.aura;
+      if (c.d > t.keep) {
+        e.state = 'chase';
+        chase(c);
+      } else {
+        e.state = 'idle';
+        circle(c, t.keep, 0.3, c.speed * 0.6);
+      }
+      if (dist(e, w.player) < t.aura) w.hand.drawBlocked = true;
+    },
+  },
+};
+
+export const enemies: EnemyModule = {
+  init(w, e) {
+    if (isBoss(e.kind)) return initBoss(w, e);
+    const s = ENEMY_STATS[e.kind];
+    e.elite ||= e.affixes.length > 0;
+    e.r = Math.round(s.r * (e.elite ? AI.elite.r : 1));
+    e.maxHp = e.hp = Math.round(s.hp * hpScale(w.depth, w.run.stake) * (e.elite ? AI.elite.hp : 1));
+    const a = random(w) * Math.PI * 2;
+    e.data.ox = Math.cos(a) * AI.chaseOffset;
+    e.data.oy = Math.sin(a) * AI.chaseOffset;
+    e.data.dir = random(w) < 0.5 ? -1 : 1;
+    e.data.cd = range(w, 0.6, 2);
+    e.angle = angleTo(e, w.player);
+    enter(e, 'spawn', AI.spawnT);
+  },
+
+  update(w, api, e, dt) {
+    if (e.dead) return;
+    if (e.spawnT > 0) return stop(e);
+    if (isBoss(e.kind)) {
+      updateBoss(w, api, e, dt);
+      keepInside(w, e, dt);
+      return;
+    }
+    const brain = BRAINS[e.kind];
+    if (e.state === 'spawn') enter(e, brain.first, 0);
+
+    if (e.shielded) {
+      const by = w.enemies.find((o) => o.id === e.data.shieldBy);
+      if (!by || by.dead || dist(by, e) > AI.shill.aura) e.shielded = false;
+    }
+    if (e.affixes.includes('vampiric')) {
+      e.data.drain = dist(e, w.player) < AI.vampiric.range ? 1 : 0;
+      if (e.data.drain) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * AI.vampiric.healPerSecond * dt);
+    }
+
+    const goal = target(w);
+    brain.act({ w, api, e, dt, goal, d: dist(e, goal), speed: ENEMY_STATS[e.kind].speed * pace(e) });
+    keepInside(w, e, dt);
+  },
+
+  onDeath(w, api, e) {
+    if (e.data.gone) return;
+    e.data.gone = 1;
+    if (isBoss(e.kind)) return bossDeath(w, api, e);
+
+    if (e.kind === 'cherry') {
+      ring(w, api, e, AI.cherry.ring + (e.elite ? 4 : 0), AI.cherry.ringSpeed, random(w) * Math.PI);
+      w.events.push({ t: 'explosion', x: e.x, y: e.y, r: 40, hostile: true });
+    }
+    if (e.kind === 'shill') {
+      for (const o of w.enemies) if (o.data.shieldBy === e.id) o.shielded = false;
+    }
+    // The core scatters e.gold as coins after this hook, so doubling it here pays the loot back twice over.
+    if (e.kind === 'cutpurse') e.gold *= 2;
+    const chips = (e.kind === 'ante' ? AI.ante.chips : 0) + (e.affixes.includes('splitting') ? AI.splitChips : 0);
+    for (let i = 0; i < chips; i++) {
+      // The corpse itself may sit close to the player: the fade-in keeps fresh chips harmless.
+      if (living(w) >= WAVES.maxAlive) break;
+      const a = (i / chips) * Math.PI * 2;
+      const r = ENEMY_STATS.chip.r;
+      api.spawnEnemy(w, 'chip', clamp(e.x + Math.cos(a) * 26, r, w.arena.w - r), clamp(e.y + Math.sin(a) * 26, r, w.arena.h - r), { spawnT: AI.spawnT });
+    }
+    if (e.affixes.includes('volatile')) queueBlast(w, e.id, e.x, e.y);
+  },
+
+  contactDamage(e) {
+    // Cutpurses rob on touch instead; see their brain.
+    return e.dead || e.spawnT > 0 || e.kind === 'cutpurse' ? 0 : AI.contact;
+  },
+};

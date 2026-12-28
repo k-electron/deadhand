@@ -1,0 +1,208 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, createWorld, finishRoom, step } from '../src/sim/combat';
+import { TUNING } from '../src/sim/config';
+import { director } from '../src/sim/director';
+import { HAND_ORDER } from '../src/sim/hands';
+import { int, random, type HasRng } from '../src/shared/rng';
+import type { Card, Foil, FrameInput, HandType, MapNode, Rank, RunState, Suit, World } from '../src/shared/types';
+
+const FOILS: (Foil | null)[] = [null, 'glass', 'ghost', null, 'wild', 'gilded'];
+const deck = (): Card[] =>
+  (['S', 'H', 'D', 'C'] as Suit[]).flatMap((suit, s) =>
+    Array.from({ length: 13 }, (_, i) => ({ id: s * 13 + i + 1, rank: (i + 2) as Rank, suit, foil: FOILS[(s * 13 + i) % FOILS.length]! })));
+
+const run = (): RunState => ({
+  version: 1, seed: 'combat', rng: 1, daily: false, character: 'gunslinger', stake: 0, act: 1,
+  map: { act: 1, rows: 6, nodes: [] }, nodeId: null, visited: [], hp: 6, maxHp: 6, blood: 0, gold: 10,
+  deck: deck(), nextCardId: 100, vices: [], viceSlots: 6,
+  handLevels: Object.fromEntries(HAND_ORDER.map((h) => [h, 1])) as Record<HandType, number>,
+  mods: {}, removalsBought: 0,
+  stats: { kills: 0, handsPlayed: 0, bestHit: 0, goldEarned: 0, damageTaken: 0, roomsCleared: 0, worldTime: 0, realTime: 0, handCounts: {} },
+});
+
+const node: MapNode = { id: 1, row: 2, col: 0, kind: 'fight', next: [] };
+const F = 1 / 60;
+
+const idle: FrameInput = {
+  moveX: 0, moveY: 0, aimX: 900, aimY: 400, dash: false, toggle: [], best: false, clear: false,
+  play: false, discard: false, sort: null,
+};
+
+/** A room with nothing in it and nothing arriving. */
+function emptyRoom(r = run()): World {
+  vi.spyOn(director, 'start').mockImplementation(() => {});
+  vi.spyOn(director, 'update').mockReturnValue(false);
+  const w = createWorld(r, node);
+  w.obstacles = [];
+  w.enemies = [];
+  return w;
+}
+
+function play(w: World, seconds: number, input: Partial<FrameInput> = {}): void {
+  for (let i = 0; i < Math.round(seconds / F); i++) step(w, { ...idle, ...input }, F);
+}
+
+/** Circles the middle of the room, so walls never stop the player. */
+function wander(w: World, seconds: number): void {
+  for (let i = 0; i < Math.round(seconds / F); i++) step(w, { ...idle, moveX: Math.cos(i * F * 4), moveY: Math.sin(i * F * 4) }, F);
+}
+
+const cardIds = (w: World): number[] =>
+  [...w.hand.cards, ...w.hand.draw, ...w.hand.discard, ...w.hand.returning.map((r) => r.card)].map((c) => c.id).sort((a, b) => a - b);
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('time', () => {
+  it('crawls while the player stands still', () => {
+    const w = emptyRoom();
+    play(w, 2);
+    expect(w.time).toBeCloseTo(2 * w.player.stats.idleTime, 3);
+  });
+
+  it('runs at nearly full speed while moving', () => {
+    const w = emptyRoom();
+    wander(w, 2);
+    expect(w.time).toBeGreaterThan(1.85);
+    expect(w.time).toBeLessThanOrEqual(2);
+  });
+
+  it('jumps to full speed for a burst after a hand', () => {
+    const w = emptyRoom();
+    step(w, { ...idle, toggle: [0] }, F);
+    step(w, { ...idle, play: true }, F);
+    expect(w.timeScale).toBe(1);
+    play(w, 1);
+    expect(w.time).toBeGreaterThan(TUNING.burst);
+    expect(w.time).toBeLessThan(TUNING.burst + 0.1);
+  });
+
+  it('draws by world time, not real time', () => {
+    const w = emptyRoom();
+    step(w, { ...idle, toggle: [0, 1, 2] }, F);
+    step(w, { ...idle, discard: true }, F);
+    expect(w.hand.cards).toHaveLength(4);
+    play(w, 3);
+    expect(w.hand.cards).toHaveLength(4);
+    wander(w, 1.2);
+    expect(w.hand.cards).toHaveLength(6);
+  });
+});
+
+describe('damage', () => {
+  it('cannot touch a dashing player', () => {
+    const w = emptyRoom();
+    step(w, { ...idle, dash: true, moveX: 1 }, F);
+    const p = w.player;
+    api.spawnBullet(w, { x: p.x, y: p.y, angle: 0, speed: 0 });
+    step(w, idle, F);
+    expect(api.hurtPlayer(w, 1, 0, 0)).toBe(false);
+    expect(p.hp).toBe(6);
+    expect(w.bullets).toHaveLength(1);
+    play(w, 0.2);
+    expect(p.dashT).toBe(0);
+  });
+
+  it('hurts once, then grants a grace period and hit-stop', () => {
+    const w = emptyRoom();
+    expect(api.hurtPlayer(w, 1, 0, 0)).toBe(true);
+    expect(api.hurtPlayer(w, 1, 0, 0)).toBe(false);
+    expect(w.player.hp).toBe(5);
+    expect(w.hitstop).toBeCloseTo(TUNING.hitstop.playerHit);
+    const before = w.time;
+    step(w, idle, F);
+    expect(w.time).toBe(before);
+  });
+
+  it('keeps a press made during hit-stop', () => {
+    const w = emptyRoom();
+    step(w, { ...idle, toggle: [0] }, F);
+    w.hitstop = F * 1.5;
+    step(w, { ...idle, play: true }, F);
+    play(w, F * 2);
+    expect(w.run.stats.handsPlayed).toBe(1);
+  });
+
+  it('kills each enemy once, even through chained blasts', () => {
+    const w = emptyRoom();
+    for (let i = 0; i < 20; i++) api.spawnEnemy(w, 'cherry', 300 + i * 5, 300, { spawnT: 0, affixes: ['volatile', 'splitting'] });
+    w.events = [];
+    api.explode(w, 350, 300, 300, 1e6);
+    api.explode(w, 350, 300, 300, 1e6);
+    expect(w.events.filter((e) => e.t === 'kill')).toHaveLength(20);
+    expect(w.kills).toBe(20);
+    expect(w.hand.discardsLeft).toBe(w.player.stats.discards + 1);
+  });
+
+  it('refuses a hand the House has banned', () => {
+    const w = emptyRoom();
+    w.rule = { id: 'r', name: 'No singles', text: '', t: 9, bannedHand: 'high' };
+    step(w, { ...idle, toggle: [0] }, F);
+    step(w, { ...idle, play: true }, F);
+    expect(w.events.some((e) => e.t === 'handDenied')).toBe(true);
+    expect(w.hand.cards).toHaveLength(7);
+  });
+});
+
+describe('room end', () => {
+  it('writes back to the run exactly once', () => {
+    const w = emptyRoom();
+    api.addGold(w, 7);
+    api.hurtPlayer(w, 2, 0, 0);
+    w.pickups.push({ id: 999, kind: 'gold', value: 3, x: 0, y: 0, vx: 0, vy: 0, life: 9, dead: false });
+    vi.spyOn(director, 'update').mockReturnValue(true);
+    play(w, 0.2);
+    expect(w.status).toBe('cleared');
+    finishRoom(w);
+    finishRoom(w);
+    expect(w.run).toMatchObject({ hp: 4, gold: 20 });
+    expect(w.run.stats.roomsCleared).toBe(1);
+  });
+});
+
+/** Plays a real room with random inputs, keeping the player alive. */
+function fight(seconds: number, check: (w: World) => void, kind: MapNode['kind'] = 'fight'): World {
+  const r = run();
+  const w = createWorld(r, { ...node, kind });
+  const bot: HasRng = { rng: 7 };
+  let moveX = 1;
+  let moveY = 0;
+  for (let i = 0; i < seconds / F && w.status === 'fighting'; i++) {
+    if (i % 30 === 0) {
+      const a = random(bot) * Math.PI * 2;
+      moveX = Math.cos(a);
+      moveY = Math.sin(a);
+    }
+    const target = api.nearestEnemy(w, w.player.x, w.player.y);
+    w.player.hp = w.player.maxHp;
+    step(w, {
+      ...idle, moveX, moveY, aimX: target?.x ?? 900, aimY: target?.y ?? 400,
+      dash: i % 97 === 0, best: i % 90 === 20, play: i % 90 === 40, discard: i % 310 === 45,
+      toggle: i % 310 === 44 ? [int(bot, 0, 6)] : [], sort: i % 500 === 0 ? 'suit' : null,
+    }, F);
+    w.events = [];
+    check(w);
+  }
+  return w;
+}
+
+describe('a long fight', () => {
+  it('never loses or duplicates a card', () => {
+    let shattered = 0;
+    const w = fight(90, (w) => {
+      const want = w.run.deck.map((c) => c.id).sort((a, b) => a - b);
+      expect(cardIds(w)).toEqual(want);
+      shattered = 52 - want.length;
+    });
+    expect(w.run.stats.handsPlayed).toBeGreaterThan(20);
+    expect(shattered).toBeGreaterThan(0);
+    expect(w.kills).toBeGreaterThan(10);
+  });
+
+  it.each(['elite', 'boss'] as const)('keeps every position finite in a %s room', (kind) => {
+    fight(60, (w) => {
+      for (const o of [w.player, ...w.enemies, ...w.bullets, ...w.shots, ...w.effects, ...w.pickups]) {
+        expect(Number.isFinite(o.x + o.y)).toBe(true);
+      }
+    }, kind);
+  });
+});
