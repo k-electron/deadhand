@@ -3,7 +3,7 @@ import { chance, hashSeed, range } from '../shared/rng';
 import type { BossKind, Bullet, Effect, Enemy, FrameInput, MapNode, Pickup, RunState, Shot, World } from '../shared/types';
 import { playerStats } from '../run/run';
 import type { CombatApi } from './api';
-import { detonate, updateEffects, updateShots } from './attacks';
+import { addHitstop, detonate, updateEffects, updateShots } from './attacks';
 import { clampToArena, compact, Grid, obstacleAt, pushOut, segmentDistSq } from './collide';
 import { TUNING } from './config';
 import { director, layoutObstacles } from './director';
@@ -17,23 +17,21 @@ import { movePlayer, updatePlayer } from './player';
 const BOSSES: readonly string[] = ['dealer', 'snakeEyes', 'house'] satisfies BossKind[];
 
 interface Private {
+  /** Real seconds an unused dash press is still remembered. */
+  dash: number;
   /** Actions pressed during hit-stop, kept for the first live frame. */
-  dash: boolean; play: boolean; discard: boolean;
+  play: boolean; discard: boolean;
   finished: boolean;
 }
 const privates = new WeakMap<World, Private>();
 function privateOf(w: World): Private {
   let p = privates.get(w);
-  if (!p) privates.set(w, (p = { dash: false, play: false, discard: false, finished: false }));
+  if (!p) privates.set(w, (p = { dash: 0, play: false, discard: false, finished: false }));
   return p;
 }
 
 const grid = new Grid();
 const near: Enemy[] = [];
-
-const addHitstop = (w: World, seconds: number): void => {
-  w.hitstop = Math.min(TUNING.hitstop.max, Math.max(w.hitstop, seconds));
-};
 
 function dropPickup(w: World, kind: Pickup['kind'], value: number, x: number, y: number): void {
   const a = range(w, 0, Math.PI * 2);
@@ -74,6 +72,24 @@ function kill(w: World, e: Enemy, source: string): void {
   eachVice(w, (hooks, self) => hooks.kill?.(w, api, e, self));
 }
 
+/** Pushes nearby enemies off the player after a hit. Bosses hold their ground. */
+function shove(w: World): void {
+  const p = w.player;
+  const { r, speed } = TUNING.damage.hurtShove;
+  for (const e of w.enemies) {
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (e.dead || e.boss || d > r + e.r) continue;
+    const k = (speed * Math.min(1, TUNING.damage.knockbackRadius / e.r + 0.4)) / (d || 1);
+    e.data.kbx = (e.data.kbx ?? 0) + (e.x - p.x) * k;
+    e.data.kby = (e.data.kby ?? 0) + (e.y - p.y) * k;
+  }
+}
+
+/** Records what killed the player, when `hurt` was the blow that did it. */
+function slain(w: World, hurt: boolean, how: NonNullable<RunState['killedBy']>['how'], by?: Enemy['kind']): void {
+  if (hurt && w.status === 'dead') w.run.killedBy = { how, by: by ?? w.enemies.find((e) => e.boss && !e.dead)?.kind ?? null };
+}
+
 export const api: CombatApi = {
   damageEnemy(w, e, amount, opts = {}) {
     if (e.dead || e.spawnT > 0 || !(amount > 0)) return;
@@ -102,7 +118,7 @@ export const api: CombatApi = {
     if (e.hp <= 0) kill(w, e, source);
   },
 
-  hurtPlayer(w, amount) {
+  hurtPlayer(w, amount, x, y) {
     const p = w.player;
     if (w.status !== 'fighting' || !(amount > 0) || p.invuln > 0 || p.dashT > 0) return false;
     let prevented = false;
@@ -116,6 +132,9 @@ export const api: CombatApi = {
     w.run.stats.damageTaken += amount;
     w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: amount });
     addHitstop(w, TUNING.hitstop.playerHit);
+    // Harmless: only shows the direction the hit came from.
+    api.spawnEffect(w, { kind: 'blast', x, y, dur: TUNING.damage.hurtMark, data: { hurt: 1 } });
+    shove(w);
     if (p.hp <= 0) {
       w.status = 'dead';
       w.events.push({ t: 'playerDied' });
@@ -212,7 +231,7 @@ export const api: CombatApi = {
     w.events.push({ t: 'explosion', x, y, r, hostile: true });
     api.spawnEffect(w, { kind: 'blast', x, y, r, dur: TUNING.attack.blastDur, data: { hostile: 1 } });
     const p = w.player;
-    if ((p.x - x) ** 2 + (p.y - y) ** 2 < (r + p.r) ** 2) api.hurtPlayer(w, damage, x, y);
+    if ((p.x - x) ** 2 + (p.y - y) ** 2 < (r + p.r) ** 2) slain(w, api.hurtPlayer(w, damage, x, y), 'blast');
   },
 
   clearBullets(w, x, y, r) {
@@ -317,7 +336,7 @@ function updateEnemies(w: World, dt: number): void {
     const reach = e.r + p.r * TUNING.player.hurtScale;
     if ((e.x - p.x) ** 2 + (e.y - p.y) ** 2 >= reach * reach) continue;
     const damage = enemies.contactDamage(e);
-    if (damage > 0) api.hurtPlayer(w, damage, e.x, e.y);
+    if (damage > 0) slain(w, api.hurtPlayer(w, damage, e.x, e.y), 'touch', e.kind);
   }
 }
 
@@ -373,7 +392,7 @@ function updateBullets(w: World, dt: number): void {
     const reach = b.r + p.r * TUNING.player.hurtScale;
     if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= reach * reach) continue;
     b.dead = true;
-    api.hurtPlayer(w, b.damage, b.x, b.y);
+    slain(w, api.hurtPlayer(w, b.damage, b.x, b.y), b.kind);
   }
 }
 
@@ -419,7 +438,8 @@ function substep(w: World, input: FrameInput, h: number, dash: boolean): void {
   else {
     const idle = p.stats.idleTime;
     const target = idle + (1 - idle) * moving;
-    w.timeScale += (target - w.timeScale) * (1 - Math.exp(-TUNING.timeEaseRate * h));
+    const rate = target > w.timeScale ? TUNING.timeEaseRate.start : TUNING.timeEaseRate.stop;
+    w.timeScale += (target - w.timeScale) * (1 - Math.exp(-rate * h));
   }
   const dt = h * w.timeScale;
   w.burst = Math.max(0, w.burst - dt);
@@ -465,7 +485,7 @@ export function step(w: World, input: FrameInput, realDt: number): void {
   w.realTime += realDt;
   const pending = privateOf(w);
   applySelection(w, input);
-  pending.dash ||= input.dash;
+  if (input.dash) pending.dash = TUNING.player.inputBuffer;
   pending.play ||= input.play;
   pending.discard ||= input.discard;
 
@@ -474,8 +494,11 @@ export function step(w: World, input: FrameInput, realDt: number): void {
     refreshPreview(w);
     return;
   }
-  const { dash, play, discard } = pending;
-  pending.dash = pending.play = pending.discard = false;
+  const { play, discard } = pending;
+  pending.play = pending.discard = false;
+  // A dash pressed mid-dash or a moment before a charge returns fires as soon as it can.
+  const dash = pending.dash > 0 && w.player.dashT <= 0 && w.player.dashCharges > 0;
+  pending.dash = dash ? 0 : Math.max(0, pending.dash - realDt);
 
   if (w.status === 'fighting') {
     // Aim from this frame's input, not the last step's.

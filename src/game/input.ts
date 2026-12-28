@@ -1,4 +1,5 @@
 import type { FrameInput, Vec, World } from '../shared/types';
+import { TUNING } from '../sim/config';
 import type { GameRenderer } from './contracts';
 
 /** Turns keyboard, mouse and touch into one FrameInput per frame. */
@@ -6,6 +7,10 @@ export class InputManager {
   readonly keys = new Set<string>();
   private mouse: Vec = { x: 0, y: 0 };
   private stick: Vec = { x: 0, y: 0 };
+  /** Keys pressed since the last frame, so a tap shorter than a frame still steps. */
+  private readonly tapped = new Set<string>();
+  /** World real time a card press started waiting for its card, or null. */
+  private waitingSince: number | null = null;
   private queued = { dash: false, best: false, clear: false, play: false, discard: false, sort: null as FrameInput['sort'], toggle: [] as number[] };
   private lastAim = 0;
 
@@ -34,6 +39,7 @@ export class InputManager {
     if (/^(Space|Tab|Arrow)/.test(e.code)) e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
+    this.tapped.add(e.code);
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     if (digit) this.queued.toggle.push(Number(digit[1]) - 1);
     else if (e.code === 'Space' || e.code === 'ShiftLeft') this.queued.dash = true;
@@ -52,28 +58,46 @@ export class InputManager {
   setStick(x: number, y: number): void { this.stick.x = x; this.stick.y = y; }
   reset(): void {
     this.keys.clear();
+    this.tapped.clear();
+    this.waitingSince = null;
     this.setStick(0, 0);
     this.queued = { dash: false, best: false, clear: false, play: false, discard: false, sort: null, toggle: [] };
   }
 
   frame(w: World, renderer: GameRenderer, touch: boolean): FrameInput {
-    const down = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
+    const down = (...codes: string[]): number => (codes.some((c) => this.keys.has(c) || this.tapped.has(c)) ? 1 : 0);
     let mx = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + this.stick.x;
     let my = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp') + this.stick.y;
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
 
     const aim = touch ? this.autoAim(w, mx, my) : renderer.screenToWorld(this.mouse.x, this.mouse.y);
+    this.tapped.clear();
     const q = this.queued;
+    const waiting = this.cardNotYetDealt(w);
     // Playing with nothing selected picks the best hand first, so one button is enough to play.
-    const needsPick = q.play && w.hand.selected.length === 0 && q.toggle.length === 0;
+    const needsPick = q.play && !q.best && w.hand.selected.length === 0 && q.toggle.length === 0;
     const input: FrameInput = {
       moveX: mx, moveY: my, aimX: aim.x, aimY: aim.y,
-      dash: q.dash, toggle: q.toggle, best: q.best || needsPick, clear: q.clear,
-      play: q.play && !needsPick, discard: q.discard, sort: q.sort,
+      dash: q.dash, toggle: waiting ? [] : q.toggle, best: !waiting && (q.best || needsPick), clear: q.clear,
+      play: !waiting && q.play && !needsPick, discard: !waiting && q.discard, sort: q.sort,
     };
-    this.queued = { dash: false, best: false, clear: false, play: false, discard: false, sort: null, toggle: [] };
+    this.queued = waiting
+      ? { ...q, dash: false, clear: false, sort: null }
+      : { dash: false, best: false, clear: false, play: false, discard: false, sort: null, toggle: [] };
     return input;
+  }
+
+  /** True while a card press is ahead of the deal and recent enough to hold for it. */
+  private cardNotYetDealt(w: World): boolean {
+    const q = this.queued;
+    const n = w.hand.cards.length;
+    const early = n === 0 ? q.play || q.best || q.discard || q.toggle.length > 0 : q.toggle.some((i) => i >= n);
+    if (!early) { this.waitingSince = null; return false; }
+    this.waitingSince ??= w.realTime;
+    if (w.realTime - this.waitingSince <= TUNING.player.inputBuffer) return true;
+    this.waitingSince = null;
+    return false;
   }
 
   private autoAim(w: World, mx: number, my: number): Vec {
