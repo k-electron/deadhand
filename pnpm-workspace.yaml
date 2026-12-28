@@ -1,0 +1,2 @@
+# Wait a day before accepting a new release, so a hijacked package is likely to be caught first.
+minimumReleaseAge: 1440

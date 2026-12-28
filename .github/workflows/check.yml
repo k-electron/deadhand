@@ -1,4 +1,4 @@
-# Manual on purpose: `npm run check` runs locally before every push.
+# Manual on purpose: `pnpm check` runs locally before every push.
 name: check
 on: workflow_dispatch
 permissions:
@@ -12,7 +12,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm run check
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check

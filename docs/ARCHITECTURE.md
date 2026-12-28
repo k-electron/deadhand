@@ -49,4 +49,4 @@ Defined in `src/game/contracts.ts`.
 ## Rules for contributors
 - Edit only the files you own. Need a contract change? Say so in your report; do not work around it with casts.
 - No `any`, no unused exports, comments only where the *why* is not obvious.
-- Tests are pragmatic: rules and invariants, not getters. Everything must pass `npm run check` locally. CI is manual.
+- Tests are pragmatic: rules and invariants, not getters. Everything must pass `pnpm check` locally. CI is manual.

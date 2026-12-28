@@ -3,7 +3,7 @@ services:
   - type: web
     runtime: static
     name: deadhand
-    buildCommand: npm ci && npm run build
+    buildCommand: pnpm install --frozen-lockfile && pnpm build
     staticPublishPath: ./dist
     autoDeployTrigger: off
     pullRequestPreviewsEnabled: false
