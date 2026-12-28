@@ -66,7 +66,7 @@ export function Parlour() {
             onClick={() => { game.restoreRoom(id); setOpened(id); }}
             label={`Restore ${room.name} for ${room.cost} markers${short ? ', not enough markers' : ''}`}
           >
-            {short ? `Needs ${room.cost} markers` : `Restore: ${room.cost} markers`}
+            {short ? 'Needs' : 'Restore:'} <span class="nowrap">{room.cost} markers</span>
           </Button>
         </div>
       </li>

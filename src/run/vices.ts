@@ -121,7 +121,7 @@ const STYLE: Vice[] = [
     dash(w) { lastDash.set(w, w.time); },
     score(c) { if (c.world && secondsSince(c.world, lastDash) <= 0.6) c.critChance = 1; },
   }),
-  vice('getaway', 'Getaway Shoes', 'uncommon', 'shoe', '+1 dash charge, and dashes recharge 25% faster.', {
+  vice('getaway', 'Getaway Shoes', 'uncommon', 'shoe', '+1 dash charge, and each comes back in 25% less time.', {
     stats(s) { s.dashCharges += 1; s.dashRecharge *= 0.75; },
   }),
   vice('cold_sweat', 'Cold Sweat', 'uncommon', 'bullet',
@@ -177,7 +177,7 @@ const STYLE: Vice[] = [
     stats(s) { s.handSize += 1; },
     score(c) { c.mult += c.held.length; },
   }),
-  vice('itchy_fingers', 'Itchy Fingers', 'uncommon', 'hand', 'You draw cards 30% faster.', {
+  vice('itchy_fingers', 'Itchy Fingers', 'uncommon', 'hand', 'You wait 30% less for each card.', {
     stats(s) { s.drawInterval *= 0.7; },
   }),
   vice('grudge', 'Grudge', 'uncommon', 'skull', 'After you are hit, your next hand gets x3 mult.', {

@@ -1,18 +1,20 @@
 import { describeOffer } from '../../run/run';
 import { MIN_DECK, unsellable } from '../../run/shop';
 import type { Screen as ScreenState } from '../../game/contracts';
+import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { Icon } from '../icons';
 import { OfferFace } from '../offer';
-import { Button, HpPips, Screen, Stat, ViceBar } from '../widgets';
+import { Button, followMouse, HpPips, Screen, Stat, ViceBar } from '../widgets';
 
 export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> }) {
   const { game, open } = useUi();
   void game.rev.value;
   const run = game.run.value;
+  const stock = useColumns<HTMLUListElement>();
   if (!run) return null;
   const { shop } = screen;
   const thin = run.deck.length <= MIN_DECK;
@@ -24,7 +26,9 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
       sub="Everything has a price. Yours was low."
       aside={<><HpPips hp={run.hp} max={run.maxHp} /><Stat icon="coin" value={run.gold} label="gold" /></>}
     >
-      <ul class="stock">
+      {/* Above the stock: under it, a line is below the fold. */}
+      <Tip at="shop" />
+      <ul class="stock" ref={stock}>
         {shop.items.map((item, i) => {
           const told = describeOffer(run, item.offer);
           // With one heart missing, two cannot be healed, and the card must not say they can.
@@ -43,26 +47,26 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
                   : why ? `${info.title}, ${item.price} gold, not for sale. ${why} ${info.text}`
                     : `Buy ${info.title} for ${item.price} gold${short ? ', not enough gold' : ''}. ${info.text}`}
                 onClick={() => { if (!item.sold) game.buy(i); }}
+                onPointerMove={followMouse}
               >
                 <OfferFace offer={item.offer} info={info} />
-                <span class="price">{item.sold ? 'Sold' : <><Icon name="coin" />{item.price}</>}</span>
                 {(why || short) && <span class="why">{why ?? `You need ${item.price - run.gold} more gold.`}</span>}
+                <span class="price">{item.sold ? 'Sold' : <><Icon name="coin" />{item.price}</>}</span>
               </button>
             </li>
           );
         })}
       </ul>
-      <Tip at="shop" />
       {shop.items.some((it) => it.offer.kind === 'vice') && <Intro id="vices" />}
       {shop.items.some((it) => it.offer.kind === 'trick') && <Intro id="trick" />}
       <p class="message" role="status">{screen.message}</p>
       <div class="services">
         <Button off={shop.removalUsed || thin || run.gold < shop.removalPrice} onClick={() => game.buyRemoval()}>
-          {shop.removalUsed ? 'Card removal used' : thin ? 'Deck too thin to cut' : `Remove a card: ${shop.removalPrice} gold`}
+          {shop.removalUsed ? 'Card removal used' : thin ? 'Deck too thin to cut' : <>Remove a card: <span class="nowrap">{shop.removalPrice} gold</span></>}
           {!shop.removalUsed && !thin && run.gold < shop.removalPrice && <small>You need {shop.removalPrice - run.gold} more gold.</small>}
         </Button>
         <Button off={run.gold < shop.rerollPrice} onClick={() => game.reroll()}>
-          Reroll stock: {shop.rerollPrice} gold
+          Reroll stock: <span class="nowrap">{shop.rerollPrice} gold</span>
           {run.gold < shop.rerollPrice && <small>You need {shop.rerollPrice - run.gold} more gold.</small>}
         </Button>
         <Button onClick={() => open({ id: 'deck' })}>View deck: {run.deck.length}</Button>

@@ -11,6 +11,8 @@ import { TaughtIntro } from './hints/screen';
 export function Intro({ id }: { id: Concept }) {
   const mode = useHintMode();
   if (mode === 'off') return null;
+  // A newcomer reads these two on the ticket itself (offer.tsx), so there is no line for them.
+  if (mode === 'teach' && (id === 'vices' || id === 'trick')) return null;
   return mode === 'teach' ? <TaughtIntro id={id} /> : <Told id={id} />;
 }
 

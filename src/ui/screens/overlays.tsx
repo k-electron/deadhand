@@ -1,9 +1,12 @@
 import { useSignal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { foilName, foilText } from '../../run/rewards';
 import { viceById } from '../../run/vices';
 import type { Card, CardPick, Settings, Suit } from '../../shared/types';
 import { CardFace, cardLabel } from '../card';
+import { useColumns } from '../columns';
 import { useUi, type Overlay } from '../context';
+import { describes } from '../describe';
 import { HandLadder } from '../hints/ladder';
 import { Cut } from '../glyphs';
 import { ViceIcon } from '../icons';
@@ -14,10 +17,39 @@ import { Pinned } from './board';
 const SUIT_ORDER: readonly Suit[] = ['S', 'H', 'C', 'D'];
 const sorted = (deck: readonly Card[]): Card[] =>
   [...deck].sort((a, b) => SUIT_ORDER.indexOf(a.suit) - SUIT_ORDER.indexOf(b.suit) || b.rank - a.rank);
+const SUIT_NAMES: Record<Suit, string> = { S: 'Spades', H: 'Hearts', C: 'Clubs', D: 'Diamonds' };
+
+/** What there is to say about one card: its foil, and whether choosing it would change nothing. */
+function aboutCard(card: Card, has: boolean) {
+  return (
+    <>
+      <strong>{cardLabel(card).split(',')[0]}</strong>
+      {card.foil && <><em>{foilName(card.foil)}</em><p>{foilText(card.foil)}.</p></>}
+      {has && <p>Has it already.</p>}
+    </>
+  );
+}
+
+/** The deck with a row to each suit, so that a card is where it is looked for. */
+function Suits({ cards, children }: { cards: readonly Card[]; children(card: Card, first: boolean): ComponentChildren }) {
+  const all = sorted(cards);
+  const suits = SUIT_ORDER.map((suit) => [suit, all.filter((c) => c.suit === suit)] as const).filter(([, list]) => list.length);
+  // One width for every suit, set by the longest.
+  const grid = useColumns<HTMLUListElement>(Math.max(1, ...suits.map(([, list]) => list.length)));
+  return (
+    <ul class="deck-grid" ref={grid}>
+      {suits.map(([suit, list]) => (
+        <li key={suit}>
+          <ul aria-label={SUIT_NAMES[suit]}>{list.map((c) => children(c, c === all[0]))}</ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const SLIDERS = [['master', 'Master volume'], ['music', 'Music'], ['sfx', 'Sound effects'], ['shake', 'Screen shake']] as const;
-const TOGGLES: [keyof Settings & ('reducedMotion' | 'bigSuits' | 'damageNumbers'), string][] = [
-  ['reducedMotion', 'Reduce motion'],
+const TOGGLES: [keyof Settings & ('reducedMotion' | 'bigSuits' | 'damageNumbers'), string, string?][] = [
+  ['reducedMotion', 'Reduce motion', 'Also removes the flash on big hands.'],
   ['bigSuits', 'Big suit symbols'],
   ['damageNumbers', 'Damage numbers'],
 ];
@@ -38,9 +70,9 @@ export function SettingsModal() {
           <output>{Math.round(s[key] * 100)}%</output>
         </label>
       ))}
-      {TOGGLES.map(([key, label]) => (
+      {TOGGLES.map(([key, label, note]) => (
         <label key={key} class="row toggle">
-          <span>{label}</span>
+          <span>{label}{note && <small>{note}</small>}</span>
           <input type="checkbox" role="switch" checked={s[key]} onChange={(e) => { game.uiSound('click'); game.setSettings({ [key]: e.currentTarget.checked }); }} />
           <output>{s[key] ? 'On' : 'Off'}</output>
         </label>
@@ -56,11 +88,12 @@ export function DeckModal() {
   if (!run) return null;
   return (
     <Modal title={`Deck: ${run.deck.length}`} onClose={close} class="deck">
-      <ul class="deck-grid">
-        {sorted(run.deck).map((c) => (
-          <li key={c.id} aria-label={cardLabel(c)} title={cardLabel(c)}><CardFace card={c} /></li>
-        ))}
-      </ul>
+      <Suits cards={run.deck}>
+        {(c) => (c.foil
+          // A foil has something to say, so it can be reached by a pad or a finger to hear it.
+          ? <li key={c.id} tabIndex={0} aria-label={cardLabel(c)} {...describes(aboutCard(c, false))}><CardFace card={c} /></li>
+          : <li key={c.id} aria-label={cardLabel(c)} title={cardLabel(c)}><CardFace card={c} /></li>)}
+      </Suits>
     </Modal>
   );
 }
@@ -131,7 +164,8 @@ export function PickModal({ pick }: { pick: CardPick }) {
   const draft = game.draft.value;
   const run = draft ?? real;
   if (!run || !real) return null;
-  const [title, verb] = PICK[pick.action];
+  // Called what the choice that opened it was called.
+  const [title, verb] = pick.action === 'foil' && game.screen.value.id === 'rest' ? ['Touch up a card', 'Foil'] : PICK[pick.action];
   const card = run.deck.find((c) => c.id === chosen.value);
   /** Has this foil already, so choosing it would change nothing. */
   const same = (c: Card): boolean => pick.action === 'foil' && !!pick.foil && c.foil === pick.foil;
@@ -147,12 +181,13 @@ export function PickModal({ pick }: { pick: CardPick }) {
         {pick.count > 1 ? `${pick.count} left to choose.` : 'Choose one.'}
         {cost && ` Costs ${cost}, paid when you confirm.`}
       </p>
-      <ul class="deck-grid">
-        {sorted(run.deck).map((c, i) => (
+      <Suits cards={run.deck}>
+        {(c, first) => (
           <li key={c.id}>
             <button
               type="button" class={`card-button${chosen.value === c.id ? ' on' : ''}`} aria-pressed={chosen.value === c.id} aria-disabled={same(c) || undefined}
-              aria-label={`${cardLabel(c)}${same(c) ? ', has it already' : ''}`} title={same(c) ? 'Has it already' : cardLabel(c)} data-autofocus={i === 0 || undefined}
+              aria-label={`${cardLabel(c)}${same(c) ? ', has it already' : ''}`} title={c.foil || same(c) ? undefined : cardLabel(c)} data-autofocus={first || undefined}
+              {...(c.foil || same(c) ? describes(aboutCard(c, same(c))) : {})}
               onClick={() => {
                 if (same(c)) { game.uiSound('deny'); return; }
                 game.uiSound('card');
@@ -162,8 +197,8 @@ export function PickModal({ pick }: { pick: CardPick }) {
               <CardFace card={c} />
             </button>
           </li>
-        ))}
-      </ul>
+        )}
+      </Suits>
       <div class="pick-foot">
         {draft && <Button class="big cancel-pick" onClick={() => game.cancelPick()}><Cut text="Cancel" /></Button>}
         <Button

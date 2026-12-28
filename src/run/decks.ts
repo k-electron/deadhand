@@ -78,7 +78,7 @@ export const deckOf = (character: CharacterId, id: string): Deck =>
 export const SIDEGRADES: Record<CharacterId, { name: string; desc: string; hp: number; mods: Partial<PlayerStats> }> = {
   gunslinger: { name: 'Fast Hands', desc: 'Draws 20% faster. 1 fewer discard.', hp: 0, mods: { drawInterval: -0.09, discards: -1 } },
   counter: { name: 'Read the Shoe', desc: 'Shows your next 3 cards. 1 fewer discard.', hp: 0, mods: { discards: -1 } },
-  widow: { name: 'Black Veil', desc: 'All damage up 15%, and standing still stops the clock. 1 less health.', hp: -1, mods: { idleTime: -0.04, damageMult: 0.15 } },
+  widow: { name: 'Black Veil', desc: 'All damage up 15%. Standing still stops the clock (below stake 3). 1 less health.', hp: -1, mods: { idleTime: -0.04, damageMult: 0.15 } },
   cheat: { name: 'Extra Sleeve', desc: 'Holds 1 card more. 1 less health.', hp: -1, mods: { handSize: 1 } },
   undertaker: { name: 'Wide Grave', desc: 'Holds 2 cards more. 1 less health.', hp: -1, mods: { handSize: 2 } },
   heiress: { name: 'Cut Off', desc: 'Gold is worth a third more. 1 less health.', hp: -1, mods: { goldMult: 1 / 3 } },

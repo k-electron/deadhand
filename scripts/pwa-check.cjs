@@ -3,7 +3,7 @@
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), http = require('http'), path = require('path');
 const dist = path.resolve(process.argv[2] ?? 'dist');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/manifest+json' };
 const ok = (yes, what) => { if (!yes) throw new Error(`FAILED: ${what}`); console.log(`ok  ${what}`); };
 
 /** Serves files, with a chance to answer differently, and can go away like a lost connection. */
@@ -71,7 +71,7 @@ async function installable() {
     return installabilityErrors.map((e) => e.errorId);
   };
   const real = await ask();
-  site.swap['/manifest.webmanifest'] = '{}';
+  site.swap['/manifest.json'] = '{}';
   const broken = await ask();
   ok(real.length === 0 && broken.length > 0, `the browser would install it, and would not with an empty manifest ${JSON.stringify([real, broken])}`);
   site.stop();
@@ -287,7 +287,7 @@ async function phoneManners(browser) {
 }
 
 (async () => {
-  const icons = JSON.parse(text('manifest.webmanifest')).icons;
+  const icons = JSON.parse(text('manifest.json')).icons;
   for (const i of icons) {
     const png = fs.readFileSync(path.join(dist, i.src));
     ok(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` === i.sizes, `${i.src} is ${i.sizes}`);

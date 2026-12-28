@@ -1,4 +1,5 @@
 import { PERKS } from '../../run/run';
+import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Button, Screen, Stat } from '../widgets';
@@ -6,6 +7,7 @@ import { Button, Screen, Stat } from '../widgets';
 export function Perks() {
   const { game } = useUi();
   const meta = game.meta.value;
+  const grid = useColumns<HTMLUListElement>();
   return (
     <Screen
       name="perks"
@@ -14,7 +16,7 @@ export function Perks() {
       onBack={() => game.goto('parlour')}
       aside={<Stat icon="token" value={meta.markers} label="markers" />}
     >
-      <ul class="perk-grid">
+      <ul class="perk-grid" ref={grid}>
         {PERKS.map((p, i) => {
           const level = meta.perks[p.id] ?? 0;
           const cost = p.costs[level];
@@ -36,7 +38,7 @@ export function Perks() {
                   onClick={() => game.buyPerk(p.id)}
                   label={`Buy ${p.name} for ${cost} markers${short ? ', not enough markers' : ''}`}
                 >
-                  {short ? 'Needs' : 'Buy:'} {cost} markers
+                  {short ? 'Needs' : 'Buy:'} <span class="nowrap">{cost} markers</span>
                 </Button>
               )}
             </li>

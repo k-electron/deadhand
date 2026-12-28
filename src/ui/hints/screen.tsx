@@ -1,13 +1,15 @@
 // Explanations on the screens between fights: one line at most on a screen, in the flow, taking no press.
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { device } from '../../game/input';
 import { reachable } from '../../run/run';
 import { useUi, type Ui } from '../context';
 import { BRIEF, lessonText, type Concept } from '../disclose';
-import { hintContext, waveKeyFree } from './fight';
+import { hintContext, waveButtonFree, waveKeyFree, waveLabel } from './fight';
 import { useHintMode, useMemory } from './prefs';
 import { readTime, type Memory } from './rules';
 import { AFTER, screenKeys, type ScreenAt, type ScreenFacts } from './screen-rules';
-import { onTapOver } from './tap';
+import { onScreen, ReadClock } from './seen';
+import { onPadWave, onTapOver } from './tap';
 
 /** The screen that has its line already. Two explanations at once are read as neither. */
 const taken = new Map<string, symbol>();
@@ -26,29 +28,37 @@ function useSlot(screen: string, wants: boolean): boolean {
 /** Longest a line stays past its reading time, in seconds, before it steps back. */
 const LINGER = 9;
 
+/** How often a line looks to see whether it can be read, in milliseconds. */
+const LOOK = 200;
+
 /**
- * Draws `text` after a beat, keeps its place, lets it go once read and then some, or when tapped or waved away,
- * and remembers how it went: cut short, it may come back the once.
+ * Draws `text` after a beat, keeps its whole place throughout (nothing may move under a finger), lets it go once read and then some, or when tapped or waved away,
+ * and remembers how it went: cut short, it may come back the once. Only the time it was on screen counts.
  */
-function Line({ id, text, after, memory, onGone }: { id: string; text: string; after: number; memory: Memory; onGone?(): void }) {
+function Line({ id, text, after, memory, done = false, onGone }: { id: string; text: string; after: number; memory: Memory; done?: boolean; onGone?(): void }) {
   const { game } = useUi();
   const [state, setState] = useState<'waiting' | 'up' | 'gone'>(after > 0 ? 'waiting' : 'up');
-  const since = useRef<number | null>(null);
+  const clock = useRef(new ReadClock());
   const read = readTime(text.split(/\s+/).length);
   const ref = useRef<HTMLParagraphElement>(null);
 
   const record = (): void => {
-    if (since.current === null) return;
-    const seconds = (performance.now() - since.current) / 1000;
-    since.current = null;
+    const { seconds } = clock.current;
+    clock.current = new ReadClock();
+    // Never where it could be seen: nothing to remember.
+    if (seconds <= 0) return;
     memory.add(seconds >= read || memory.has(`1:${id}`) ? `x:${id}` : `1:${id}`);
   };
 
   useEffect(() => {
     if (state === 'up') {
-      since.current ??= performance.now();
-      const timer = setTimeout(() => setState('gone'), (read + LINGER) * 1000);
-      return () => clearTimeout(timer);
+      const look = (): void => {
+        const seen = !!ref.current && onScreen(ref.current);
+        if (clock.current.tick(performance.now(), seen) >= read + LINGER) setState('gone');
+      };
+      look();
+      const timer = setInterval(look, LOOK);
+      return () => clearInterval(timer);
     }
     if (state === 'waiting') {
       const timer = setTimeout(() => setState('up'), after * 1000);
@@ -59,20 +69,25 @@ function Line({ id, text, after, memory, onGone }: { id: string; text: string; a
     return undefined;
   }, [state]);
 
+  useEffect(() => { if (done) setState('gone'); }, [done]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => { if (e.code === 'KeyH' && !e.repeat && waveKeyFree()) setState((s) => (s === 'up' ? 'gone' : s)); };
     const untap = onTapOver(() => ref.current, () => setState((s) => (s === 'up' ? 'gone' : s)));
+    const unpad = onPadWave(() => { if (waveButtonFree()) setState((s) => (s === 'up' ? 'gone' : s)); });
     window.addEventListener('keydown', onKey, { passive: true });
     return () => {
       window.removeEventListener('keydown', onKey);
       untap();
+      unpad();
       record();
     };
   }, []);
 
+  const key = waveLabel(game.touch.value);
   return (
     <p ref={ref} class={`intro coach-screen${state === 'up' ? '' : ' away'}`} data-hint-key={id} role="status">
-      {state === 'up' ? <>{text}{game.touch.value && <i aria-hidden="true"> ×</i>}</> : ' '}
+      {text}{game.touch.value ? <i aria-hidden="true"> ×</i> : device.value === 'pad' && key && <kbd aria-hidden="true">{key}</kbd>}
     </p>
   );
 }
@@ -83,7 +98,7 @@ function factsFor(ui: Ui): ScreenFacts | null {
   if (!run) return null;
   const s = game.screen.peek();
   const next = s.id === 'map' ? reachable(run).map((id) => run.map.nodes.find((n) => n.id === id)!.kind) : [];
-  const offers = s.id === 'reward' ? s.choices : s.id === 'shop' ? s.shop.items.map((i) => i.offer) : [];
+  const offers = s.id === 'shop' ? s.shop.items.map((i) => i.offer) : [];
   return {
     act: run.act,
     cleared: run.stats.roomsCleared,
@@ -127,10 +142,12 @@ function ScreenTip({ at }: { at: ScreenAt }) {
     return () => spot.forEach((el) => el.removeAttribute('data-hint'));
   }, [gone]);
 
-  if (!mine || (bought && (key === 'shop' || key === 'cut'))) return null;
+  const done = bought && (key === 'shop' || key === 'cut');
+  const [late] = useState(done);
+  if (!mine || late) return null;
   // A choice already made leaves nothing to advise.
   if ((s.id === 'rest' || s.id === 'event') && s.outcome) return null;
-  return <Line id={key} text={lessonText(key, hintContext(game, 0))} after={AFTER[at]} memory={memory} onGone={() => setGone(true)} />;
+  return <Line id={key} text={lessonText(key, hintContext(game, 0))} after={AFTER[at]} memory={memory} done={done} onGone={() => setGone(true)} />;
 }
 
 /** The newcomer's line for a screen; nothing at all for anyone else. */

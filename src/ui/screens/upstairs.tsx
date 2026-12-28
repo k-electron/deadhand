@@ -1,6 +1,7 @@
 // The two restored rooms. Both are one choice from a short list, kept until you change it.
 import { DRINKS, GRIPS, served, stocked, type Pour } from '../../run/bar';
 import { contractFor } from '../../run/contracts';
+import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Screen } from '../widgets';
@@ -10,6 +11,7 @@ function Choices({ label, list, chosen, how, none, onPick }: {
   label: string; list: readonly Pour[]; chosen: string | null; how(p: Pour): string | null; none: string; onPick(id: string | null): void;
 }) {
   const { game } = useUi();
+  const grid = useColumns<HTMLUListElement>();
   const row = (id: string | null, name: string, up: string, down: string, lock: string | null) => (
     <li key={id ?? 'none'}>
       <button
@@ -32,7 +34,7 @@ function Choices({ label, list, chosen, how, none, onPick }: {
     </li>
   );
   return (
-    <ul class="pour-grid" aria-label={label}>
+    <ul class="pour-grid" aria-label={label} ref={grid}>
       {row(null, none, '', '', null)}
       {list.map((p) => row(p.id, p.name, p.up, p.down, how(p)))}
     </ul>

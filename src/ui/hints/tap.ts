@@ -29,3 +29,19 @@ export function onTapOver(target: () => Element | null, wave: () => void): () =>
     window.removeEventListener('pointercancel', up, opts);
   };
 }
+
+/** A pad has no H: a click of the left stick waves words away, where the player has bound nothing else to it. */
+export const PAD_WAVE = 10;
+
+/** Calls `wave` when the left stick is newly clicked. A click already held does not count. */
+export function onPadWave(wave: () => void): () => void {
+  let was = true;
+  const poll = (): void => {
+    frame = requestAnimationFrame(poll);
+    const down = [...(navigator.getGamepads?.() ?? [])].some((pad) => !!pad?.buttons[PAD_WAVE]?.pressed);
+    if (down && !was) wave();
+    was = down;
+  };
+  let frame = requestAnimationFrame(poll);
+  return () => cancelAnimationFrame(frame);
+}

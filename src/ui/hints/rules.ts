@@ -5,7 +5,7 @@ import type { CharacterId, HandType } from '../../shared/types';
 export interface Memory { has(key: string): boolean; add(key: string): void }
 
 /** A button or meter of the fight that a hint lights up. */
-export type Part = 'play' | 'best' | 'discard' | 'dash' | 'pile' | 'blood' | 'pause' | 'preview';
+export type Part = 'play' | 'best' | 'discard' | 'dash' | 'pile' | 'preview';
 export interface Marks {
   /** Positions in the hand, left to right. */
   cards?: readonly number[];
@@ -44,7 +44,6 @@ export interface Facts {
   dashes: number;
   hp: number;
   maxHp: number;
-  blood: number;
   /** Enemies close by. */
   crowd: number;
   /** A shot or a body is close enough to matter. */
@@ -162,10 +161,10 @@ export const LESSONS: readonly Lesson[] = [
   lesson('discard', 65, 'tip', 2, (f) => {
     const dead = f.best.type === 'high' || (f.best.type === 'pair' && f.cleared >= 1);
     if (!f.full || !dead || f.discards <= 0) return null;
-    return f.picked.length ? show('discard-picked', { parts: ['discard'] }) : show('discard', { parts: ['discard'] });
+    // Cards picked that make something are about to be played: telling them to throw those away reads wrongly.
+    if (f.picked.length) return matched(f.pickedType) ? null : show('discard-picked', { parts: ['discard'] });
+    return show('discard', { parts: ['discard'] });
   }),
-  lesson('flush', 60, 'tip', 5, (f, s) => (s.hands > 0 && (f.best.type === 'flush' || f.best.type === 'straightFlush') ? show('flush', { cards: f.best.at }) : null)),
-  lesson('straight', 59, 'tip', 5, (f, s) => (s.hands > 0 && f.best.type === 'straight' ? show('straight', { cards: f.best.at }) : null)),
   lesson('phase', 57, 'tip', 0.5, (f, s) => (s.phase && f.boss !== null ? show(s.phase) : null)),
   lesson('boss', 55, 'tip', 0.5, (f) => (f.boss !== null ? show('boss', { foe: f.boss }) : null)),
   lesson('elite', 50, 'tip', 2, (f) => (f.elite !== null ? show('elite', { foe: f.elite }) : null)),
@@ -173,11 +172,8 @@ export const LESSONS: readonly Lesson[] = [
     const beyondPairs = [...s.types].some((t) => t !== 'high' && t !== 'pair');
     return s.hands > 0 && s.idle >= 8 && !f.moving && !f.picked.length && f.cards >= 5 && !beyondPairs ? show('best', { parts: ['best'] }) : null;
   }),
-  lesson('blood', 30, 'tip', 1, (f) => (f.blood >= 1 && f.hp < f.maxHp ? show('blood', { parts: ['blood'] }) : null)),
-  lesson('ladder', 25, 'tip', 4, (f, s) => (s.hands >= 3 && f.cleared >= 1 && !f.moving && !f.picked.length ? show('ladder', { parts: ['pause'] }) : null)),
   lesson('foil', 22, 'tip', 2, (f) => (f.foils.length ? show('foil', { cards: f.foils }) : null)),
   lesson('sum', 20, 'tip', 3, (f, s) => (s.hands >= 2 && f.cleared >= 1 && matched(f.pickedType) ? show('sum', { parts: ['preview'] }) : null)),
-  lesson('suits', 18, 'tip', 3, (f) => (f.cleared >= 2 && f.picked.length >= 2 ? show('suits', { parts: ['preview'] }) : null)),
 ].sort((a, b) => b.order - a.order);
 
 /** The key under which a lesson is remembered: the two pick wordings are one lesson, each enemy's hit its own. */
@@ -248,10 +244,8 @@ export class Coach {
       this.know('play');
       this.know('pick');
       if (type !== 'high') this.know('match');
-      if (type === 'flush' || type === 'straightFlush' || type === 'royal') this.know('flush');
-      if (type === 'straight') this.know('straight');
-      // Three kinds of hand that match something: they know the ladder and how it pays.
-      if ([...s.types].filter((t) => t !== 'high').length >= 3) { this.know('ladder'); this.know('sum'); this.know('best'); }
+      // Three kinds of hand that match something: they know how it pays and have no need of Best.
+      if ([...s.types].filter((t) => t !== 'high').length >= 3) { this.know('sum'); this.know('best'); }
       if (f.crowd >= 3 && f.cards >= 3) this.know('throw');
     }
     if (f.picked.length > 1) this.know('pick');

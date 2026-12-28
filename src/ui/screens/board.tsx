@@ -1,4 +1,5 @@
 import { CONTRACTS, isDone, pinned, posted, type Contract } from '../../run/contracts';
+import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon } from '../icons';
@@ -50,6 +51,8 @@ export function Board() {
   const rest = up.filter((x) => !isDone(meta, x.id) && !three.includes(x));
   const done = CONTRACTS.filter((x) => isDone(meta, x.id));
   const waiting = CONTRACTS.filter((x) => !up.includes(x) && !isDone(meta, x.id)).length;
+  const restGrid = useColumns<HTMLUListElement>();
+  const doneGrid = useColumns<HTMLUListElement>();
 
   /** The three in view are filled in for you until you choose; choosing one keeps it there. */
   const pinLabel = (x: Contract, on: boolean): string =>
@@ -87,14 +90,14 @@ export function Board() {
       {rest.length > 0 && (
         <>
           <h2 class="board-head">Also up</h2>
-          <ul class="contract-grid">{rest.map((x) => card(x, false, false))}</ul>
+          <ul class="contract-grid" ref={restGrid}>{rest.map((x) => card(x, false, false))}</ul>
         </>
       )}
       {waiting > 0 && <p class="note">{waiting} more to come. They go up as you play.</p>}
       {done.length > 0 && (
         <>
           <h2 class="board-head">Done</h2>
-          <ul class="done-grid">
+          <ul class="done-grid" ref={doneGrid}>
             {done.map((x) => <li key={x.id} tabIndex={0}><b>{x.name}</b><span>{x.prize}</span></li>)}
           </ul>
         </>

@@ -41,6 +41,18 @@ function causeOfDeath({ killedBy }: RunState): string | null {
   return name ? `${SHOT[killedBy.how]} from ${name}` : SHOT[killedBy.how];
 }
 
+/** Several levels at once: what opened, once each, and the markers added up. */
+function prizeLine(prizes: readonly string[]): string {
+  let markers = 0;
+  const rest: string[] = [];
+  for (const prize of prizes) {
+    const n = /^(\d+) markers$/.exec(prize)?.[1];
+    if (n) markers += Number(n);
+    else if (!rest.includes(prize)) rest.push(prize);
+  }
+  return [...rest, ...(markers ? [`${markers} markers`] : [])].join(', ');
+}
+
 /** How far up the tower the run got, in words. */
 function reached(run: RunState): string {
   const room = run.visited.length;
@@ -140,7 +152,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
               <p class="mastery-gain">
                 <b>{characterById(mastery.character).name}: +{mastery.gained} XP.</b>{' '}
                 {mastery.to > mastery.from
-                  ? `Level ${mastery.to}: ${mastery.prizes.join(', ')}.`
+                  ? `Level ${mastery.to}: ${prizeLine(mastery.prizes)}.`
                   : mastery.to < MAX_LEVEL
                     ? `Level ${mastery.to}, ${mastery.xp} of ${LEVEL_XP[mastery.to]} XP.`
                     : 'Mastered.'}
@@ -150,12 +162,12 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
             {run && run.vices.length > 0 && (
               <div class="held-vices">
                 <h2>Vices you held</h2>
-                <ViceBar run={run} />
+                <ViceBar run={run} held />
               </div>
             )}
             <div class="earned">
               <p><b><Cut text={`+${screen.markers}`} /></b> markers earned</p>
-              {screen.unlocked.map((u) => <span key={u} class="stamp">Unlocked: {u}</span>)}
+              {screen.unlocked.map((u) => <span key={u} class="stamp">{u} unlocked</span>)}
             </div>
             {screen.markers > 0 && <Intro id="markers" />}
             {screen.unlocked.some((u) => u.startsWith('Stake')) && <Intro id="stake" />}

@@ -51,6 +51,16 @@ interface EnemyView extends View {
   glyphs: Sprite[];
 }
 
+const barred = (e: Enemy): boolean => !e.boss && e.hp < e.maxHp && (e.elite || e.r >= 20);
+
+/** How far above an enemy's centre the figure and everything worn over it (health bar, affix marks) reaches. */
+export function crown(e: Enemy): number {
+  const spec = SPECS[e.kind];
+  const top = spec.top * (e.r / spec.r) * spec.s;
+  if (!e.boss && e.affixes.length) return top + (barred(e) ? 15 : 8) + 11;
+  return top + (barred(e) ? 7 : 0);
+}
+
 export class Enemies {
   readonly root = new Container({ sortableChildren: true });
   private readonly views: Keyed<EnemyView>;
@@ -295,7 +305,7 @@ export class Enemies {
   }
 
   private drawStatus(v: EnemyView, e: Enemy, top: number): void {
-    const show = !e.boss && e.hp < e.maxHp && (e.elite || e.r >= 20);
+    const show = barred(e);
     v.bar.visible = v.barBack.visible = show;
     if (show) {
       const width = Math.max(28, e.r * 1.9);

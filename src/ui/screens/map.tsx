@@ -10,6 +10,7 @@ import { worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
 import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
+import { useHintMode } from '../hints/prefs';
 import { Icon, NodeIcon } from '../icons';
 import { Button, HpPips, Screen, Stat, ViceBar } from '../widgets';
 import './late.css';
@@ -159,7 +160,7 @@ function Laws({ run }: { run: RunState }) {
       {run.laws.length > 0 && <LawList run={run} />}
       <div class="foot">
         <Button onClick={() => open({ id: 'deck' })}><Icon name="cards" /> Deck: {run.deck.length}</Button>
-        <Button onClick={() => open({ id: 'confirm', title: 'Get up', text: `Leave the table with ${floors(run.beyond!.floor)} cleared.`, yes: 'Get up', onYes: () => game.abandonRun() })}>Get up</Button>
+        <Button onClick={() => open({ id: 'confirm', title: 'Walk out', text: `Leave the table with ${floors(run.beyond!.floor)} cleared.`, yes: 'Walk out', onYes: () => game.abandonRun() })}>Walk out</Button>
       </div>
     </Screen>
   );
@@ -177,6 +178,8 @@ export function MapScreen() {
   const { game, open } = useUi();
   void game.rev.value;
   const run = game.run.value;
+  // Before the early returns: a hook must run every time.
+  const coached = useHintMode() === 'teach';
   if (!run) return null;
   if (run.beyond?.mode === 'stairs') return <Stairs run={run} />;
   if (run.beyond?.choosing) return <Laws run={run} />;
@@ -217,7 +220,7 @@ export function MapScreen() {
         {showVices && (
           <div class="dossier-vices">
             <h2>Vices {run.vices.length}/{run.viceSlots}</h2>
-            <ViceBar run={run} drop="down" />
+            <ViceBar run={run} />
           </div>
         )}
         {/* What needs reading gives way and scrolls; what needs pressing never moves off the panel. */}
@@ -229,7 +232,7 @@ export function MapScreen() {
             <div class="aces" role="group" aria-label={`Aces held: ${run.aces.length} of ${ACES}`}>
               <p>
                 <b>Aces {run.aces.length} of {ACES}.</b> {run.aces.length >= ACES ? 'Beat the House and the stairs go up.'
-                  : run.aces.includes(run.act) ? 'This act’s Ace is yours.' : 'All three open the stairs.'}
+                  : run.aces.includes(run.act) ? 'This act’s Ace is yours.' : coached ? 'Optional: all three open a hidden act.' : 'All three open the stairs.'}
               </p>
               {run.aces.length < ACES && <Intro id="aces" />}
             </div>
@@ -237,7 +240,7 @@ export function MapScreen() {
           {run.laws.length > 0 && <LawList run={run} />}
           {goals.length > 0 && (
             <ul class="objective-key" aria-label="Fights with a catch">
-              {goals.map((kind) => <li key={kind}><b>{OBJECTIVES[kind][0]}</b> {OBJECTIVES[kind][1]}</li>)}
+              {goals.map((kind) => <li key={kind}><b>{OBJECTIVES[kind][0]}</b> {coached && kind === 'hunt' ? 'Kill the croupier under the gold arrow to win.' : OBJECTIVES[kind][1]}</li>)}
             </ul>
           )}
         </div>
@@ -252,7 +255,7 @@ export function MapScreen() {
           <li key={k} class={`k-${k}`}>
             <NodeIcon kind={k} />
             <b>{KINDS[k][0]}</b>
-            <span>{k === 'boss' && run.beyond ? 'Ends the floor' : KINDS[k][1]}</span>
+            <span>{k === 'boss' && run.beyond ? 'Ends the floor' : k === 'elite' && coached ? 'Harder. Better prize' : KINDS[k][1]}</span>
           </li>
         ))}
         {showDoors && !run.beyond && doors.length > 0 && (

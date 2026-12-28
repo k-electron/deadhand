@@ -30,6 +30,11 @@ export const ENEMY_INFO: Record<EnemyKind | BossKind, { name: string; hint: stri
 };
 
 
+/** Bearings, from its heading, of the shot a shark's lunge throws off. */
+export const WAKE: readonly number[] = [-1.9, -1.2, 1.2, 1.9];
+/** A support's occasional shot. */
+export const POTSHOT = { cards: 3, step: 0.16 };
+
 interface Ctx { w: World; api: CombatApi; e: Enemy; dt: number; speed: number; goal: Vec; d: number }
 
 const pace = (e: Enemy): number => (e.affixes.includes('swift') ? AI.swift : 1);
@@ -209,7 +214,7 @@ function potshot(c: Ctx, t: { cooldown: number; windup: number; speed: number },
   if (e.state === 'windup') {
     track(c, 0.15, t.speed);
     if (!elapsed(c)) return true;
-    fan(w, api, e, e.angle, 3, 0.16, t.speed, 'pellet', 7);
+    fan(w, api, e, e.angle, POTSHOT.cards, POTSHOT.step, t.speed, 'pellet', 7);
     rest(c, moving, t.cooldown);
   } else if (cooled(c) && c.d < 520 && mayAttack(c)) {
     windUp(c, t.windup, 'windup', t.speed);
@@ -412,7 +417,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       } else if (e.state === 'lunge') {
         if (!rush(c, t.lungeSpeed) && !elapsed(c)) return;
         // Its wake peels off to both sides.
-        for (const side of [-1.9, -1.2, 1.2, 1.9]) shoot(c.w, c.api, e.x, e.y, e.angle + side, t.wake, 'shard');
+        for (const side of WAKE) shoot(c.w, c.api, e.x, e.y, e.angle + side, t.wake, 'shard');
         enter(e, 'recover', t.recover);
       } else {
         stop(e);

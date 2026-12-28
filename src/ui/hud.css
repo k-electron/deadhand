@@ -6,7 +6,7 @@
 .deadhand .hud-centre { display: flex; flex-direction: column; align-items: center; gap: 7px; width: min(440px, 46vw); text-align: center; }
 
 .deadhand .vitals-hud { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.deadhand .vitals-hud .pips { max-width: 160px; padding: 5px 7px; background: var(--ink); border: 2px solid var(--bone-dim); border-radius: 3px; }
+.deadhand .vitals-hud .pips { padding: 5px 7px; background: var(--ink); border: 2px solid var(--bone-dim); border-radius: 3px; }
 .deadhand .vitals-hud .pips i { width: 19px; height: 19px; }
 .deadhand .blood { display: flex; align-items: center; gap: 6px; padding: 3px 7px; background: var(--ink); border-radius: 2px; }
 .deadhand .gold-skin { display: flex; align-items: center; gap: 6px; padding: 3px 7px; background: var(--ink); border-radius: 2px; font-size: 12px; font-weight: 700; color: var(--gold); }
@@ -29,7 +29,9 @@
 .deadhand .sidearm-hud .rounds { display: flex; gap: 2px; }
 .deadhand .sidearm-hud .rounds i { width: 3px; height: 9px; background: var(--ink-3); }
 .deadhand .sidearm-hud .rounds i.on { background: var(--bone); }
-.deadhand .vice-strip { display: flex; flex-wrap: wrap; gap: 4px; max-width: 180px; }
+/* Six to a row, the most slots there are by default; more break into two even rows. Coached, the name takes room too. */
+.deadhand .vice-strip { display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(var(--strip, 6) * 32px - 4px); }
+.deadhand .hud.coached .vice-strip { max-width: calc(var(--strip, 6) * 32px + 46px); }
 .deadhand .vice-strip li { display: grid; place-items: center; width: 28px; height: 28px; background: var(--ink); border: 1.5px solid var(--bone-dim); border-radius: 2px; }
 .deadhand .vice-strip li.r-uncommon { border-color: var(--red); }
 .deadhand .vice-strip li.r-rare { border-color: var(--gold); color: var(--gold); }
@@ -170,10 +172,11 @@
 
 .deadhand.touch .hud button { touch-action: none; }
 .deadhand.touch .sort { display: none; }
+/* The count is on the discard button too, where the thumb is. */
+.deadhand.touch .purse .discard-counter { display: none; }
 .deadhand.touch .hud { --hand-cw: 50px; --hand-gap: 3px; }
 .deadhand.touch .hand-card .face .corner { font-size: 17px; }
 .deadhand.touch .hand-card .face .corner .icon { width: 14px; height: 14px; }
-.deadhand.touch .hand-card .face .art { width: 26px; height: 26px; }
 .deadhand.touch .hand-card kbd { display: none; }
 .deadhand.touch .hand { min-height: 90px; padding-top: 16px; }
 .deadhand.touch .draw-pile { flex: none; width: 60px; }
@@ -203,7 +206,6 @@
   .deadhand .boss h2 { font-size: 14px; margin-bottom: 4px; }
   .deadhand .boss-bar { height: 8px; }
   .deadhand.touch .stick-zone { --rest: 104px; top: 100px; }
-  .deadhand.touch .vitals-hud .pips { max-width: 190px; }
   .deadhand .vitals-hud { gap: 4px; }
   .deadhand:not(.touch) .hud { --hand-cw: 56px; }
   .deadhand:not(.touch) .hand { min-height: 100px; }
@@ -214,7 +216,6 @@
   .deadhand .hud-top { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
   .deadhand .hud-top > .purse { grid-column: 2; grid-row: 1; flex-direction: column; align-items: flex-end; flex-direction: column-reverse; }
   .deadhand .hud-centre { grid-column: 1 / -1; grid-row: 2; width: 100%; }
-  .deadhand .vitals-hud .pips { max-width: 176px; }
   .deadhand .counter { height: 32px; font-size: 15px; padding: 0 9px; }
   .deadhand .hud-bottom { padding-inline: 6px; gap: 8px; }
   .deadhand .hud-top { grid-template-columns: minmax(0, 1fr) auto; }
@@ -264,6 +265,13 @@
 /* The narrowest phones: eight cards need every pixel to stay a fingertip wide. */
 @media (max-width: 370px) and (orientation: portrait) {
   .deadhand.touch .hud-bottom { padding-inline: calc(2px + var(--safe-l)) calc(2px + var(--safe-r)); }
+}
+
+/* With a boss up, the middle of the top row takes only what the meters and the purse leave, mouse or finger, so its
+   bar never runs under either however much gold there is. */
+@media (min-width: 641px) {
+  .deadhand .hud-top:has(.boss) { grid-template-columns: minmax(max-content, 1fr) minmax(0, min(440px, 46vw)) minmax(max-content, 1fr); }
+  .deadhand .hud-centre:has(.boss) { width: auto; justify-self: stretch; }
 }
 
 /* A phone on its side: the middle of the top row takes what the meters and the purse leave, so a boss's bar

@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite } from 'pixi.js';
 import type { Card, HandType } from '../shared/types';
 import { HAND_SPECS } from '../sim/hands';
 import type { Atlas } from './art/atlas';
+import { hudCorners } from './camera';
 import { lettering } from './lettering';
 import { C } from './palette';
 
@@ -16,6 +17,17 @@ const STAMP_LIFE = 1.15;
 const RANK: Partial<Record<Card['rank'], string>> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 
 const smooth = (k: number): number => k * k * (3 - 2 * k);
+
+/**
+ * The height for a stamp `tall` either side of `y` that misses `keep`, staying below `roof` (what hangs from the top of
+ * the screen) and above the hand.
+ */
+export function clearY(y: number, height: number, tall: number, x: number, wide: number, roof: number, keep?: { x: number; y: number; half: number }): number {
+  if (!keep || Math.abs(keep.x - x) > wide + keep.half || Math.abs(keep.y - y) > tall + keep.half) return y;
+  const below = keep.y + keep.half + tall + 6, above = keep.y - keep.half - tall - 6;
+  const fits = [below, above].filter((at) => at - tall >= roof && at < height * 0.68);
+  return fits.sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0] ?? y;
+}
 
 /** A small printed playing card with its rank and suit, 34 by 48. */
 export function miniCard(tex: Atlas, card: Pick<Card, 'rank' | 'suit'>): Container {
@@ -36,6 +48,7 @@ export function miniCard(tex: Atlas, card: Pick<Card, 'rank' | 'suit'>): Contain
 export class Punctuation {
   readonly root = new Container();
   private stamp: Container | null = null;
+  private y: number | null = null;
   private age = 0;
   private cutAge = Infinity;
   private cutAt = -Infinity;
@@ -61,12 +74,16 @@ export class Punctuation {
     }
     this.stamp?.destroy({ children: true });
     this.stamp = this.print(title, cards);
+    this.y = null;
     this.root.addChild(this.stamp);
     this.age = 0;
   }
 
-  /** Lays the stamp out and returns how far the negative is in, 0..1. */
-  update(dt: number, width: number, height: number, motion: boolean): number {
+  /**
+   * Lays the stamp out and returns how far the negative is in, 0..1. `keep` is where a boss stands on the screen and
+   * half its size there: the stamp that names him is not printed over him.
+   */
+  update(dt: number, width: number, height: number, motion: boolean, keep?: { x: number; y: number; half: number }): number {
     const s = this.stamp;
     if (s) {
       this.age += dt;
@@ -75,7 +92,10 @@ export class Punctuation {
       const fit = Math.min(low ? 0.72 : 1, (width - 16) / s.width * s.scale.x);
       const pop = motion ? 1 + 0.28 * Math.max(0, 1 - this.age / 0.1) ** 2 : 1;
       s.scale.set(fit * pop);
-      s.position.set(width / 2, height * (height > width ? 0.37 : low ? 0.4 : 0.3));
+      const y = height * (height > width ? 0.37 : low ? 0.4 : 0.3);
+      // Settled when the stamp appears, so it does not chase a boss about.
+      this.y ??= clearY(y, height, 46 * fit, width / 2, s.width / s.scale.x * fit / 2, hudCorners(width, height).bar, keep);
+      s.position.set(width / 2, this.y);
       s.alpha = Math.min(1, this.age / 0.05, (STAMP_LIFE - this.age) / 0.28);
       if (this.age >= STAMP_LIFE) this.clear();
     }

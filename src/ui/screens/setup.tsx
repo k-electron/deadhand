@@ -8,7 +8,9 @@ import {
 } from '../../run/mastery';
 import { CHARACTERS, ownsSidearm, SIDEARMS, sidearmById, STAKES } from '../../run/run';
 import type { CharacterId, SidearmId } from '../../shared/types';
+import { useColumns } from '../columns';
 import { useUi } from '../context';
+import { describes } from '../describe';
 import { newcomer } from '../disclose';
 import { Cut } from '../glyphs';
 import { Intro } from '../intro';
@@ -45,9 +47,10 @@ export function Setup() {
   // Only the ones whose contract is up: a goal that cannot be met yet would only mislead.
   const up = posted(meta);
   const locked = SIDEARMS.filter((g) => !ownsSidearm(meta, g.id) && up.some((x) => x.reward === `sidearm:${g.id}`));
+  const guns = useColumns<HTMLDivElement>();
 
   return (
-    <Screen name="setup" title="New run" sub="Pick who sits down." onBack={() => game.goto('title')} foot={(
+    <Screen name={fresh ? 'setup fresh' : 'setup'} title="New run" sub="Pick who sits down." onBack={() => game.goto('title')} foot={(
       <div class="start-bar">
         {game.hasSavedRun.value && <p class="warn">Starting abandons your saved run.</p>}
         <Button kind="primary" class="big start" autofocus onClick={start}><Cut text="Start run" /></Button>
@@ -91,7 +94,7 @@ export function Setup() {
       <fieldset class="loadout">
         <legend>Sidearm</legend>
         <p class="pick-lead">Your gun. It fires by itself.</p>
-        <div class="pick-row">
+        <div class="pick-row" ref={guns}>
           {SIDEARMS.filter((g) => !fresh || ownsSidearm(meta, g.id)).map((g) => {
             const locked = !ownsSidearm(meta, g.id);
             const on = sidearm.value === g.id;
@@ -103,6 +106,15 @@ export function Setup() {
                 aria-pressed={on}
                 aria-disabled={locked || undefined}
                 aria-label={`${g.name}${locked ? ', locked' : ''}`}
+                {...describes(
+                  <>
+                    <strong>{g.name}</strong>
+                    {locked && <em>locked</em>}
+                    <p>{locked
+                      ? (up.some((x) => x.reward === `sidearm:${g.id}`) ? contractFor(`sidearm:${g.id}`)?.goal : 'Its contract goes up on the board as you play.')
+                      : `${g.desc} ${g.tip}`}</p>
+                  </>,
+                )}
                 onClick={() => {
                   if (locked) { game.uiSound('deny'); return; }
                   game.uiSound('card');
@@ -192,6 +204,7 @@ function Loadout(p: {
   const xp = meta.mastery[p.who] ?? 0;
   const all = [standardDeck(p.who), ...EXTRA_DECKS[p.who]];
   const shown = deckOf(p.who, p.deck);
+  const row = useColumns<HTMLDivElement>();
   const up = posted(meta);
   /** How to get a locked deck, or null when nothing yet points at it. */
   const how = (d: Deck): string | null => {
@@ -215,7 +228,7 @@ function Loadout(p: {
           : 'Mastered.'}
       </p>
       {sideOpen && <Intro id="sidegrade" />}
-      {choice && <><div class="pick-row">
+      {choice && <><div class="pick-row" ref={row}>
         {all.filter((d) => ownsDeck(meta, p.who, d.id) || how(d)).map((d) => {
           const shut = !ownsDeck(meta, p.who, d.id);
           return (
@@ -226,6 +239,7 @@ function Loadout(p: {
               aria-pressed={p.deck === d.id}
               aria-disabled={shut || undefined}
               aria-label={`${d.name}${shut ? ', locked' : ''}`}
+              {...describes(<><strong>{d.name}</strong>{shut && <em>locked</em>}<p>{shut ? how(d) : d.desc}</p></>)}
               onClick={() => {
                 if (shut) { game.uiSound('deny'); return; }
                 game.uiSound('card');
@@ -242,6 +256,7 @@ function Loadout(p: {
           class={`pick-chip side${p.side ? ' on' : ''}`}
           aria-pressed={p.side}
           aria-label={`Side-grade ${side.name}`}
+          {...describes(<><strong>{side.name}</strong><em>side-grade</em><p>{side.desc}</p></>)}
           onClick={() => {
             game.uiSound('card');
             p.onSide(!p.side);

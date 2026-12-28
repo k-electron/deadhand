@@ -1,6 +1,10 @@
 // The newcomer's hints: said when they help, gone by themselves, and never to someone who already does the thing.
+import { READABLE, ReadClock, shownShare, type Rect } from '../src/ui/hints/seen';
 import { describe, expect, it } from 'vitest';
-import { BRIEF, hintMode, lessonText, TEACH_RUNS, type HintContext } from '../src/ui/disclose';
+import { BRIEF, HAND_DOES, hintMode, lessonText, suitsOf, TEACH_RUNS, type HintContext } from '../src/ui/disclose';
+import { PAD_WAVE } from '../src/ui/hints/tap';
+import { preset } from '../src/game/bindings';
+import { HAND_ORDER } from '../src/sim/hands';
 import { Coach, LESSONS, LIMITS, noDeeds, readTime, type Deeds, type Facts, type Memory, type Shown } from '../src/ui/hints/rules';
 import { screenKeys, type ScreenFacts } from '../src/ui/hints/screen-rules';
 import { pairOf } from '../src/ui/hints/facts';
@@ -12,7 +16,7 @@ const memory = (seed: string[] = []): Memory & { keys: Set<string> } => {
 const facts = (patch: Partial<Facts> = {}): Facts => ({
   dt: 0.1, stride: 0, room: 'r1', run: 'seed', act: 1, cleared: 0, character: 'gunslinger', moving: false,
   cards: 8, full: true, stalled: false, frozen: false, best: { type: 'pair', at: [1, 4] }, highest: 2, pair: [1, 4],
-  picked: [], pickedType: null, foils: [], discards: 4, dashes: 2, hp: 6, maxHp: 6, blood: 0,
+  picked: [], pickedType: null, foils: [], discards: 4, dashes: 2, hp: 6, maxHp: 6,
   crowd: 0, threat: false, danger: false, shill: null, elite: null, cooler: null, boss: null, foes: {}, ...patch,
 });
 const deeds = (patch: Partial<Deeds> = {}): Deeds => ({ ...noDeeds(), ...patch });
@@ -105,7 +109,7 @@ describe('read or not read', () => {
 describe('gentle limits', () => {
   it('leaves a quiet stretch between two hints and gives a room only a few', () => {
     const { coach } = make(BASICS);
-    const busy = { elite: 1, boss: 2, blood: 3, hp: 2, shill: 3, foils: [0], cleared: 3 };
+    const busy = { elite: 1, boss: 2, hp: 2, shill: 3, foils: [0], cleared: 3 };
     const starts: number[] = [];
     let was: string | null = null;
     for (let t = 0; t < 1200; t++) {
@@ -172,6 +176,14 @@ describe('because of what is happening', () => {
     expect(wait(make([...BASICS, 'x:match']).coach, 5, { cleared: 0 })?.key).not.toBe('discard');
   });
 
+  it('does not tell someone holding a picked pair to discard it', () => {
+    const at = { best: { type: 'high' as const, at: [2] } };
+    const { coach } = make(BASICS);
+    expect(wait(coach, 6, at)?.key).toBe('discard');
+    expect(wait(coach, 1, { ...at, picked: [2], pickedType: 'high' })?.key).toBe('discard-picked');
+    expect(wait(coach, 6, { ...at, picked: [1, 4], pickedType: 'pair' })?.key).not.toBe('discard-picked');
+  });
+
   it('tells someone hoarding cards in a crowd to throw them', () => {
     const { coach } = make(BASICS);
     expect(wait(coach, 12, { crowd: 6, danger: true })?.key).toBe('throw');
@@ -186,14 +198,31 @@ describe('because of what is happening', () => {
     const { coach } = make(['x:move']);
     expect(wait(coach, 6, { best: { type: 'straight', at: [1, 0, 3, 2, 6] }, pair: [0, 5] })?.marks.cards).toEqual([0, 5]);
   });
+});
 
-  it('lights the flush or straight held by someone who has never thrown one', () => {
-    const flush = { best: { type: 'flush' as const, at: [0, 1, 2, 3, 4] } };
-    const { coach } = make(BASICS);
-    act(coach, { played: ['pair'] });
-    expect(wait(coach, 8, flush)?.marks.cards).toEqual([0, 1, 2, 3, 4]);
-    act(coach, { played: ['flush'] });
-    expect(wait(coach, 20, flush)?.key).not.toBe('flush');
+describe('a line between fights', () => {
+  const window390: Rect = { left: 0, top: 0, right: 390, bottom: 844 };
+  const at = (top: number): Rect => ({ left: 20, top, right: 370, bottom: top + 40 });
+
+  it('is not on screen below the fold, half cut by a scrolling box, or with no size', () => {
+    expect(shownShare(at(100), [window390])).toBe(1);
+    expect(shownShare(at(1311), [window390])).toBe(0);
+    expect(shownShare(at(824), [window390])).toBe(0.5);
+    expect(shownShare(at(100), [window390, { left: 0, top: 0, right: 390, bottom: 120 }])).toBeLessThan(READABLE);
+    expect(shownShare({ left: 0, top: 0, right: 0, bottom: 0 }, [window390])).toBe(0);
+  });
+
+  it('counts only the seconds it could be read', () => {
+    const clock = new ReadClock();
+    for (let now = 0; now <= 5000; now += 200) clock.tick(now, false);
+    expect(clock.seconds).toBe(0);
+    clock.tick(6000, true);
+    clock.tick(8000, true);
+    expect(clock.seconds).toBeCloseTo(2);
+    clock.tick(9000, false);
+    clock.tick(20000, true);
+    clock.tick(21000, true);
+    expect(clock.seconds).toBeCloseTo(3);
   });
 });
 
@@ -205,7 +234,7 @@ describe('the words', () => {
     ...LESSONS.map((l) => l.id).filter((id) => !['who', 'hit', 'phase'].includes(id)),
     'pick-high', 'discard-picked', 'phase', 'phase-heal', 'who-undertaker', 'who-heiress',
     ...['chip', 'die', 'croupier', 'cherry', 'bouncer', 'shark', 'roulette', 'cutpurse', 'shill', 'collector', 'ante', 'cooler', 'boss', 'blast', 'shot'].map((k) => `hit:${k}`),
-    'map-elite', 'map-hurt', 'reward', 'shop', 'cut', 'rest', 'rest-hurt', 'event', 'death',
+    'map-elite', 'map-hurt', 'shop', 'cut', 'rest', 'rest-hurt', 'event', 'death',
   ];
 
   it('is one short line for every hint on every device', () => {
@@ -248,6 +277,32 @@ describe('who is coached', () => {
     expect(screenKeys('shop', { ...at, canBuy: true })[0]).toBe('shop');
     expect(screenKeys('end', at)).toEqual([]);
     expect(screenKeys('end', { ...at, lost: true })).toEqual(['death']);
-    expect(screenKeys('reward', { ...at, act: 2 })).toEqual([]);
+    expect(screenKeys('shop', { ...at, canBuy: true, act: 2 })).toEqual([]);
+  });
+});
+
+describe('the reference and the labels', () => {
+  it('says what every hand does, and names each suit once', () => {
+    for (const type of HAND_ORDER) expect(HAND_DOES[type], type).toMatch(/\w/);
+    expect(suitsOf([{ suit: 'C' }, { suit: 'H' }, { suit: 'C' }])).toEqual(['H', 'C']);
+  });
+
+  it('teaches no poker: no line says what a card or a hand is, or which beats which', () => {
+    const c: HintContext = { character: 'gunslinger', held: 8, device: 'touch', drag: 'on the left', move: 'WASD', prev: 'LB', next: 'RB', toggle: 'A', best: 'E', play: 'F', dash: 'Space', mouse: true };
+    const lines = [...LESSONS.map((l) => lessonText(l.id, c)), lessonText('pick-high', c), ...Object.values(BRIEF)];
+    for (const line of lines) expect(line).not.toMatch(/make a pair|is a (pair|flush|straight)|rarer|highest card|in a row|of one suit|which wins/i);
+  });
+
+  it('gives a ring to draw whenever the words say one is circled', () => {
+    for (const [patch, key] of [[{ elite: 4 }, 'elite'], [{ shill: 5 }, 'shield'], [{ cooler: 6, frozen: true }, 'cooler']] as const) {
+      const { coach } = make(BASICS);
+      const shown = wait(coach, 4, patch);
+      expect(shown?.key).toBe(key);
+      expect(shown?.marks.foe).toBeTypeOf('number');
+    }
+  });
+
+  it('leaves the button a pad waves with free under the usual bindings', () => {
+    expect(Object.values(preset('both').pad).some((b) => b.includes(PAD_WAVE))).toBe(false);
   });
 });

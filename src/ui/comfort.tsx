@@ -62,7 +62,6 @@ export function ComfortRows() {
       <Choice label="Text size" name="text" options={[[0, 'Normal'], [1, 'Large'], [2, 'Largest']]} />
       {game.touch.value && <Choice label="Play with" name="thumb" options={[['both', 'Both thumbs'], ['right', 'Right'], ['left', 'Left']]} />}
       {game.touch.value && canBuzz() && <Choice label="Vibration" name="buzz" options={[[true, 'On'], [false, 'Off']]} />}
-      <p>Reduce motion also removes the flash on big hands.</p>
       <HintRows />
     </div>
   );

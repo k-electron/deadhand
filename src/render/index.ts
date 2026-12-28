@@ -291,12 +291,14 @@ class Renderer implements GameRenderer {
     else this.aim.update(w, aimed.point ?? (this.pointer && this.screenToWorld(this.pointer.x, this.pointer.y)));
     this.afterimages(w, dt, motion);
     this.particles.update(fxDt, dt);
-    this.numbers.update(dt);
+    this.numbers.update(dt, motion);
     this.death.update(dt);
     this.camera.follow(this.world, w, dt, this.settings.shake, motion);
     this.threats.update(w, this.camera, this.app.screen.width, this.app.screen.height);
     const sw = this.app.screen.width, sh = this.app.screen.height;
-    this.grade(w, motion, this.punctuation.update(dt, sw, sh, motion));
+    const boss = w.enemies.find((e) => e.boss && !e.dead);
+    const keep = boss && { ...this.camera.toScreen(boss.x, boss.y), half: boss.r * 1.4 * this.camera.zoom };
+    this.grade(w, motion, this.punctuation.update(dt, sw, sh, motion, keep));
   }
 
   /** Feeds the print pass. Runs after the camera so dots and the wave sit where the table is drawn. */

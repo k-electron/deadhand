@@ -1,12 +1,14 @@
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useLayoutEffect, useRef } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { sellPrice } from '../run/run';
 import { viceById } from '../run/vices';
 import type { OwnedVice, RunState } from '../shared/types';
 import { useUi } from './context';
+import { describes } from './describe';
 import { Cut } from './glyphs';
 import { Icon, ViceIcon } from './icons';
 import { focusFirst, topLayer } from './nav';
+import { columns } from './place';
 
 type ButtonProps = {
   children: ComponentChildren;
@@ -38,6 +40,13 @@ export function Button({ children, onClick, kind, class: cls, off, autofocus, la
   );
 }
 
+/** A mouse moving over one of a set of choices takes the ring with it, so that two never look chosen. */
+export function followMouse(e: PointerEvent): void {
+  const to = e.currentTarget as HTMLElement;
+  const from = document.activeElement;
+  if (e.pointerType === 'mouse' && from !== to && from?.matches('.offer, .choice')) to.focus({ preventScroll: true });
+}
+
 /** Puts focus inside when it opens and hands it back when it closes. */
 export function useLayerFocus() {
   const ref = useRef<HTMLDivElement>(null);
@@ -64,6 +73,7 @@ export function Screen({ name, title, sub, onBack, aside, foot, children }: {
   foot?: ComponentChildren;
 }) {
   const ref = useLayerFocus();
+  const scrolls = useMoreBelow();
   const body = (
     <div class="wrap">
       {title && (
@@ -83,9 +93,26 @@ export function Screen({ name, title, sub, onBack, aside, foot, children }: {
   );
   return (
     <div class={`screen screen-${name}${foot ? ' has-foot' : ''}`} ref={ref}>
-      {foot ? <><div class="screen-body">{body}</div>{foot}</> : body}
+      {foot ? <><div class="screen-body" ref={scrolls}>{body}</div>{foot}</> : body}
     </div>
   );
+}
+
+/** Says on a scrolled box whether there is more of it below what shows. */
+function useMoreBelow() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const look = (): void => { el.toggleAttribute('data-more', el.scrollHeight - el.scrollTop - el.clientHeight > 4); };
+    const seen = new ResizeObserver(look);
+    seen.observe(el);
+    if (el.firstElementChild) seen.observe(el.firstElementChild);
+    el.addEventListener('scroll', look, { passive: true });
+    look();
+    return () => { seen.disconnect(); el.removeEventListener('scroll', look); };
+  }, []);
+  return ref;
 }
 
 /** What the app adds to the foot of a sheet a screen draws, such as more settings. */
@@ -122,7 +149,8 @@ export function Stat({ icon, value, label }: { icon: string; value: string | num
 
 export function HpPips({ hp, max, label }: { hp: number; max: number; label?: string }) {
   return (
-    <div class="pips" role="img" aria-label={label ?? `Health ${hp} of ${max}`}>
+    // Eight across; more than that break into two even rows.
+    <div class="pips" role="img" aria-label={label ?? `Health ${hp} of ${max}`} style={{ '--pips': columns(max, 8) }}>
       {Array.from({ length: max }, (_, i) => <i key={i} class={i < hp ? 'on' : ''}><Icon name="heart" /></i>)}
     </div>
   );
@@ -132,28 +160,29 @@ export function viceText(owned: OwnedVice): string {
   return viceById(owned.id)?.desc.replace('{n}', String(owned.n)) ?? '';
 }
 
-/** The vice slots, with a tooltip on hover or focus. `onSell` adds sell buttons (shop only). */
-export function ViceBar({ run, onSell, drop = 'up' }: { run: RunState; onSell?: ((i: number) => void) | undefined; drop?: 'up' | 'down' }) {
+/** The vice slots, each described on hover, focus or a tap. `onSell` adds sell buttons; `held` leaves out empty slots. */
+export function ViceBar({ run, onSell, held }: { run: RunState; onSell?: ((i: number) => void) | undefined; held?: boolean }) {
+  const slots = held ? run.vices.length : Math.max(run.viceSlots, run.vices.length);
   return (
-    <ul class={`vicebar drop-${drop}`} aria-label={`Vices, ${run.vices.length} of ${run.viceSlots} slots used`}>
-      {Array.from({ length: Math.max(run.viceSlots, run.vices.length) }, (_, i) => {
+    // Where they do not all go across, they go in two even rows (see screens.css).
+    <ul class="vicebar" aria-label={`Vices, ${run.vices.length} of ${run.viceSlots} slots used`} style={{ '--all': slots, '--half': columns(slots, Math.ceil(slots / 2)) }}>
+      {Array.from({ length: slots }, (_, i) => {
         const owned = run.vices[i];
         const def = owned && viceById(owned.id);
         if (!owned || !def) return <li key={`empty${i}`} class="slot empty" aria-label="Empty vice slot" />;
         return (
-          <li key={owned.id} class="slot">
-            {/* iOS does not focus a tapped button, and focus is what shows the description on touch. */}
-            <button type="button" class={`vice r-${def.rarity}`} aria-label={`${def.name}, ${def.rarity}. ${viceText(owned)}`} onClick={(e) => e.currentTarget.focus()}>
+          // With a button under it, the note is placed against the two together, so it never lies on one to clear the other.
+          <li key={owned.id} class="slot" data-tip-box={onSell ? true : undefined}>
+            {/* iOS does not focus a tapped button, and focus is what holds the description open on touch. */}
+            <button
+              type="button" class={`vice r-${def.rarity}`} aria-label={`${def.name}, ${def.rarity}. ${viceText(owned)}`} onClick={(e) => e.currentTarget.focus()}
+              {...describes(<><strong>{def.name}</strong><em>{def.rarity}</em><p>{viceText(owned)}</p></>)}
+            >
               <ViceIcon icon={def.icon} rarity={def.rarity} />
             </button>
-            <div class="tip" role="tooltip">
-              <strong>{def.name}</strong>
-              <em>{def.rarity}</em>
-              <p>{viceText(owned)}</p>
-            </div>
             {onSell && (
               <Button class="sell" onClick={() => onSell(i)} label={`Sell ${def.name} for ${sellPrice(run, i)} gold`}>
-                Sell {sellPrice(run, i)}g
+                Sell <span class="nowrap">{sellPrice(run, i)} gold</span>
               </Button>
             )}
           </li>

@@ -1,6 +1,8 @@
 // Scripted newcomers, each missing something different, playing a build through real keys, clicks and touches.
 // Every hint that appears is logged: when, why it left, how long it was up, and whether it hid anything.
 // Time is Playwright's clock, so a run does not depend on how fast the machine draws.
+// With TOUR=1 it also pictures, in order, what a first-time player meets: each screen, the first cards picked,
+// the fight under way and the pause sheet. Those pictures are what a blind reviewer is given.
 // Usage: node scripts/hints-play.cjs <url> <outDir> <persona> [WxH] [gameSeconds] [wallSeconds]
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,6 +13,7 @@ const [W, H] = size.split('x').map(Number);
 const touch = !(W >= 1000 && H >= 600);
 const P = {
   competent: { move: true, pick: 'best', discard: true, dash: true, shop: 'buy', read: 900 },
+  newcomer: { move: true, pick: 'best', discard: true, dash: true, shop: 'buy', read: 4000 },
   nodiscard: { move: true, pick: 'best', discard: false, dash: true, shop: 'buy', read: 2500 },
   singles: { move: true, pick: 'one', discard: false, dash: true, shop: 'buy', read: 3000 },
   nodash: { move: true, pick: 'best', discard: true, dash: false, shop: 'buy', read: 2500 },
@@ -124,7 +127,27 @@ fs.mkdirSync(dir, { recursive: true });
         const r = x.getBoundingClientRect();
         return r.width && getComputedStyle(x).visibility !== 'hidden' && r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1;
       }).map((x) => x.className || x.textContent.slice(0, 20));
-      return { text: el.querySelector('span')?.textContent ?? el.textContent.replace(/ ×$/, ''), fight: el.classList.contains('coach'), faint: el.classList.contains('faint'), over, box: { l: b.left, t: b.top, r: b.right, b: b.bottom } };
+      // Where the words are against each thing they are about: how far, on which side, and where the point is.
+      const named = [...el.closest('.layer').querySelectorAll('[data-hint], .coach-ring:not([hidden])')];
+      const groups = new Map();
+      for (const x of named) {
+        const r = x.getBoundingClientRect();
+        if (!r.width) continue;
+        const kind = x.classList.contains('hand-card') ? 'cards' : x.classList.contains('coach-ring') ? 'enemy' : ['play', 'best', 'discard', 'dash'].find((c) => x.classList.contains(c)) ?? x.classList[0];
+        const g = groups.get(kind);
+        groups.set(kind, g ? { left: Math.min(g.left, r.left), top: Math.min(g.top, r.top), right: Math.max(g.right, r.right), bottom: Math.max(g.bottom, r.bottom) } : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      }
+      const targets = [...groups].map(([kind, r]) => {
+        const dx = Math.max(0, r.left - b.right, b.left - r.right);
+        const dy = Math.max(0, r.top - b.bottom, b.top - r.bottom);
+        const side = dy ? (b.bottom <= r.top ? 'above' : 'below') : dx ? (b.right <= r.left ? 'left of' : 'right of') : 'over';
+        return { kind, side, gap: Math.round(Math.hypot(dx, dy)), off: Math.round((b.left + b.right) / 2 - (r.left + r.right) / 2) };
+      });
+      const ring = groups.get('enemy');
+      const point = el.classList.contains('pinned') && ring ? Math.round(b.left + parseFloat(el.style.getPropertyValue('--pin')) - (ring.left + ring.right) / 2) : null;
+      // A line that cannot be seen has not been shown, whatever its clock says.
+      const below = b.bottom > innerHeight + 1 || b.top < -1;
+      return { text: el.querySelector('span')?.textContent ?? el.textContent.replace(/ ×$/, ''), fight: el.classList.contains('coach'), faint: el.classList.contains('faint'), over, targets, point, below, box: { l: b.left, t: b.top, r: b.right, b: b.bottom } };
     });
     state.lit = document.querySelectorAll('[data-hint]').length;
     return state;
@@ -135,27 +158,34 @@ fs.mkdirSync(dir, { recursive: true });
   let shots = 0;
   let maxAtOnce = 0;
   let covered = 0;
+  const shoot = async (label) => {
+    doing = 'shot';
+    await ev(() => { window.nodraw = false; });
+    await page.clock.runFor(96);
+    await page.screenshot({ path: path.join(dir, `${String(++shots).padStart(2, '0')}-${label}.png`) });
+    await ev(() => { window.nodraw = true; });
+  };
+  const toured = new Set();
+  const once = (label) => !!process.env.TOUR && !toured.has(label) && (toured.add(label), true);
   const note = async (s) => {
     maxAtOnce = Math.max(maxAtOnce, s.hints.length);
     const now = new Set(s.hints.map((h) => h.text));
     for (const h of s.hints) {
       let row = seen.get(h.text);
       if (!row) {
-        row = { text: h.text, where: s.screen, room: s.room, from: gameMs / 1000, to: gameMs / 1000, box: Object.values(h.box).map(Math.round), over: new Set(), faint: 0, samples: 0 };
+        row = { text: h.text, where: s.screen, room: s.room, from: gameMs / 1000, to: gameMs / 1000, box: Object.values(h.box).map(Math.round), over: new Set(), faint: 0, samples: 0, targets: {}, point: null, below: 0 };
         seen.set(h.text, row);
         rows.push(row);
-        if (shots < 24) {
-          doing = 'shot';
-          await ev(() => { window.nodraw = false; });
-          await page.clock.runFor(48);
-          await page.screenshot({ path: path.join(dir, `${String(++shots).padStart(2, '0')}-${s.screen}.png`) });
-          await ev(() => { window.nodraw = true; });
-        }
+        if (shots < 36) await shoot(s.screen);
       }
       row.to = gameMs / 1000;
       row.samples++;
       h.over.forEach((o) => row.over.add(o));
       if (h.faint) row.faint++;
+      if (h.below) row.below++;
+      // The farthest each got from its thing.
+      for (const g of h.targets) if (!row.targets[g.kind] || g.gap >= row.targets[g.kind].gap) row.targets[g.kind] = g;
+      if (h.point !== null && (row.point === null || Math.abs(h.point) > Math.abs(row.point))) row.point = h.point;
       if (h.over.length) covered++;
     }
     for (const [text] of seen) if (!now.has(text)) seen.delete(text);
@@ -203,7 +233,7 @@ fs.mkdirSync(dir, { recursive: true });
     }
     const picked = s.cards.filter((c) => c.on).length;
     const act = ++step;
-    const every = { competent: 6, nodiscard: 9, singles: 7, nodash: 9, still: 22, noshop: 9, tapper: 2 }[persona];
+    const every = { newcomer: 12, competent: 6, nodiscard: 9, singles: 7, nodash: 9, still: 22, noshop: 9, tapper: 2 }[persona];
     if (age < (persona === 'competent' ? 300 : persona === 'tapper' ? 200 : 2500)) return beat;
     if (P.pick === 'mash') {
       if (act % every === 0) {
@@ -270,6 +300,21 @@ fs.mkdirSync(dir, { recursive: true });
     const s = await look();
     if (s.screen !== lastScreen) { lastScreen = s.screen; screenSince = t; if (s.screen === 'combat') rooms++; }
     await note(s);
+    const age = t - screenSince;
+    // The fight's third second, and well into it; any other screen once its words have had time to show.
+    if (s.screen === 'combat') {
+      if (age >= 800 && once('fight-start')) await shoot('fight-start');
+      if (s.cards?.some((c) => c.on) && s.status === 'fighting' && once('picked')) await shoot('cards-picked');
+      if (age >= 9000 && s.status === 'fighting' && once('fight-later')) await shoot('fight-later');
+      if (age >= 5000 && s.status === 'fighting' && !s.paused && once('pause')) {
+        await steer(0, 0);
+        await tap('.pause-button');
+        await run(400);
+        await shoot('pause-sheet');
+        if (await ev(() => { const m = document.querySelector('.modal.pause'); if (!m || m.scrollHeight <= m.clientHeight + 4) return false; m.scrollTop = m.scrollHeight; return true; })) await shoot('pause-sheet-scrolled');
+        await tap('.pause .btn.primary');
+      }
+    } else if (age >= Math.min(3400, P.read - 100) && once(`screen-${s.screen}`)) await shoot(s.screen);
     let beat;
     if (s.screen === 'combat') {
       if (s.paused) { await tap('.pause .btn.primary'); beat = 200; }
@@ -292,7 +337,11 @@ fs.mkdirSync(dir, { recursive: true });
   for (const r of report.hints) perRoom[r.room] = (perRoom[r.room] ?? 0) + 1;
   console.log(`${persona} ${size}: ${report.hints.length} hints over ${rooms} fights, ${deaths} deaths, ${Math.round(gameMs / 1000)}s; most at once ${maxAtOnce}; samples over a button ${covered}; errors ${errors.length}`);
   console.log('per room', JSON.stringify(perRoom));
-  for (const r of report.hints) console.log(`  ${r.from.toFixed(1)}s ${r.where} ${r.room} ${r.seconds}s${r.faint ? ` faint ${Math.round((100 * r.faint) / r.samples)}%` : ''}${r.over.length ? ` OVER ${r.over.join()}` : ''} | ${r.text}`);
+  for (const r of report.hints) {
+    const beside = Object.values(r.targets).map((g) => `${g.kind}: ${g.side} ${g.gap}px, centres ${g.off}px apart`);
+    console.log(`  ${r.from.toFixed(1)}s ${r.where} ${r.room} ${r.seconds}s${r.faint ? ` faint ${Math.round((100 * r.faint) / r.samples)}%` : ''}${r.over.length ? ` OVER ${r.over.join()}` : ''}${r.below ? ` BELOW FOLD ${Math.round((100 * r.below) / r.samples)}%` : ''} | ${r.text}`);
+    if (beside.length) console.log(`      ${beside.join('; ')}${r.point === null ? '' : `; point ${r.point}px off the ring centre`}`);
+  }
   console.log('fight log', log.map((l) => `${l.key}:${l.left}:${l.seconds}/${l.read}`).join('  '));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

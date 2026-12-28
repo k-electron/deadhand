@@ -15,6 +15,16 @@ export function hudInsets(w: number, h: number): { top: number; bottom: number; 
   return { top: 56, bottom: clamp(h * 0.2, 90, 150), side: 0 };
 }
 
+/**
+ * What hangs from the top of the screen, measured on the real layouts: the meters in the left corner (their width and
+ * depth) and the depth of a boss's bar in the middle.
+ */
+export function hudCorners(w: number, h: number): { meters: { w: number; h: number }; bar: number } {
+  if (h > w) return { meters: { w: 264, h: 126 }, bar: 200 };
+  if (h < 500) return { meters: { w: 232, h: 106 }, bar: 54 };
+  return { meters: { w: 250, h: 126 }, bar: 72 };
+}
+
 const clampCentre = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 
 export class Camera {
@@ -73,7 +83,18 @@ export class Camera {
     const hud = hudInsets(this.w, this.h);
     const top = hud.top / this.base, bottom = hud.bottom / this.base, side = hud.side / this.base;
     const tx = clampCentre(fx, halfW - RAIL - side, w.arena.w - halfW + RAIL + side);
-    const ty = clampCentre(fy + (bottom - top) / 2, halfH - RAIL - top - (n ? 60 : 0), w.arena.h - halfH + RAIL + bottom);
+    let ty = clampCentre(fy + (bottom - top) / 2, halfH - RAIL - top - (n ? 60 : 0), w.arena.h - halfH + RAIL + bottom);
+    const { meters, bar } = hudCorners(this.w, this.h);
+    // A boss high on the table is brought out from under its own bar, for as long as the player stays clear of the hand.
+    let crown = Infinity;
+    for (const e of w.enemies) if (e.boss && !e.dead) crown = Math.min(crown, e.y - e.r * 1.4);
+    const clear = crown + halfH - bar / this.base;
+    if (clear < ty) ty = Math.max(clear, Math.min(ty, p.y - halfH + (hud.bottom + 48) / this.base));
+    // Leaning to a far boss never slides the player under the hand.
+    if (n) ty = Math.max(ty, p.y - halfH + (hud.bottom + 24) / this.base);
+    // A player who walks in under the meters is let down from beneath them.
+    const reach = 36;
+    if ((p.x - tx) * this.base + this.w / 2 < meters.w + reach * this.base) ty = Math.min(ty, p.y + halfH - meters.h / this.base - reach);
     const k = this.snap ? 1 : 1 - Math.exp(-dt * 7);
     this.snap = false;
     this.x += (tx - this.x) * k;

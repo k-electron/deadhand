@@ -3,6 +3,7 @@ import { objectiveOf, spotlit } from '../sim/director';
 import type { Atlas } from './art/atlas';
 import { C } from './palette';
 import { Stamps } from './views';
+import { crown } from './enemies';
 
 const TAU = Math.PI * 2;
 /** Ticks round a progress dial. */
@@ -48,7 +49,8 @@ export class ObjectiveMarks {
         const bob = motion ? Math.sin(w.realTime * 5) * 3 : 0;
         this.ground.put('px.disc', mark.x, mark.y, C.gold, 0.22, 0, (mark.r * 1.9) / 64);
         this.ground.put('px.ringThin', mark.x, mark.y, C.gold, 0.9, 0, (mark.r * 1.9) / 64);
-        this.over.put('px.chevron', mark.x, mark.y - mark.r - 30 + bob, C.gold, 1, Math.PI / 2, 2.4);
+        // Above the health bar and affix marks, not on them: what the marked one is matters as much as which.
+        this.over.put('px.chevron', mark.x, mark.y - crown(mark) - 16 + bob, C.gold, 1, Math.PI / 2, 2.4);
         this.ground.put('px.ringThin', mark.x, mark.y, C.gold, 0.7 * (1 - pulse), 0, (mark.r * (1.9 + pulse)) / 64);
         this.pointer(w, mark.x, mark.y, mark.r * 2);
       }

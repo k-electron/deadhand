@@ -466,11 +466,13 @@ const LAPTOP_CASES = {
   const started = Date.now();
   const browser = await chromium.launch();
   let failed = 0;
+  let ran = 0;
   const devices = [...Object.entries(PHONES).map(([name, spec]) => [name, spec, CASES]), ['laptop', LAPTOP, LAPTOP_CASES]];
   await Promise.all(devices.map(async ([name, spec, cases]) => {
     const s = await phone(browser, spec);
     for (const [label, run] of Object.entries(cases)) {
       if (only && !label.includes(only)) continue;
+      ran++;
       try {
         await s.fight();
         await run(s);
@@ -485,6 +487,7 @@ const LAPTOP_CASES = {
     await s.context.close();
   }));
   await browser.close();
-  console.log(`${failed} failed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  if (!ran) { console.log(`no case is called "${only}"`); process.exit(1); }
+  console.log(`${ran} ran, ${failed} failed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   process.exit(failed ? 1 : 0);
 })();

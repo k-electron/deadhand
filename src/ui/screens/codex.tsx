@@ -10,6 +10,7 @@ import { biteDamage, HAND_ORDER, HAND_SPECS, HOLE_BITES, hitOf } from '../../sim
 import { playerStats } from '../../run/stats';
 import type { Card, HandType, Rank, Suit } from '../../shared/types';
 import { CardFace } from '../card';
+import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon, SuitIcon, ViceIcon } from '../icons';
@@ -46,7 +47,7 @@ function Hands() {
   const damageMult = run ? playerStats(run).damageMult : 1;
   return (
     <>
-      <p class="note">(Hand chips + card chips) × mult, then each hit takes its hand’s share of that: the number is what one enemy loses. A crit multiplies it by {run ? Math.round(playerStats(run).critMult * 10) / 10 : 2}.</p>
+      <p class="note">(Hand chips + card chips) × mult, then each hit takes its hand’s share of that: the number is what one enemy loses, or less through armour or a shield. A crit multiplies it by {run ? Math.round(playerStats(run).critMult * 10) / 10 : 2}.</p>
       <ul class="suit-help" aria-label="What each scoring suit does">
         {SUIT_HELP.map(([suit, text]) => <li key={suit}><SuitIcon suit={suit} />{text}</li>)}
       </ul>
@@ -91,13 +92,14 @@ function Vices() {
   const up = posted(meta);
   /** The contract that still stands between the player and this vice. */
   const lock = (id: string) => (meta.unlocked.includes(`vice:${id}`) ? undefined : contractFor(`vice:${id}`));
+  const grid = useColumns<HTMLUListElement>();
   return (
     <>
       <p class="note">
         {VICES.filter((v) => seen.has(v.id)).length} of {VICES.length} seen. A vice appears here once it has been offered to you.
         Some must be earned on the contracts board first.
       </p>
-      <ul class="vice-grid">
+      <ul class="vice-grid" ref={grid}>
         {VICES.map((v) => seen.has(v.id) ? (
           <li key={v.id} class={`sheet entry r-${v.rarity}`} tabIndex={0}>
             <ViceIcon icon={v.icon} rarity={v.rarity} />
@@ -125,8 +127,9 @@ function Enemies() {
   const { upstairs, history } = game.meta.value;
   // Nobody is told about the man upstairs before they have met him.
   const met = upstairs > 0 || history.some((r) => r.beyond !== undefined);
+  const grid = useColumns<HTMLUListElement>();
   return (
-    <ul class="enemy-grid">
+    <ul class="enemy-grid" ref={grid}>
       {Object.entries(ENEMY_INFO).filter(([kind]) => kind !== 'founder' || met).map(([kind, info]) => (
         <li key={kind} class={`sheet entry${BOSSES.has(kind) ? ' boss' : ''}`} tabIndex={0}>
           <Icon name={BOSSES.has(kind) ? 'boss' : 'skull'} />
@@ -144,9 +147,10 @@ const TABS = ['Hands', 'Vices', 'Enemies', 'Runs'] as const;
 function Runs() {
   const { game } = useUi();
   const history = game.meta.value.history;
+  const grid = useColumns<HTMLOListElement>();
   if (!history.length) return <p class="note">Your next run will be the first on file. The last {HISTORY_KEPT} are kept here.</p>;
   return (
-    <ol class="run-log">
+    <ol class="run-log" ref={grid}>
       {history.map((r, i) => (
         <li key={i} tabIndex={0}>
           <b>{r.won ? 'Walked out' : r.killer ? `Killed by ${ENEMY_INFO[r.killer]?.name ?? 'something unrecorded'}` : 'Walked away'}</b>

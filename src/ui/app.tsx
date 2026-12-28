@@ -7,6 +7,7 @@ import { capture, controls, device, listenPad, padStyle, type MenuCommand } from
 import { Hud } from './hud/hud';
 import { ComfortRows, comfort } from './comfort';
 import { ControlsModal } from './controls';
+import { Descriptions } from './describe';
 import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
 import { AppButtons, InstallModal } from './install';
 import { useSystemBack } from './system-back';
@@ -101,6 +102,8 @@ function scrollTop(amount: number): void {
 
 /** How long a new screen ignores presses, so the click or key that ended the last one cannot act on it. */
 const SETTLE_MS: Partial<Record<Screen['id'], number>> = { reward: 650, end: 750, map: 300, shop: 300, rest: 300, event: 300 };
+/** Someone still hammering the last screen's button starts the wait again, up to this long in all. */
+const SETTLE_MOST_MS = 2000;
 /** Keys that press things. Held down, they never carry from one screen to the next. */
 const PRESS_KEY = /^(Enter| |[1-9])$/;
 
@@ -110,21 +113,34 @@ function useInputGuard(): boolean {
   useLayoutEffect(() => {
     let last = game.screen.peek().id;
     let until = 0;
+    let ms = 0;
+    let latest = 0;
     let timer = 0;
     let frame = 0;
     const stop = (e: Event): void => { e.preventDefault(); e.stopImmediatePropagation(); };
     const onKey = (e: KeyboardEvent): void => {
       if (!PRESS_KEY.test(e.key) || game.screen.peek().id === 'combat') return;
       if (e.repeat || performance.now() < until) stop(e);
+      if (e.type === 'keydown' && !e.repeat) again();
     };
-    const onClick = (e: Event): void => { if (performance.now() < until) stop(e); };
+    const wait = (): void => {
+      until = Math.min(performance.now() + ms, latest);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => { guarding.value = false; }, until - performance.now());
+    };
+    const again = (): void => { if (until !== Infinity && performance.now() < until) wait(); };
+    const onClick = (e: Event): void => {
+      if (performance.now() >= until) return;
+      stop(e);
+      again();
+    };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     window.addEventListener('click', onClick, true);
     const unsubscribe = game.screen.subscribe((s) => {
       if (s.id === last) return;
       last = s.id;
-      const ms = SETTLE_MS[s.id] ?? 0;
+      ms = SETTLE_MS[s.id] ?? 0;
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       until = ms ? Infinity : 0;
@@ -133,8 +149,8 @@ function useInputGuard(): boolean {
       // The wait starts once the screen has been painted, however long that takes.
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
-          until = performance.now() + ms;
-          timer = window.setTimeout(() => { guarding.value = false; }, ms);
+          latest = performance.now() + SETTLE_MOST_MS;
+          wait();
         });
       });
     });
@@ -237,6 +253,7 @@ export function App() {
       {layers.map((l, i) => (
         <div key={l.key} class="layer" inert={i < layers.length - 1}>{l.node}</div>
       ))}
+      <Descriptions />
       <Unlocks />
       {pad && menu && <p class="pad-hint" aria-hidden="true"><kbd>{padName(0, padStyle.value)}</kbd> Select <kbd>{padName(1, padStyle.value)}</kbd> Back</p>}
     </div>

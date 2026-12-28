@@ -1,6 +1,7 @@
 // Reads what the hints need from the World and its events. It only looks: nothing here changes a fight.
 import { bestHand, evaluate, mergedRules } from '../../sim/hands';
 import { TUNING } from '../../sim/config';
+import { lens } from '../../render/aim-point';
 import type { Card, Enemy, GameEvent, HandType, World } from '../../shared/types';
 import type { Deeds, Facts } from './rules';
 
@@ -12,6 +13,13 @@ const DANGER = 80;
 const SIGHT = 300;
 
 const within = (w: World, x: number, y: number, r: number): boolean => (x - w.player.x) ** 2 + (y - w.player.y) ** 2 < r * r;
+
+/** Drawn inside the window, so words can point at it. Without a renderer (tests) distance alone decides. */
+function onScreen(x: number, y: number): boolean {
+  if (!lens.toScreen || typeof window === 'undefined') return true;
+  const at = lens.toScreen(x, y);
+  return at.x > 8 && at.x < window.innerWidth - 8 && at.y > 8 && at.y < window.innerHeight - 8;
+}
 
 interface Hand { key: string; type: HandType; at: number[] }
 let last: Hand = { key: '', type: 'high', at: [] };
@@ -55,7 +63,7 @@ export function facts(w: World, dt: number, stalled: boolean): Facts {
     if (e.dead || e.spawnT > 0) continue;
     if (within(w, e.x, e.y, CROWD)) crowd++;
     if (within(w, e.x, e.y, DANGER + e.r)) threat = danger = true;
-    const seen = within(w, e.x, e.y, SIGHT);
+    const seen = within(w, e.x, e.y, SIGHT) && onScreen(e.x, e.y);
     if (seen) foes[e.kind] ??= e.id;
     if (e.boss) boss ??= e.id;
     else if (e.elite && seen) elite ??= e.id;
@@ -97,7 +105,6 @@ export function facts(w: World, dt: number, stalled: boolean): Facts {
     dashes: p.dashCharges,
     hp: p.hp,
     maxHp: p.maxHp,
-    blood: p.blood,
     crowd,
     threat,
     danger,

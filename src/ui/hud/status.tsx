@@ -9,8 +9,10 @@ import type { Rank, Suit } from '../../shared/types';
 import { useSignalEffect } from '@preact/signals';
 import { useUi } from '../context';
 import { worthShowing } from '../disclose';
+import { useHintMode } from '../hints/prefs';
 import { Cut } from '../glyphs';
 import { Icon, SuitIcon, ViceIcon } from '../icons';
+import { columns } from '../place';
 import { HpPips } from '../widgets';
 import { device } from '../../game/input';
 import { prompt } from '../prompts';
@@ -141,7 +143,7 @@ function ViceStrip() {
   });
 
   return (
-    <ul class="vice-strip" ref={ref} aria-label="Your vices">
+    <ul class="vice-strip" ref={ref} aria-label="Your vices" style={{ '--strip': columns(vices.length, 6) }}>
       {vices.map((v) => {
         const def = viceById(v.id);
         if (!def) return null;
@@ -204,8 +206,10 @@ export function WaveOrBoss() {
   const rule = useHud((w) => (w.rule ? `${w.rule.id}|${w.rule.name}|${w.rule.text}` : ''), '');
   const [ruleId = '', ruleName, ruleText = ''] = rule.value.split('|');
   const objective = ruleId.startsWith('obj:');
+  // "Marked" means nothing to a newcomer; the gold arrow over its head does.
+  const said = useHintMode() === 'teach' ? ruleText.replace('marked croupier', 'gold-arrow croupier') : ruleText;
   // The count at the end of an objective must never break across two lines.
-  const [, lead = ruleText, count = ''] = /^(.*?)\s*(\d+s (?:to go|owed)\.)$/.exec(ruleText) ?? [];
+  const [, lead = said, count = ''] = /^(.*?)\s*(\d+s (?:to go|owed)\.)$/.exec(said) ?? [];
   const name = boss.value ? ENEMY_INFO[boss.value as keyof typeof ENEMY_INFO].name : '';
 
   return (
@@ -235,7 +239,7 @@ export function Purse() {
         <Icon name="coin" />
         <Cut text={gold.value} />
       </div>
-      <div class="counter" role="img" aria-label={`Discards left ${discards.value}`}>
+      <div class="counter discard-counter" role="img" aria-label={`Discards left ${discards.value}`}>
         <span>Discards</span>
         <Cut text={discards.value} />
       </div>

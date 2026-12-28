@@ -31,6 +31,12 @@ export function playPrompt(): string {
   return device.value !== 'pad' && mouseSeen.value ? `Click / ${key}` : key;
 }
 
+/** The right button throws cards away too, once there is a mouse. */
+function discardPrompt(): string {
+  const key = prompt('discard');
+  return device.value !== 'pad' && mouseSeen.value ? `${key} / Right click` : key;
+}
+
 /** "WASD" when that is what is bound, else the four keys in order. */
 export function movePrompt(): string {
   if (device.value === 'pad') return controls.value.swapSticks ? 'the right stick' : 'the left stick';
@@ -52,10 +58,9 @@ export function KeyHelp() {
       <div><dt><kbd>{pad ? (controls.value.swapSticks ? 'R stick' : 'L stick') : movePrompt()}</kbd></dt><dd>move</dd></div>
       {pad && !controls.value.swapSticks && <div><dt><kbd>R stick</kbd></dt><dd>aim</dd></div>}
       {!pad && <div><dt><kbd>1-9</kbd></dt><dd>pick</dd></div>}
-      {!pad && mouseSeen.value && <div><dt><kbd>Right click</kbd></dt><dd>discard</dd></div>}
       {HELP.filter(([a]) => !pad || controls.value.pad[a].length > 0)
         .filter(([a]) => pad || !a.startsWith('card'))
-        .map(([a, what]) => <div key={a}><dt><kbd>{a === 'play' ? playPrompt() : prompt(a)}</kbd></dt><dd>{what}</dd></div>)}
+        .map(([a, what]) => <div key={a}><dt><kbd>{a === 'play' ? playPrompt() : a === 'discard' ? discardPrompt() : prompt(a)}</kbd></dt><dd>{what}</dd></div>)}
     </dl>
   );
 }

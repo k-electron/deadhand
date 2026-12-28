@@ -5,7 +5,7 @@ import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Tip } from '../hints/screen';
 import { Icon } from '../icons';
-import { Button, HpPips, Screen, Stat, useLayerFocus } from '../widgets';
+import { Button, followMouse, HpPips, Screen, Stat, useLayerFocus } from '../widgets';
 
 function Status({ run }: { run: RunState }) {
   return (
@@ -32,6 +32,7 @@ function Choices({ choices, onChoose }: { choices: EventChoice[]; onChoose(i: nu
               if (c.disabled) game.uiSound('deny');
               else { game.uiSound('click'); onChoose(i); }
             }}
+            onPointerMove={followMouse}
           >
             <strong><Cut text={c.label} /></strong>
             <span>{c.detail}</span>
