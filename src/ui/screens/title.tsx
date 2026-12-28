@@ -70,7 +70,7 @@ export function Title() {
           {offerLesson && (
             <Button class="big learn" onClick={lesson}>
               <Cut text="Learn to play" />
-              <small>2 minutes of practice</small>
+              <small>3 minutes of practice</small>
             </Button>
           )}
           <Button

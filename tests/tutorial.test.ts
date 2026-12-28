@@ -17,14 +17,20 @@ const still = (): FrameInput => ({
   moveX: 0, moveY: 0, aimX: 0, aimY: 0, dash: false, toggle: [], best: false, clear: false, play: false, discard: false, sort: null,
 });
 
-/** One frame, as the controller runs it. */
+/** One frame, as the controller runs it, and the deck is checked on every one: nothing arrives but by being drawn. */
 function frame(lesson: Lesson, more: Partial<FrameInput> = {}): void {
   const w = lesson.world;
+  const before = new Set(w.hand.cards.map((c) => c.id));
+  const left = w.hand.draw.length;
   lesson.before();
   step(w, { ...still(), aimX: w.player.x, aimY: w.player.y - 100, ...more }, DT);
   const events = w.events;
   w.events = [];
   if (!lesson.sheet) lesson.after(events, DT);
+  const drawn = events.flatMap((e) => (e.t === 'draw' ? [e.card.id] : []));
+  for (const c of w.hand.cards) if (!before.has(c.id)) expect(drawn, `${nameOf(c)} appeared on ${lesson.step}`).toContain(c.id);
+  // Only a deck mashed down to its last few has nothing to give in exchange for what it puts back.
+  if (left > 5 && !events.some((e) => e.t === 'reshuffle')) expect(w.hand.draw.length, `left to draw on ${lesson.step}`).toBe(left - drawn.length);
 }
 
 function run(lesson: Lesson, seconds: number, more: (i: number) => Partial<FrameInput> = () => ({})): void {
@@ -45,6 +51,15 @@ function past(lesson: Lesson, more: (i: number) => Partial<FrameInput> = () => (
 
 /** Paces left and right, so that time moves and nobody gets far. */
 const pace = (i: number): Partial<FrameInput> => ({ moveX: Math.floor(i / 12) % 2 ? -0.5 : 0.5 });
+
+const kingsIn = (lesson: Lesson): string[] => lesson.world.hand.cards.filter((c) => c.rank === 13).map(nameOf).slice(0, 2);
+const holds = (lesson: Lesson, names: string[]): boolean => names.every((n) => lesson.world.hand.cards.some((c) => nameOf(c) === n));
+
+/** Walks until the cards are there, as the words ask. */
+function gather(lesson: Lesson, ready: () => boolean): void {
+  for (let i = 0; i < 15 / DT && !ready(); i++) frame(lesson, pace(i));
+  expect(ready(), `cards for ${lesson.step}`).toBe(true);
+}
 
 const held = (lesson: Lesson, names: string[]): number[] =>
   lesson.world.hand.cards.map((c, i) => (names.includes(nameOf(c)) && !lesson.world.hand.selected.includes(c.id) ? i : -1)).filter((i) => i >= 0);
@@ -71,13 +86,23 @@ function walkToRing(lesson: Lesson): void {
 
 const DO: Record<Exclude<StepId, 'end'>, (l: Lesson) => void> = {
   walk: walkToRing,
-  gun: (l) => past(l, pace),
-  pair: (l) => { use(l, ['KC', 'KD'], 'play'); past(l, pace); },
+  // Off the die's line first, then pace until the gun has broken it.
+  gun: (l) => past(l, (i) => (i < 30 ? { moveY: -1 } : pace(i))),
+  pair: (l) => { gather(l, () => kingsIn(l).length === 2); use(l, kingsIn(l), 'play'); past(l, pace); },
   draw: (l) => past(l, pace),
-  flush: (l) => { use(l, ['QS', 'JS', '9S', '7S', '5S'], 'play'); past(l, pace); },
-  swap: (l) => { use(l, ['4H', '3D', '2C'], 'discard'); past(l, pace); },
+  flush: (l) => {
+    const flush = ['QS', 'JS', '9S', '7S', '5S'];
+    gather(l, () => holds(l, flush));
+    use(l, flush, 'play');
+    past(l, pace);
+  },
+  swap: (l) => {
+    gather(l, () => holds(l, ['4H', '3D', '2C']) && kingsIn(l).length === 2);
+    use(l, ['4H', '3D', '2C'], 'discard');
+    past(l, pace);
+  },
   dash: (l) => { run(l, 1); frame(l, { dash: true, moveX: 1 }); past(l, () => ({ moveX: 1 }), 4); },
-  vice: (l) => { l.take(); use(l, ['KC', 'KD'], 'play'); past(l, pace); },
+  vice: (l) => { l.take(); gather(l, () => kingsIn(l).length === 2); use(l, kingsIn(l), 'play'); past(l, pace); },
 };
 
 describe('the lesson', () => {
@@ -98,6 +123,55 @@ describe('the lesson', () => {
     expect(lesson.step).toBe('walk');
     expect(lesson.view.nudge).toBe(2);
     expect(lesson.world.player.hp).toBe(lesson.world.player.maxHp);
+  });
+
+  it('holds the die\'s line where it was shown, so that walking off it works', () => {
+    const lesson = new Lesson();
+    lesson.skip();
+    frame(lesson);
+    const die = lesson.world.enemies.find((e) => e.kind === 'die' && !e.dead)!;
+    expect(lesson.view.line).toBe('charge');
+    const line = die.angle;
+    for (let i = 0; i < 30 && die.state === 'windup'; i++) {
+      frame(lesson, { moveY: -1 });
+      expect(die.angle).toBe(line);
+    }
+    past(lesson, pace);
+    expect(lesson.world.player.hp).toBe(lesson.world.player.maxHp);
+  });
+
+  it('says it was a body or a shot that hit, and shows the charge once more to whoever it hit', () => {
+    const shot = new Lesson();
+    for (let i = 0; i < 600 && shot.view.line !== 'hurt'; i++) frame(shot, { moveX: 0.8, moveY: -1 });
+    expect(shot.view.line).toBe('hurt');
+
+    const rammed = new Lesson();
+    rammed.skip();
+    let hits = 0;
+    let was = rammed.world.player.hp;
+    let said = false;
+    // Standing in the lane, each time.
+    for (let i = 0; i < 6000 && rammed.step === 'gun'; i++) {
+      frame(rammed);
+      if (rammed.world.player.hp < was) hits++;
+      was = rammed.world.player.hp;
+      said ||= rammed.view.line === 'hurt-touch';
+    }
+    expect(said).toBe(true);
+    expect(hits).toBeGreaterThanOrEqual(1);
+    expect(rammed.world.status).toBe('fighting');
+    expect(rammed.taught.has('gun')).toBe(true);
+  });
+
+  it('never stands an enemy on the player, even in a corner', () => {
+    const lesson = new Lesson();
+    while (lesson.step !== 'draw') lesson.skip();
+    Object.assign(lesson.world.player, { x: 20, y: 20 });
+    lesson.skip();
+    const p = lesson.world.player;
+    const foes = lesson.world.enemies.filter((e) => !e.dead);
+    expect(foes.length).toBeGreaterThan(2);
+    for (const e of foes) expect(Math.hypot(e.x - p.x, e.y - p.y)).toBeGreaterThan(100);
   });
 
   it('passes the dash only when it goes through a shot', () => {
@@ -145,15 +219,23 @@ describe('the lesson', () => {
     use(early, ['4H', '3D', '2C'], 'discard');
     run(early, 3, pace);
     DO.pair(early);
-    DO.draw(early);
+    if (early.step === 'draw') DO.draw(early);
     DO.flush(early);
     expect(early.step).toBe('dash');
     expect(early.taught.has('swap')).toBe(true);
   });
 
-  it('always holds what the step needs, whatever is mashed', () => {
+  it('always has what the step needs in hand or next to be drawn, whatever is mashed', () => {
     const needs: Partial<Record<StepId, string[]>> = {
-      pair: ['KC', 'KD'], flush: ['QS', 'JS', '9S', '7S', '5S'], swap: ['4H', '3D', '2C'], vice: ['KC', 'KD'],
+      flush: ['QS', 'JS', '9S', '7S', '5S'], swap: ['4H', '3D', '2C'],
+    };
+    /** What is wanted and not held, and whether walking would bring it. */
+    const coming = (lesson: Lesson): boolean => {
+      const h = lesson.world.hand;
+      const short = (needs[lesson.step] ?? []).filter((n) => !h.cards.some((c) => nameOf(c) === n));
+      const kings = lesson.step === 'pair' || lesson.step === 'vice' ? Math.max(0, 2 - kingsIn(lesson).length) : 0;
+      const top = h.draw.slice(-(short.length + kings + 2));
+      return short.every((n) => top.some((c) => nameOf(c) === n)) && top.filter((c) => c.rank === 13).length >= kings;
     };
     let seed = 7;
     const rand = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
@@ -161,7 +243,6 @@ describe('the lesson', () => {
       const lesson = new Lesson();
       while (lesson.step !== from) lesson.skip();
       if (from === 'vice') lesson.take();
-      let missing = 0;
       let move = { moveX: 0, moveY: 0 };
       for (let i = 0; i < 2400 && lesson.step === from; i++) {
         if (i % 20 === 0) move = { moveX: rand(3) - 1, moveY: rand(3) - 1 };
@@ -171,11 +252,9 @@ describe('the lesson', () => {
           // The wanted hand is left alone, so that the step stays on the table.
           play: rand(25) === 0 && from !== 'flush', discard: rand(25) === 0 && from !== 'swap', dash: rand(40) === 0, best: false,
         });
-        // Once the step is passed nothing more is owed to it.
-        const want = lesson.taught.has(lesson.step) ? undefined : needs[lesson.step];
-        const short = want?.some((n) => !lesson.world.hand.cards.some((c) => nameOf(c) === n));
-        missing = short ? missing + DT : 0;
-        expect(missing, `${from} at frame ${i}`).toBeLessThan(1.2);
+        // Once the step is passed, or the hand it asked for is in the air, nothing more is owed to it.
+        const asking = lesson.view.line !== null && lesson.view.line !== 'pair-fly';
+        if (asking && !lesson.taught.has(lesson.step)) expect(coming(lesson), `${from} at frame ${i}`).toBe(true);
         expect(lesson.world.status).toBe('fighting');
         const ids = [...lesson.world.hand.cards, ...lesson.world.hand.draw, ...lesson.world.hand.discard,
           ...lesson.world.hand.returning.map((r) => r.card)].map((c) => c.id);
@@ -212,9 +291,9 @@ describe('the lesson', () => {
 });
 
 describe('the words', () => {
-  const lines = ['walk', 'walk-stop', 'walk-stopped', 'walk-go', 'walk-here', 'gun', 'gun-still', 'pair', 'pair-more', 'pair-play',
-    'pair-single', 'pair-fly', 'draw', 'flush', 'flush-more', 'flush-play', 'flush-near', 'swap', 'swap-more', 'swap-press',
-    'swap-walk', 'dash', 'dash-again', 'vice', 'vice-more', 'vice-play', 'vice-single', 'hurt'] as const;
+  const lines = ['walk', 'walk-stop', 'walk-stopped', 'walk-go', 'walk-here', 'charge', 'gun', 'gun-still', 'pair', 'pair-more',
+    'pair-play', 'pair-single', 'pair-fly', 'draw', 'redraw', 'flush', 'flush-more', 'flush-play', 'swap', 'swap-more', 'swap-press',
+    'swap-walk', 'dash', 'dash-again', 'vice', 'vice-more', 'vice-play', 'vice-single', 'hurt', 'hurt-touch'] as const;
   const hands: [HintContext['device'], boolean][] = [['touch', false], ['keys', true], ['keys', false], ['pad', false]];
 
   it('are short, and hold no long dash, on every device', () => {

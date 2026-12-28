@@ -37,6 +37,13 @@
   .deadhand :is(.lesson-words .coach, .lesson-spot, .lesson-bar .btn.urge) { animation: none; }
 }
 
+/* On this table a picked hand says only what the lesson teaches: no suit powers, and the share of each hit is
+   left in the sum, quietly. There is no Blood, and while cards are being swapped Play steps back. */
+.deadhand .hud:has(.lesson-words) :is(.preview .suit-word, .preview .share small, .blood) { display: none; }
+.deadhand .hud:has(.lesson-words) .preview .share { opacity: .45; }
+.deadhand .hud:has(.lesson-words[data-line="pair-play"]) .preview .mult { opacity: .5; }
+.deadhand .hud:has(.lesson-words[data-step="swap"]) .act.play { opacity: .4; box-shadow: none; }
+
 /* ---------- Its two sheets ---------- */
 
 .deadhand .lesson-sheet { text-align: center; }

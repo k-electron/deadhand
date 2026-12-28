@@ -94,7 +94,7 @@ sidearm, deck, side-grade, drink, grip and vice (`--mode check`, `balance`, `gun
 
 "Learn to play" on the title runs a real fight on a throwaway run. The sim is untouched: the table is rigged from outside.
 
-- `src/tutorial/table.ts` makes the world (`newRun` with an empty career, no waves, no obstacles) and holds the verbs that rig it: deal and stack cards, stand harmless targets, hang shots.
+- `src/tutorial/table.ts` makes the world (`newRun` with an empty career, no waves, no obstacles) and holds the verbs that rig it: order the deck, stand targets, hang shots. Cards are never put into the hand: `queue` makes them the next drawn, so they arrive by walking and the count of cards left stays true.
 - `src/tutorial/lesson.ts` is the list of steps (`STEPS`). For each: `enter` sets the table, `supply` puts back what was spent, `passed` says when it was done, `choose` picks the line and what to outline. Pure, so `tests/tutorial.test.ts` plays it.
 - `src/ui/tutorial/words.ts` has the words per device; `teach.ts` says which Act 1 hints a passed step makes unnecessary; `layer.tsx` draws the bar, the ring, the reward and last card, and the pause sheet. The words are shown by `FightHints`, given a `script`.
 - The controller holds it in `practice`. It never saves, books or judges anything while that is set, and leaving drops the run. The only things written are the ids of what was taught (`deadhand.learned`).

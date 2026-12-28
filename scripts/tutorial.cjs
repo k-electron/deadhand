@@ -1,7 +1,7 @@
 // Plays the practice table through real mouse and keys, real touches and a simulated pad, and plays it badly:
 // doing nothing, mashing, out of order, and leaving half way with a saved run waiting.
 // A picture is taken of each step. Time is Playwright's clock, so nothing depends on how fast the machine draws.
-// Takes about two minutes on four cores without a graphics card.
+// Takes about three minutes on four cores without a graphics card.
 // The time printed is game time plus what a slow reader takes over the words; with SLOW=1 the reading is played out.
 // Usage: node scripts/tutorial.cjs <url> [outDir] [only,some,runs]
 const fs = require('node:fs');
@@ -71,7 +71,7 @@ async function open(browser, { name, width, height, input, storage }) {
       step: l?.step ?? null, line: l?.view.line ?? null, nudge: l?.view.nudge ?? 0, spot: l?.view.spot ?? null,
       said: document.querySelector('.hud .coach:not([hidden])')?.textContent ?? '',
       hp: w?.player.hp, maxHp: w?.player.maxHp, status: w?.status, x: w?.player.x, y: w?.player.y,
-      cards: w?.hand.cards.map(name) ?? [], picked: w ? w.hand.cards.filter((c) => w.hand.selected.includes(c.id)).map(name) : [],
+      cards: w?.hand.cards.map(name) ?? [], left: w?.hand.draw.length, picked: w ? w.hand.cards.filter((c) => w.hand.selected.includes(c.id)).map(name) : [],
     };
   });
   t.shot = async (label) => {
@@ -210,9 +210,32 @@ async function paceUntil(t, step, seconds = 20) {
   await t.move(0, 0);
 }
 
+const kings = (cards) => cards.filter((c) => c[0] === 'K').slice(0, 2);
+const holds = (s, names) => names.every((n) => s.cards.includes(n));
+
+/** Walks to and fro until the cards a step asks for have been drawn. */
+async function gather(t, ready, what) {
+  for (let i = 0; i < 40 && !ready(await t.state()); i++) {
+    await t.move(i % 2 ? -1 : 1, 0);
+    await t.run(500);
+  }
+  await t.move(0, 0);
+  await t.run(200);
+  check(ready(await t.state()), `${t.name}: never drew ${what}`);
+}
+
 /** Does what each step asks, reading first. */
 async function playThrough(t, shots = true) {
-  const picture = async (label) => { if (shots) await t.shot(label); };
+  // Nothing but drawing may change what is left to draw, so it only ever goes down.
+  let left = 44;
+  const picture = async (label) => {
+    const now = await t.state();
+    if (now.left !== undefined) {
+      check(now.left <= left, `${t.name}: left to draw rose from ${left} to ${now.left} at ${label}`);
+      left = now.left;
+    }
+    if (shots) await t.shot(label);
+  };
   const is = async (step) => check((await t.state()).step === step, `${t.name}: expected ${step}, at ${(await t.state()).step}`);
   await t.start();
   await is('walk');
@@ -237,14 +260,30 @@ async function playThrough(t, shots = true) {
   await t.move(0, 0);
   await t.run(600);
   await is('gun');
-  await readIt(t);
-  await picture('2-gun');
+  s = await readIt(t);
+  check(s.line === 'charge', `${t.name}: the die did not show its charge (${s.line})`);
+  await picture('2-charge');
+  // Off the line, as told.
+  await t.move(0, -1);
+  await t.run(900);
+  await t.move(0, 0);
+  await t.run(300);
+  await picture('2b-charging');
+  for (let i = 0; i < 20 && (await t.state()).line === 'charge'; i++) {
+    await t.move(i % 2 ? -1 : 1, 0);
+    await t.run(300);
+  }
+  await t.move(0, 0);
+  await t.run(400);
+  s = await readIt(t);
+  check(s.hp === s.maxHp, `${t.name}: the die hit someone who stepped off its line`);
+  await picture('2c-gun');
   await paceUntil(t, 'gun');
   await t.run(500);
   await is('pair');
   await readIt(t);
   await picture('3-pair');
-  await t.pick(['KC', 'KD']);
+  await t.pick(kings((await t.state()).cards));
   await t.run(300);
   await readIt(t);
   await picture('3b-pair-picked');
@@ -260,6 +299,7 @@ async function playThrough(t, shots = true) {
   await paceUntil(t, 'draw');
   await t.run(500);
   await is('flush');
+  await gather(t, (now) => holds(now, ['QS', 'JS', '9S', '7S', '5S']), 'the spades');
   await readIt(t);
   await picture('5-flush');
   await t.pick(['QS', 'JS', '9S', '7S', '5S']);
@@ -272,6 +312,9 @@ async function playThrough(t, shots = true) {
   await paceUntil(t, 'flush');
   await t.run(300);
   await is('swap');
+  await readIt(t);
+  await picture('6a-swap-drawing');
+  await gather(t, (now) => holds(now, ['4H', '3D', '2C']) && kings(now.cards).length === 2, 'the kings');
   await readIt(t);
   await picture('6-swap');
   await t.pick(['4H', '3D', '2C']);
@@ -312,7 +355,8 @@ async function playThrough(t, shots = true) {
   s = await readIt(t);
   check(s.sheet === null && s.step === 'vice', `${t.name}: reward not taken`);
   await picture('8b-vice');
-  await t.pick(['KC', 'KD']);
+  await gather(t, (now) => kings(now.cards).length === 2, 'kings for the vice');
+  await t.pick(kings((await t.state()).cards));
   await t.run(300);
   await readIt(t);
   await picture('8c-vice-picked');

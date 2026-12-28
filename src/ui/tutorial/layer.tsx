@@ -28,6 +28,8 @@ function Tap({ label, class: cls, onTap }: { label: string; class?: string; onTa
   );
 }
 
+const EDGE = 14;
+
 /** Where to walk, on the floor; off the screen it waits at the edge. */
 function Spot() {
   const { game } = useUi();
@@ -43,8 +45,9 @@ function Spot() {
     const frame = hud.getBoundingClientRect();
     const at = to(spot.x, spot.y);
     const r = Math.abs(to(spot.x + 40, spot.y).x - at.x);
-    const x = Math.max(r, Math.min(frame.width - r, at.x - frame.left));
-    const y = Math.max(r, Math.min(frame.height - r, at.y - frame.top));
+    // Clear of the edge, so a waiting ring is not read as half gone.
+    const x = Math.max(r + EDGE, Math.min(frame.width - r - EDGE, at.x - frame.left));
+    const y = Math.max(r + EDGE, Math.min(frame.height - r - EDGE, at.y - frame.top));
     el.style.width = el.style.height = `${Math.round(r * 2)}px`;
     el.style.translate = `${Math.round(x - r)}px ${Math.round(y - r)}px`;
   });
@@ -84,13 +87,14 @@ function learnHint(game: ReturnType<typeof useUi>['game'], key: string): void {
 export function LessonWords() {
   const { game } = useUi();
   void game.hud.value;
+  const view = game.practice.value?.view;
   const script: Script = (w) => {
     const view = game.practice.peek()?.view;
     if (!view?.line || game.sheet.peek()) return { shown: null, said: '' };
     return { shown: { key: `lesson:${view.step}`, marks: view.marks }, said: lessonWords(view.line, hintContext(game, w.hand.cards.length)) };
   };
   return (
-    <div class="lesson-words" data-nudge={game.practice.value?.view.nudge}>
+    <div class="lesson-words" data-nudge={view?.nudge} data-step={view?.step} data-line={view?.line}>
       <FightHints script={script} />
     </div>
   );
@@ -139,11 +143,10 @@ function LastCard() {
   return (
     <Modal title="How a run goes" class="list lesson-sheet">
       <ul class="lesson-run">
-        <li>A run is one game, until you die or win.</li>
+        <li>A run is one game. Die, and you start again.</li>
         <li>Pick your path on a map of fights and shops.</li>
-        <li>A boss ends each of the 3 maps.</li>
-        <li>If you die, you start again.</li>
-        <li>You keep markers: money for upgrades that last.</li>
+        <li>There are 3 acts. A boss ends each one.</li>
+        <li>Gold is spent in shops during a run. Markers are kept after it.</li>
       </ul>
       <Button kind="primary" class="big" autofocus onClick={leave(true)}>
         Play for real
