@@ -80,8 +80,9 @@ export function facts(w: World, dt: number, stalled: boolean): Facts {
   }
   if (p.invuln > 0) danger = true;
   const best = strongest(w);
-  let highest = 0;
-  h.cards.forEach((c, i) => { if (c.rank > h.cards[highest]!.rank) highest = i; });
+  // The one card worth throwing alone, the same as Pick best takes.
+  let highest = best.type === 'high' ? best.at[0] ?? 0 : 0;
+  if (best.type !== 'high') h.cards.forEach((c, i) => { if (c.rank > h.cards[highest]!.rank) highest = i; });
   return {
     dt,
     stride: moving ? dt * w.timeScale : 0,

@@ -144,7 +144,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
               <p class="mastery-gain">
                 <b><Say text={`${characterById(mastery.character).name}: +${mastery.gained} [character-level|XP].`} /></b>{' '}
                 {mastery.to > mastery.from
-                  ? `Level ${mastery.to}: ${prizeLine(mastery.prizes)}.`
+                  ? `Reached level ${mastery.to}. You get ${prizeLine(mastery.prizes)}.`
                   : mastery.to < MAX_LEVEL
                     ? `Level ${mastery.to}, ${mastery.xp} of ${LEVEL_XP[mastery.to]} XP.`
                     : 'Mastered.'}

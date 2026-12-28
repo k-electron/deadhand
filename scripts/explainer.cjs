@@ -410,6 +410,27 @@ async function desktop(browser) {
   await sleep(400);
   check((await ev(() => window.deadhand.run.value.stats.handsPlayed)) > thrown, at('fight: a click over the bar still throws the hand'));
 
+  // Clicking the button on screen throws at an enemy, not at the button.
+  await ev(() => { window.deadhand.world.run.hp = 40; window.deadhand.world.player.hp = 40; });
+  // Time only moves while the player does, so walk until somebody has arrived.
+  await page.keyboard.down('d');
+  const foe = await page.waitForFunction(() => window.deadhand.world.enemies.some((e) => !e.dead && e.spawnT <= 0), null, { timeout: 6000 }).catch(() => null);
+  await page.keyboard.up('d');
+  if (foe) {
+    await page.keyboard.press('e');
+    await sleep(200);
+    const play = await middle('.act.play');
+    await page.mouse.move(play.x, play.y, { steps: 6 });
+    await sleep(200);
+    const off = await ev(() => {
+      const w = window.deadhand.world, p = w.player;
+      const near = w.enemies.filter((e) => !e.dead && e.spawnT <= 0).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+      const d = Math.atan2(near.y - p.y, near.x - p.x) - p.aim;
+      return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    });
+    check(off < 0.1, at(`fight: over the Play button the aim is on the nearest enemy, got ${off.toFixed(2)} rad off`));
+  } else check(false, at('fight: an enemy arrived to aim at'));
+
   // The pause list is in the Codex's words.
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Paused' }).waitFor();

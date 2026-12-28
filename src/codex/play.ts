@@ -41,7 +41,7 @@ const BASICS: Entry[] = [
   {
     id: 'time', name: 'Time and standing still', group: 'start', known: 'start',
     short: 'Time moves when you move. Stand still and the room nearly stops, so you can think.',
-    long: (c) => `While you stand still, everything in the room moves at ${pct(stats(c).idleTime)} of its normal speed. It moves at full speed while you walk or [dash], and for a moment after you play a hand. Enemies, their shots and your new cards all follow this [game-time|game time].`,
+    long: (c) => `While you stand still, a wide circle spreads and the colour drains. Everything in the room then moves at ${pct(stats(c).idleTime)} of its normal speed. It moves at full speed while you walk or [dash], and for a moment after you play a hand. Enemies, their shots and your new cards all follow this [game-time|game time].`,
     see: ['game-time', 'draw', 'dash'],
   },
   {
@@ -143,14 +143,14 @@ const DAMAGE: Entry[] = [
   },
   {
     id: 'damage', name: 'Damage', group: 'damage', known: 'start',
-    short: 'How much health your attack takes from enemies: chips times [mult].',
+    short: 'How much health one hit takes: its part of chips times [mult].',
     long: () => `${example()} Some [vice|vices] raise all damage on top of this.`,
     see: ['each-hit', 'crit'],
   },
   {
     id: 'each-hit', name: 'Each hit', group: 'damage', known: 'start', words: ['each hit'],
-    short: 'One attack often strikes several times. This is the [damage] of each strike.',
-    long: () => `A Pair throws 2 cards, and each does ${pct(HAND_SPECS.pair.share)} of chips x mult. The "each hit" number beside your cards is what one hit takes from an enemy. Some enemies are protected and lose less.`,
+    short: 'The part of chips x mult that one hit deals. Each poker hand has its own.',
+    long: () => `Hands with many hits usually have a smaller part. A Pair throws 2 cards, and each does ${pct(HAND_SPECS.pair.share)} of chips x mult. The "each hit" number beside your cards is what one hit takes from an enemy. Some enemies are protected and lose less.`,
     see: ['preview'],
   },
   {

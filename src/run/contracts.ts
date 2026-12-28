@@ -211,6 +211,10 @@ export function togglePin(meta: MetaState, id: string): void {
   else meta.pinned = [id, ...meta.pinned.filter((x) => !isDone(meta, x))].slice(0, 3);
 }
 
+/** How far along a contract is. Read from the career even between runs: one posted today counts what was done before it. */
+export const progressOf = (x: Contract, meta: MetaState, run: RunState | null): number =>
+  Math.min(x.target, Math.max(meta.progress[x.id] ?? 0, x.value({ meta, run, room: null, end: null })));
+
 /** The open contracts these facts complete, without changing anything. */
 export const completed = (facts: Facts): Contract[] =>
   posted(facts.meta).filter((x) => !isDone(facts.meta, x.id) && x.value(facts) >= x.target);

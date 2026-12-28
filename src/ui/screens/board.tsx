@@ -1,4 +1,4 @@
-import { CONTRACTS, isDone, pinned, posted, rewardKind, type Contract } from '../../run/contracts';
+import { CONTRACTS, isDone, pinned, posted, progressOf, rewardKind, type Contract } from '../../run/contracts';
 import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Say } from '../describe';
@@ -12,7 +12,7 @@ function useProgress(): (x: Contract) => number {
   const meta = game.meta.value;
   void game.rev.value;
   const run = game.screen.value.id === 'combat' || game.screen.value.id === 'map' ? game.run.value : null;
-  return (x) => Math.min(x.target, Math.max(meta.progress[x.id] ?? 0, run ? x.value({ meta, run, room: null, end: null }) : 0));
+  return (x) => progressOf(x, meta, run);
 }
 
 /** Contracts counted as the furthest act reached, where "1 of 2" would say nothing. */

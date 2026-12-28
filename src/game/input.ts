@@ -92,6 +92,8 @@ export class InputManager {
   private drag: Vec | null = null;
   private dragPicked = false;
   /** A drag let go of, kept until the hand has left: hit-stop can hold a throw for a few frames. */
+  /** Whether the mouse rests on one of the fight's buttons. */
+  private onButton = false;
   private thrown: { drag: Vec; played: number | null; at: number } | null = null;
 
   constructor(
@@ -125,6 +127,7 @@ export class InputManager {
   }
 
   private sawMouse(e: PointerEvent): void {
+    this.onButton = e.target instanceof Element && !!e.target.closest('.hud .actions, .hud .sort');
     this.mouse = { x: e.clientX, y: e.clientY };
     mouseSeen.value = true;
     // A pad player bumping the desk should not lose their prompts; moving it on purpose should.
@@ -349,7 +352,8 @@ export class InputManager {
         return (aimed.point = { x: w.player.x + this.heldAim.x, y: w.player.y + this.heldAim.y });
       }
     }
-    if (pad || touch || !this.mouse) return (aimed.point = this.autoAim(w, mx, my));
+    // A mouse on the fight's buttons points at a button, not at anybody.
+    if (pad || touch || !this.mouse || this.onButton) return (aimed.point = this.autoAim(w, mx, my));
     aimed.point = null;
     return renderer.screenToWorld(this.mouse.x, this.mouse.y);
   }

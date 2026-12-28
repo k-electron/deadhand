@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONTRACTS, contractById, FIRST_POSTED, judge, lockedFor, pinned, posted, togglePin, type RoomFacts,
+  CONTRACTS, contractById, FIRST_POSTED, judge, lockedFor, pinned, posted, progressOf, togglePin, type RoomFacts,
 } from '../src/run/contracts';
 import { CHARACTERS } from '../src/run/characters';
 import { EVENTS } from '../src/run/events';
@@ -54,6 +54,17 @@ describe('contract data', () => {
   it('is not completed by simply starting a run', () => {
     const meta = fresh();
     expect(judge({ meta, run: start(meta), room: null, end: null })).toEqual([]);
+  });
+});
+
+describe('progress', () => {
+  it('counts what was done before a contract went up, between runs too', () => {
+    const meta = fresh();
+    meta.totals = { played: 1 };
+    const regular = contractById('regular')!;
+    expect(meta.progress).toEqual({});
+    expect(progressOf(regular, meta, null)).toBe(1);
+    for (const x of CONTRACTS) expect(progressOf(x, meta, null), x.id).toBeGreaterThanOrEqual(0);
   });
 });
 

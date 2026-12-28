@@ -72,6 +72,11 @@ const MAP: Entry[] = [
     long: 'A white glow around you means several enemies are very close.',
   },
   {
+    id: 'time-circle', name: 'The wide circle around you', group: 'floor', known: 'start',
+    short: 'It spreads from you when time stops or starts. Colour drains where time stands still.',
+    see: ['time'],
+  },
+  {
     id: 'warning', name: 'Red marks on the floor', group: 'floor', known: 'start',
     short: 'A red line or ring shows where an attack is about to land. Step out of it.',
   },
