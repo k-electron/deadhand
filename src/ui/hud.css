@@ -159,10 +159,19 @@
 /* Landscape phones: the cluster sits beside the hand, so keep the hand clear of it. */
 @media (max-height: 560px) {
   .deadhand.touch .table-row { padding-right: 130px; gap: 8px; }
-  .deadhand.touch .preview-slot { min-height: 48px; }
-  .deadhand.touch .preview-name { font-size: 14px; gap: 5px; padding: 5px 10px; }
-  .deadhand.touch .preview .chips, .deadhand.touch .preview .mult { min-width: 52px; padding: 0 8px; font-size: 22px; }
-  .deadhand.touch .preview .total { min-width: 84px; padding: 5px 10px; font-size: 26px; }
+  .deadhand.touch .preview-slot { min-height: 0; }
+  .deadhand.touch .preview-name { font-size: 13px; gap: 4px; padding: 3px 10px; }
+  .deadhand.touch .preview-name small { font-size: 10px; }
+  .deadhand.touch .preview .chips, .deadhand.touch .preview .mult { min-width: 46px; padding: 0 8px; font-size: 20px; }
+  .deadhand.touch .preview .total { flex-direction: row; gap: 6px; min-width: 0; padding: 7px 10px; font-size: 22px; }
+  .deadhand.touch .preview .total small { display: none; }
+  .deadhand.touch .hand { min-height: 84px; padding-top: 12px; }
+  .deadhand.touch .hand-card.on { translate: 0 -12px; }
+  .deadhand .hud-bottom { gap: 3px; }
+  .deadhand .rule { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 8px; padding: 3px 10px; }
+  .deadhand .boss { padding: 4px 10px 6px; }
+  .deadhand .boss h2 { font-size: 14px; margin-bottom: 4px; }
+  .deadhand .boss-bar { height: 8px; }
   .deadhand.touch .stick-zone { top: 100px; bottom: 104px; }
   .deadhand.touch .vitals-hud .pips { max-width: 190px; }
   .deadhand .vitals-hud { gap: 4px; }
