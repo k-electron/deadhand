@@ -60,7 +60,7 @@ const GAP = 1.9;
 function glyphRun(word: string): { width: number; parts: { x: number; d: string }[] } {
   let x = 0;
   const parts: { x: number; d: string }[] = [];
-  for (const ch of word.toUpperCase()) {
+  for (const ch of word.toUpperCase().replaceAll('’', "'")) {
     const g = GLYPHS[ch];
     if (!g) continue;
     parts.push({ x, d: g[1] });

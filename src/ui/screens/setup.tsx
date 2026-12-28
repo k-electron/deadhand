@@ -87,7 +87,11 @@ export function Setup() {
         <div class="deal">
           <label class="seed">
             <span>Seed (optional)</span>
-            <input type="text" value={seed.value} maxLength={24} autocomplete="off" spellcheck={false} placeholder="Random" onInput={(e) => { seed.value = e.currentTarget.value; }} />
+            <input
+              type="text" value={seed.value} maxLength={24} autocomplete="off" spellcheck={false} placeholder="Random"
+              onInput={(e) => { seed.value = e.currentTarget.value; }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) start(); }}
+            />
           </label>
           <Button kind="primary" class="big start" onClick={start}><Cut text="Start run" /></Button>
           {game.hasSavedRun.value && <p class="warn">Starting abandons your saved run.</p>}

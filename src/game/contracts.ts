@@ -54,6 +54,8 @@ export interface GameController {
   paused: ReadonlySignal<boolean>;
   touch: ReadonlySignal<boolean>;
   hasSavedRun: ReadonlySignal<boolean>;
+  /** Why the player was sent back to the title, e.g. the run moved to another tab. */
+  notice: ReadonlySignal<string | null>;
   /** Card pick waiting for the player, shown as a modal deck picker over the current screen. */
   pick: ReadonlySignal<CardPick | null>;
 

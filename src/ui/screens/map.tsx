@@ -64,7 +64,7 @@ function Board({ run }: { run: RunState }) {
           const name = n.kind === 'boss' ? `Boss: ${ENEMY_INFO[BOSS_BY_ACT[run.act]].name}` : KINDS[n.kind][0];
           const style = { left: `${p.x}%`, top: `${p.y}%` };
           return can ? (
-            <button key={n.id} type="button" class={cls} style={style} data-autofocus aria-label={`Go to ${name}`} title={name} onClick={() => game.chooseNode(n.id)}>
+            <button key={n.id} type="button" class={cls} style={style} data-node={n.id} data-autofocus aria-label={`Go to ${name}`} title={name} onClick={() => game.chooseNode(n.id)}>
               <NodeIcon kind={n.kind} />
             </button>
           ) : (
@@ -91,7 +91,10 @@ export function MapScreen() {
       <aside class="sheet dossier" aria-label="Your run">
         <header>
           <h1><Cut text={`Act ${run.act}`} /></h1>
-          <p>{ENEMY_INFO[BOSS_BY_ACT[run.act]].name} waits at the top.</p>
+          <p>
+            {run.nodeId !== null ? '' : run.act === 1 ? 'Pick a lit room. ' : 'A new table. '}
+            {ENEMY_INFO[BOSS_BY_ACT[run.act]].name} waits at the top.
+          </p>
         </header>
         <div class="vitals">
           <HpPips hp={run.hp} max={run.maxHp} />

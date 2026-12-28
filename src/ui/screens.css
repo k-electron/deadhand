@@ -32,6 +32,7 @@
 .deadhand .pips .on { color: var(--red); }
 
 .deadhand .message { min-height: 1.4em; text-align: center; color: var(--red-hi); font-weight: 700; }
+.deadhand .menu .notice { padding: 8px 10px; border: 2px dashed var(--red-deep); color: var(--red-deep); font-size: 14px; font-weight: 750; }
 
 /* ---------- Title ---------- */
 
@@ -196,7 +197,7 @@
 .deadhand .tip p { font-size: 13px; line-height: 1.35; }
 .deadhand .slot:focus-within .tip { visibility: visible; }
 @media (hover: hover) { .deadhand .vice:hover + .tip { visibility: visible; } }
-.deadhand .btn.sell { min-height: 40px; padding: 4px 8px; font-size: 12px; box-shadow: 2px 2px 0 #060304; white-space: nowrap; }
+.deadhand .btn.sell { min-height: 44px; min-width: 52px; padding: 4px 8px; font-size: 12px; box-shadow: 2px 2px 0 #060304; white-space: nowrap; }
 
 /* ---------- Offers: reward and shop ---------- */
 
@@ -282,6 +283,8 @@
 .deadhand .earned p { display: flex; align-items: center; gap: 8px; font-weight: 800; }
 .deadhand .earned p b { font-size: 26px; }
 .deadhand .end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center; }
+/* Play again stays on screen however long the receipt is. */
+.deadhand .screen-end .end-actions { position: sticky; bottom: 0; align-self: stretch; padding: 10px 0 4px; background: var(--ink); z-index: 2; }
 
 /* ---------- Modals ---------- */
 
@@ -304,9 +307,9 @@
 .deadhand .modal.deck > .deck-grid { flex: 0 1 auto; min-height: 120px; overflow: auto; padding: 6px; border-bottom: 3px double var(--ink); scrollbar-width: thin; }
 .deadhand .card-button { display: block; border-radius: 5px; }
 .deadhand .card-button.on { translate: 0 -4px; box-shadow: 0 0 0 3px var(--red), 0 0 0 5px var(--ink); }
-.deadhand .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 46px; align-items: center; gap: 12px; min-height: 40px; font-weight: 750; }
+.deadhand .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 46px; align-items: center; gap: 12px; min-height: 44px; font-weight: 750; }
 .deadhand .row output { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
-.deadhand .row input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--red-deep); }
+.deadhand .row input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--red-deep); }
 .deadhand .row input[type=checkbox] { appearance: none; justify-self: end; position: relative; width: 52px; height: 28px; margin: 0; border: 2px solid var(--ink); border-radius: 3px; background: var(--bone-2); cursor: pointer; }
 .deadhand .row input[type=checkbox]::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; background: var(--ink); transition: translate .1s; }
 .deadhand .row input[type=checkbox]:checked { background: var(--red-deep); }
@@ -329,11 +332,11 @@
   .deadhand .dossier .menu-button { grid-area: menu; margin: 0; }
   .deadhand .dossier h1 { font-size: 22px; }
   .deadhand .dossier header p { margin-top: 5px; font-size: 12px; }
-  .deadhand .dossier .btn { min-height: 40px; padding: 6px 12px; font-size: 14px; flex-wrap: nowrap; white-space: nowrap; }
+  .deadhand .dossier .btn { min-height: 44px; padding: 6px 12px; font-size: 14px; flex-wrap: nowrap; white-space: nowrap; }
   .deadhand .dossier-vices { grid-area: vices; }
   .deadhand .dossier-vices h2 { display: none; }
   .deadhand .dossier-vices .vicebar { display: flex; flex-wrap: nowrap; gap: 6px; }
-  .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 40px; height: 40px; }
+  .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 44px; height: 44px; }
   .deadhand .dossier .slot:nth-child(n+4) .tip { left: auto; right: 0; }
   .deadhand .board { height: max(100%, 500px); }
   .deadhand .legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; align-self: stretch; }
@@ -366,7 +369,7 @@
   .deadhand .character .blurb { display: none; }
   .deadhand .character .pips i { width: 15px; height: 15px; }
   .deadhand .setup-foot { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .deadhand .chip { width: 40px; height: 44px; border-radius: 22px; }
+  .deadhand .chip { flex: 1 1 0; min-width: 0; max-width: 46px; width: auto; height: 46px; border-radius: 23px; }
   .deadhand .stake-row { gap: 4px; flex-wrap: nowrap; }
   .deadhand .hand-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 12px 14px; }
   .deadhand .hand-row h2 { font-size: 14px; }
@@ -405,9 +408,9 @@
   .deadhand .dossier { display: flex; overflow: auto; gap: 7px; padding: 12px; }
   .deadhand .dossier h1 { font-size: 22px; }
   .deadhand .dossier header p, .deadhand .dossier-vices h2 { display: none; }
-  .deadhand .dossier .btn { min-height: 40px; flex: none; }
-  .deadhand .dossier-vices .vicebar { display: grid; grid-template-columns: repeat(5, 40px); gap: 4px; justify-content: center; }
-  .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 40px; height: 40px; }
+  .deadhand .dossier .btn { min-height: 44px; flex: none; }
+  .deadhand .dossier-vices .vicebar { display: grid; grid-template-columns: repeat(4, 44px); gap: 4px; justify-content: center; }
+  .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 44px; height: 44px; }
   .deadhand .dossier .slot.empty { display: none; }
   .deadhand .dossier .vice .icon { width: 24px; height: 24px; }
   .deadhand .dossier .menu-button { margin-top: auto; }
@@ -415,3 +418,46 @@
   .deadhand .legend { display: flex; gap: 4px; }
   .deadhand .legend li { display: flex; }
 }
+
+/* Phones: eight stakes in two rows of full-size targets. */
+@media (max-width: 760px) {
+  .deadhand .stake-row { display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; }
+}
+
+/* Tooltips would hang off a small screen (and widen it): pin them to the bottom instead. */
+@media (max-width: 900px), (max-height: 560px) {
+  .deadhand .tip, .deadhand .drop-down .tip, .deadhand .slot:nth-child(n) .tip, .deadhand .dossier .slot:nth-child(n) .tip { position: fixed; top: auto; bottom: calc(12px + var(--safe-b)); left: calc(12px + var(--safe-l)); right: calc(12px + var(--safe-r)); width: auto; max-width: 420px; margin-inline: auto; }
+}
+
+/* Landscape phones: the choices come before the decoration. */
+@media (max-height: 560px) and (min-width: 641px) {
+  .deadhand .head { padding-bottom: 6px; }
+  .deadhand .head h1 { font-size: 22px; }
+  .deadhand .screen > .wrap { gap: 8px; }
+  .deadhand .room-art { display: none; }
+  .deadhand .room { gap: 8px; }
+  .deadhand .room h1 { font-size: 24px; }
+  .deadhand .story { font-size: 14px; max-width: 70ch; }
+  .deadhand .choices { gap: 8px; }
+  .deadhand .choice { gap: 3px; padding: 8px 16px; }
+  .deadhand .choice > span { font-size: 13px; }
+  .deadhand .offer { min-height: 0; gap: 5px; padding: 10px; }
+  .deadhand .offer-art { min-height: 0; }
+  .deadhand .offer-art > .icon { width: 44px; height: 44px; }
+  .deadhand .offer-art .face { --cw: 40px; }
+  .deadhand .level-up { font-size: 30px; gap: 4px; }
+  .deadhand .offer-text { min-height: 0; font-size: 12.5px; }
+  .deadhand .offers kbd { display: none; }
+  .deadhand .stock .offer { min-height: 0; }
+  .deadhand .stock .offer-art { min-height: 0; }
+  .deadhand .character { gap: 4px; padding: 8px 10px; }
+  .deadhand .character .emblem { width: 40px; height: 40px; }
+  .deadhand .character .emblem .icon { width: 24px; height: 24px; }
+  .deadhand .character .passive, .deadhand .unlock { font-size: 12px; }
+  .deadhand .character .blurb { display: none; }
+  .deadhand .obituary { gap: 8px; }
+  .deadhand .obituary h1 { font-size: 30px; }
+}
+
+/* No pinch or double-tap zoom over the menus; scrolling still works. */
+.deadhand .screen:not(.hud), .deadhand .veil, .deadhand .modal, .deadhand .board-scroll, .deadhand .deck-grid { touch-action: pan-x pan-y; }

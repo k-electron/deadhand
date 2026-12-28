@@ -1,0 +1,299 @@
+// Pre-deploy smoke test: a whole run to victory and a loss through the real UI, with weakened enemies.
+// Usage: node scripts/e2e.cjs [url] [shotDir]. Works on the dev server and, via ?debug, on a build
+// (npm run build && npm run preview, then node scripts/e2e.cjs http://localhost:4173/).
+const { chromium } = require('playwright');
+
+const url = new URL(process.argv[2] || 'http://localhost:5180/');
+url.searchParams.set('debug', '1');
+const shots = process.argv[3];
+const started = Date.now();
+const errors = [];
+const seen = new Set();
+
+function assert(ok, what) {
+  if (!ok) throw new Error(`failed: ${what}`);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  // Half resolution: software GL is by far the slowest part of a headless run.
+  const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 0.5 });
+  page.setDefaultTimeout(8000);
+  // Once the renderer has been seen to work, skip the GPU work so a whole run takes seconds. All game and
+  // scene code still runs; only the draw calls are dropped.
+  await page.addInitScript(() => {
+    for (const gl of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+      for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
+        const draw = gl && gl.prototype[name];
+        if (draw) gl.prototype[name] = function (...a) { if (!sessionStorage.getItem('e2e.nodraw')) draw.apply(this, a); };
+      }
+    }
+  });
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+
+  const ev = (f, a) => page.evaluate(f, a);
+  const ready = () => page.waitForFunction(() => window.deadhand && !document.querySelector('.deadhand.guarding'), null, { timeout: 20000 });
+  const screen = () => ev(() => window.deadhand.screen.value.id);
+  const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+  const button = (name) => page.getByRole('button', { name }).first();
+  const saved = () => ev(() => localStorage.getItem('deadhand.run'));
+  const step = (name) => console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${name}`);
+
+  async function expectScreen(id) {
+    await page.waitForFunction((want) => window.deadhand.screen.value.id === want, id);
+    await ready();
+    await sane(id);
+  }
+  async function sane(label) {
+    const r = await ev(() => {
+      const run = window.deadhand.run.value;
+      return run && {
+        hp: run.hp, maxHp: run.maxHp, gold: run.gold, deck: run.deck.length, vices: run.vices.length, slots: run.viceSlots,
+        ids: new Set(run.deck.map((c) => c.id)).size, text: document.getElementById('ui').innerText,
+      };
+    });
+    if (!r) return;
+    assert(Number.isInteger(r.hp) && r.hp >= 0 && r.hp <= r.maxHp, `hp ${r.hp}/${r.maxHp} on ${label}`);
+    assert(Number.isInteger(r.gold) && r.gold >= 0, `gold ${r.gold} on ${label}`);
+    assert(r.deck >= 10 && r.deck === r.ids, `deck ${r.deck} (${r.ids} unique) on ${label}`);
+    assert(r.vices <= r.slots, `vices ${r.vices}/${r.slots} on ${label}`);
+    assert(!/undefined|NaN|\[object/.test(r.text), `broken text on ${label}`);
+  }
+  /** Reload, press Continue, and require the same save and the same screen. */
+  async function reload(want) {
+    const before = await saved();
+    await page.reload();
+    await ready();
+    await button('Continue').click();
+    await expectScreen(want);
+    assert((await saved()) === before, `save unchanged by reload on ${want}`);
+  }
+  /** Runs game frames back to back with every enemy brought to the gun and made of paper. */
+  const fight = () => ev(() => {
+    const d = window.deadhand;
+    for (let i = 0; i < 6000 && d.screen.value.id === 'combat'; i++) {
+      const w = d.world;
+      if (w.status === 'fighting') {
+        w.burst = 1;
+        w.player.invuln = 1;
+        w.obstacles = [];
+        Object.assign(w.player.stats, { gunInterval: 0.05, gunDamage: 1e7 });
+        w.enemies.forEach((e, n) => { e.spawnT = 0; e.shielded = false; e.x = w.player.x + 80 + (n % 5); e.y = w.player.y; });
+      }
+      d.frame(0.05);
+    }
+  });
+
+  await page.goto(url.href);
+  await ready();
+  await button('Play').click();
+  await expectScreen('setup');
+  await page.getByRole('textbox').fill('E2E-7');
+  await button('Start run').click();
+  await expectScreen('map');
+  await shot('map');
+  await reload('map');
+  step('map');
+
+  const reloaded = new Set();
+  const once = (k) => !reloaded.has(k) && !!reloaded.add(k);
+  let soldVice = false;
+  let firstFight = true;
+  let actsSeen = new Set();
+
+  for (let room = 0; room < 40 && (await screen()) !== 'end'; room++) {
+    if ((await screen()) === 'map') {
+      // Prefer a room of a kind not yet visited, or one that leads to such a room.
+      const next = await ev((visited) => {
+        const d = window.deadhand;
+        const run = d.run.value;
+        const node = (id) => run.map.nodes.find((n) => n.id === id);
+        const open = run.nodeId === null ? run.map.nodes.filter((n) => n.row === 0).map((n) => n.id) : node(run.nodeId).next;
+        const score = (id, deep) => (visited.includes(node(id).kind) ? 0 : 100 - deep * 10)
+          + Math.max(0, ...node(id).next.map((n) => score(n, deep + 1) / 2));
+        const id = [...open].sort((a, b) => score(b, 0) - score(a, 0))[0];
+        return { id, kind: node(id).kind, act: run.act };
+      }, [...seen]);
+      actsSeen.add(next.act);
+      seen.add(next.kind);
+      // Enough gold that every shop and event branch can be taken.
+      await ev(() => { const r = window.deadhand.run.value; if (r.gold < 400) r.gold = 400; });
+      await page.locator(`button[data-node="${next.id}"]`).click();
+    }
+
+    const id = await screen();
+    if (id === 'combat') {
+      if (firstFight) {
+        firstFight = false;
+        // A few seconds of real input: move to draw, pick the best hand, throw it.
+        await page.keyboard.down('d');
+        await page.waitForTimeout(700);
+        await page.keyboard.up('d');
+        await page.keyboard.press('e');
+        await page.mouse.click(700, 250);
+        await page.waitForFunction(() => window.deadhand.run.value.stats.handsPlayed > 0);
+        await page.keyboard.press('Escape');
+        const t0 = await ev(() => window.deadhand.world.time);
+        await page.getByRole('dialog', { name: 'Paused' }).waitFor();
+        assert((await ev(() => window.deadhand.world.time)) === t0, 'time stands still while paused');
+        await shot('paused');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !window.deadhand.paused.value);
+        await shot('fight');
+        await ev(() => sessionStorage.setItem('e2e.nodraw', '1'));
+        await reload('combat');
+        assert(await ev(() => window.deadhand.paused.value), 'a restored fight waits');
+        await button('Resume').click();
+        step('mid-fight reload');
+      }
+      await fight();
+      const after = await screen();
+      if (after === 'reward') {
+        const taken = await saved();
+        await page.keyboard.press('1');
+        await page.keyboard.press('Enter');
+        assert((await saved()) === taken, 'a key held over from the fight takes nothing');
+      }
+      assert(after !== 'combat', 'the fight ended');
+      if (after === 'end') break;
+    }
+
+    if ((await screen()) === 'reward') {
+      await expectScreen('reward');
+      if (once('reward')) { await shot('reward'); await reload('reward'); step('reward reload'); }
+      const vice = await ev(() => window.deadhand.screen.value.choices.findIndex((c) => c.kind === 'vice'));
+      if (vice >= 0 && !soldVice) {
+        soldVice = true;
+        // Full slots: taking a vice must be refused until one is sold.
+        await ev(() => {
+          const r = window.deadhand.run.value;
+          const offered = window.deadhand.screen.value.choices.map((c) => c.viceId);
+          for (const v of ['knuckles', 'rotgut', 'razor', 'skim', 'full_tilt', 'short_stack', 'court_bribe', 'boot_ace', 'small_fry']) {
+            if (r.vices.length < r.viceSlots && !offered.includes(v) && !r.vices.some((o) => o.id === v)) r.vices.push({ id: v, n: 0 });
+          }
+          window.deadhand.rev.value++;
+        });
+        await page.locator('.offers .offer').nth(vice).click();
+        assert((await screen()) === 'reward', 'a full rack refuses a vice');
+        await shot('reward-full');
+        await page.getByRole('button', { name: /^Sell / }).first().click();
+        await page.locator('.offers .offer').nth(vice).click();
+        step('sold to make room');
+      } else {
+        await page.locator('.offers .offer').first().click();
+        if ((await screen()) === 'reward') await button('Skip reward').click();
+      }
+      await page.waitForFunction(() => window.deadhand.screen.value.id !== 'reward');
+      await ready();
+      await sane('after reward');
+      continue;
+    }
+
+    if ((await screen()) === 'shop') {
+      await expectScreen('shop');
+      const stock = page.locator('.stock .offer');
+      const trick = await ev(() => window.deadhand.screen.value.shop.items.findIndex((it) => it.offer.kind === 'trick' && !it.sold));
+      await stock.nth(trick).click();
+      if (once('shop')) {
+        await reload('shop');
+        assert(await ev((i) => window.deadhand.screen.value.shop.items[i].sold, trick), 'the purchase survives a reload');
+        const cut = await ev(() => window.deadhand.run.value.deck.length);
+        await page.getByRole('button', { name: /^Remove a card/ }).click();
+        await page.locator('.pick .card-button').first().click();
+        await page.locator('.confirm-pick').click();
+        assert((await ev(() => window.deadhand.run.value.deck.length)) === cut - 1, 'removal cuts one card');
+        await page.getByRole('button', { name: /^Reroll/ }).click();
+      }
+      // Buy it out, selling vices as the slots fill.
+      for (let i = 0; i < 16; i++) {
+        const want = await ev(() => {
+          const d = window.deadhand;
+          const run = d.run.value;
+          if (run.gold < 300) { run.gold = 900; d.rev.value++; }
+          const items = d.screen.value.shop.items;
+          const full = run.vices.length >= run.viceSlots;
+          const at = items.findIndex((it) => !it.sold && (it.offer.kind !== 'heal' || run.hp < run.maxHp));
+          return { at, full: full && at >= 0 && items[at].offer.kind === 'vice' };
+        });
+        if (want.at < 0) break;
+        if (want.full) await page.getByRole('button', { name: /^Sell / }).first().click();
+        await stock.nth(want.at).click();
+      }
+      await sane('bought out');
+      await shot('shop-sold-out');
+      await button('Leave shop').click();
+      await expectScreen('map');
+      step('shop');
+      continue;
+    }
+
+    const room_ = await screen();
+    if (room_ === 'rest' || room_ === 'event') {
+      await expectScreen(room_);
+      // Take a choice that needs a card picked if there is one, else the first open one.
+      const open = page.locator('.choice:not([aria-disabled])');
+      const picky = open.filter({ hasText: /card/i });
+      if (room_ === 'rest' && (await picky.count())) await picky.first().click();
+      else if (await picky.count()) await picky.first().click();
+      else await open.first().click();
+      const pending = await ev(() => window.deadhand.pick.value);
+      if (pending && once(`pick-${room_}`)) { await reload(room_); step(`${room_} reload with a pick pending`); }
+      while (await ev(() => window.deadhand.pick.value)) {
+        await page.locator('.pick .card-button').first().click();
+        await page.locator('.confirm-pick').click();
+      }
+      await sane(`${room_} outcome`);
+      if ((await screen()) === room_) await button('Continue').click();
+      await expectScreen('map');
+      step(room_);
+    }
+  }
+
+  await expectScreen('end');
+  await shot('victory');
+  assert(await ev(() => window.deadhand.screen.value.won), 'the run is won');
+  assert(actsSeen.size === 3, `all three acts were played (${[...actsSeen]})`);
+  for (const k of ['fight', 'elite', 'shop', 'rest', 'event', 'boss']) assert(seen.has(k), `visited a ${k} room (saw ${[...seen]})`);
+  assert((await saved()) === null, 'a finished run is not left saved');
+  step(`victory, rooms: ${[...seen].join(' ')}`);
+
+  // ---- Loss: one press to play again, then die for real.
+  await button('Play again').click();
+  await expectScreen('map');
+  await page.locator('button.node.open').first().click();
+  await ev(() => {
+    const d = window.deadhand;
+    d.world.player.hp = 1;
+    for (let i = 0; i < 4000 && d.world && d.world.status === 'fighting'; i++) {
+      const w = d.world;
+      w.burst = 1;
+      for (const e of w.enemies) { e.spawnT = 0; e.hp = e.maxHp; e.x = w.player.x; e.y = w.player.y; }
+      w.player.stats.gunDamage = 0;
+      d.frame(0.05);
+    }
+  });
+  assert((await saved()) === null, 'a death is saved before the room fades, so a reload cannot undo it');
+  await ev(() => { const d = window.deadhand; for (let i = 0; i < 60 && d.screen.value.id === 'combat'; i++) d.frame(0.05); });
+  await expectScreen('end');
+  await shot('defeat');
+  const endText = await page.locator('#ui').innerText();
+  assert(/Killed by/i.test(endText) && !/walked away/i.test(endText), 'the end screen names what killed you');
+  assert(/Seed/i.test(endText) && /Best hand/i.test(endText), 'the end screen shows seed and best hand');
+
+  await page.reload();
+  await ready();
+  const meta = await ev(() => window.deadhand.meta.value);
+  assert(meta.runs === 2 && meta.wins === 1 && meta.markers > 0, `progress restored after reload (${JSON.stringify(meta)})`);
+  assert((await page.getByRole('button', { name: 'Continue' }).count()) === 0, 'nothing to continue after a loss');
+  assert(errors.length === 0, `no console errors: ${errors.slice(0, 5).join(' | ')}`);
+  step('loss and reload');
+  console.log('e2e passed');
+  await browser.close();
+})().catch(async (e) => {
+  console.error(String(e.message || e).split('\n').slice(0, 12).join('\n'));
+  if (errors.length) console.error('browser errors:', errors.slice(0, 8));
+  process.exit(1);
+});

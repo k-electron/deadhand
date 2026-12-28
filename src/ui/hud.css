@@ -1,5 +1,5 @@
 /* Combat overlay. Only real controls take the pointer, and the middle of the table stays clear. */
-.deadhand .hud { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
+.deadhand .hud { --hand-cw: 76px; --hand-gap: 4px; position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
 .deadhand .hud button { pointer-events: auto; }
 
 .deadhand .hud-top { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: start; gap: 12px; padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l)); }
@@ -52,27 +52,31 @@
 /* ---------- Bottom: preview, draw pile, hand, actions ---------- */
 
 .deadhand .hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 calc(12px + var(--safe-r)) calc(10px + var(--safe-b)) calc(12px + var(--safe-l)); }
-.deadhand .preview-slot { display: flex; justify-content: center; align-items: flex-end; min-height: 62px; max-width: 100%; }
-.deadhand .preview { display: flex; align-items: stretch; max-width: 100%; background: var(--ink); border: 2px solid var(--bone); border-radius: 4px; box-shadow: 5px 5px 0 #060304; animation: dh-slam .14s ease-out; }
+/* One slim line that sits on the cards: it must not cost the table much. */
+.deadhand .preview-slot { display: flex; justify-content: center; align-items: flex-end; min-height: 42px; max-width: 100%; margin-bottom: -4px; }
+.deadhand .preview { display: flex; align-items: stretch; height: 42px; max-width: 100%; background: var(--ink); border: 2px solid var(--bone); border-radius: 4px; box-shadow: 4px 4px 0 #060304; animation: dh-slam .14s ease-out; }
 @keyframes dh-slam { from { scale: 1.08; } }
-.deadhand .preview-name { display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 8px 16px; font-size: 19px; }
-.deadhand .preview-name small { font-size: 12px; line-height: 1.2; color: var(--bone-dim); font-weight: 700; white-space: nowrap; }
+.deadhand .preview-name { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 12px; font-size: 15px; }
+.deadhand .preview-name small { font-size: 10px; line-height: 1.1; color: var(--bone-dim); font-weight: 700; white-space: nowrap; }
 .deadhand .preview-sum { display: flex; align-items: stretch; }
 .deadhand .preview-sum > span { display: flex; align-items: center; justify-content: center; }
-.deadhand .preview .chips { min-width: 76px; padding: 0 12px; background: var(--gold); color: var(--ink); font-size: 30px; }
-.deadhand .preview .times { align-self: center; margin: 0 -9px; z-index: 1; padding: 4px; font-size: 14px; background: var(--ink); border-radius: 50%; }
-.deadhand .preview .mult { min-width: 66px; padding: 0 12px; background: var(--red-deep); color: var(--bone); font-size: 30px; }
-.deadhand .preview .total { flex-direction: column; gap: 4px; min-width: 118px; padding: 7px 14px; font-size: 36px; }
-.deadhand .preview .total small { font-size: 10px; line-height: 1; font-weight: 900; letter-spacing: .26em; text-transform: uppercase; color: var(--bone-dim); }
+.deadhand .preview .chips { min-width: 58px; padding: 0 10px; background: var(--gold); color: var(--ink); font-size: 23px; }
+.deadhand .preview .times { align-self: center; margin: 0 -8px; z-index: 1; padding: 3px; font-size: 11px; background: var(--ink); border-radius: 50%; }
+.deadhand .preview .mult { min-width: 50px; padding: 0 10px; background: var(--red-deep); color: var(--bone); font-size: 23px; }
+.deadhand .preview .total { gap: 7px; min-width: 76px; padding: 0 12px; font-size: 29px; }
+.deadhand .preview .total small { font-size: 9px; line-height: 1; font-weight: 900; letter-spacing: .2em; text-transform: uppercase; color: var(--bone-dim); }
 .deadhand .preview.banned { border-color: var(--red); }
 .deadhand .preview.banned .preview-sum { opacity: .35; }
-.deadhand .preview.banned small { color: var(--red-hi); font-size: 14px; }
+.deadhand .preview.banned small { color: var(--red-hi); font-size: 11px; }
 
 .deadhand .table-row { display: flex; align-items: flex-end; justify-content: center; gap: 14px; width: 100%; }
-.deadhand .hand-column { display: flex; justify-content: center; min-width: 0; }
-.deadhand .hand { display: flex; align-items: flex-end; justify-content: center; gap: 4px; padding-top: 18px; min-height: 131px; }
-.deadhand .hand-card { position: relative; display: block; border-radius: 6px; pointer-events: auto; transition: translate .1s ease-out; animation: dh-deal .2s ease-out; }
-.deadhand .hand-card .face { --cw: 76px; }
+/* Always nine cards wide, so nothing beside the hand moves as cards come and go. */
+.deadhand .hand-column { display: flex; flex: 0 1 calc(9 * var(--hand-cw) + 8 * var(--hand-gap)); min-width: 0; }
+.deadhand .hand { display: flex; align-items: flex-end; justify-content: center; gap: var(--hand-gap); width: 100%; min-width: 0; padding-top: 18px; min-height: 131px; }
+/* Out of room, every card but the last narrows and the next one lies over it. */
+.deadhand .hand-card { position: relative; display: block; flex: 0 1 var(--hand-cw); min-width: 0; border-radius: 6px; pointer-events: auto; transition: translate .1s ease-out; animation: dh-deal .2s ease-out; }
+.deadhand .hand-card:last-child { flex: none; }
+.deadhand .hand-card .face { --cw: var(--hand-cw); }
 .deadhand .hand-card kbd { position: absolute; top: -7px; right: -2px; background: var(--ink); color: var(--bone); border-color: var(--bone-dim); }
 @media (hover: hover) { .deadhand .hand-card:hover { translate: 0 -7px; z-index: 2; } }
 .deadhand .hand-card.on { translate: 0 -18px; }
@@ -107,24 +111,27 @@
 .deadhand .act:active { translate: 2px 2px; box-shadow: 1px 1px 0 #060304; }
 .deadhand .act.play { min-height: 50px; background: var(--red-deep); font-size: 22px; }
 .deadhand .act.play.ready { box-shadow: 0 0 0 2px var(--ink), 0 0 0 5px var(--gold); }
+.deadhand.touch .act .cut { justify-content: center; }
+/* Nothing picked: the first press only chooses. */
+.deadhand .act.play.idle { font-size: 14px; background: var(--ink); border-color: var(--red); }
+.deadhand:not(.touch) .act .cut { flex-wrap: nowrap; }
 .deadhand .act.discard b { margin-left: -2px; margin-right: auto; padding: 0 6px; background: var(--bone); color: var(--ink); border-radius: 2px; font-size: 13px; }
 .deadhand .act.discard.off { border-style: dashed; border-color: var(--bone-dim); color: var(--bone-dim); box-shadow: none; }
 .deadhand .act.discard.off b { background: var(--bone-dim); }
 @media (hover: hover) { .deadhand .act:not(.off):hover { filter: brightness(1.18); translate: -1px -1px; } }
 
 @media (max-height: 760px) and (min-width: 1101px) {
-  .deadhand:not(.touch) .hand-card .face { --cw: 70px; }
+  .deadhand:not(.touch) .hud { --hand-cw: 70px; }
   .deadhand:not(.touch) .hand { min-height: 118px; }
-  .deadhand:not(.touch) .preview-slot { min-height: 56px; }
 }
 
 /* ---------- Narrower desktop windows ---------- */
 
 @media (max-width: 1100px) {
-  .deadhand .hand-card .face { --cw: 62px; }
+  .deadhand .hud { --hand-cw: 62px; }
   .deadhand .hand { min-height: 111px; }
   .deadhand .sort { display: none; }
-  .deadhand:not(.touch) .actions { width: 140px; }
+  .deadhand:not(.touch) .actions { width: 168px; }
   .deadhand .table-row { gap: 8px; }
 }
 
@@ -137,13 +144,14 @@
 
 .deadhand.touch .hud button { touch-action: none; }
 .deadhand.touch .sort { display: none; }
-.deadhand.touch .hand-card .face { --cw: 50px; }
+.deadhand.touch .hud { --hand-cw: 50px; --hand-gap: 3px; }
 .deadhand.touch .hand-card .face .corner { font-size: 17px; }
 .deadhand.touch .hand-card .face .corner .icon { width: 14px; height: 14px; }
 .deadhand.touch .hand-card .face .art { width: 26px; height: 26px; }
 .deadhand.touch .hand-card kbd { display: none; }
-.deadhand.touch .hand { min-height: 90px; gap: 3px; padding-top: 16px; }
-.deadhand.touch .draw-pile { width: auto; }
+.deadhand.touch .hand { min-height: 90px; padding-top: 16px; }
+.deadhand.touch .draw-pile { flex: none; width: 60px; }
+.deadhand.touch .draw-pile > span { min-height: 2.8em; white-space: normal; text-align: center; line-height: 1.25; }
 .deadhand.touch .pile .face { --cw: 36px; }
 .deadhand.touch .pile > b { width: 36px; font-size: 17px; }
 .deadhand.touch .draw-pile > span { font-size: 8px; letter-spacing: .02em; }
@@ -158,13 +166,7 @@
 
 /* Landscape phones: the cluster sits beside the hand, so keep the hand clear of it. */
 @media (max-height: 560px) {
-  .deadhand.touch .table-row { padding-right: 130px; gap: 8px; }
-  .deadhand.touch .preview-slot { min-height: 0; }
-  .deadhand.touch .preview-name { font-size: 13px; gap: 4px; padding: 3px 10px; }
-  .deadhand.touch .preview-name small { font-size: 10px; }
-  .deadhand.touch .preview .chips, .deadhand.touch .preview .mult { min-width: 46px; padding: 0 8px; font-size: 20px; }
-  .deadhand.touch .preview .total { flex-direction: row; gap: 6px; min-width: 0; padding: 7px 10px; font-size: 22px; }
-  .deadhand.touch .preview .total small { display: none; }
+  .deadhand.touch .table-row { padding-right: calc(160px + var(--safe-r)); gap: 8px; }
   .deadhand.touch .hand { min-height: 84px; padding-top: 12px; }
   .deadhand.touch .hand-card.on { translate: 0 -12px; }
   .deadhand .hud-bottom { gap: 3px; }
@@ -175,7 +177,7 @@
   .deadhand.touch .stick-zone { top: 100px; bottom: 104px; }
   .deadhand.touch .vitals-hud .pips { max-width: 190px; }
   .deadhand .vitals-hud { gap: 4px; }
-  .deadhand:not(.touch) .hand-card .face { --cw: 56px; }
+  .deadhand:not(.touch) .hud { --hand-cw: 56px; }
   .deadhand:not(.touch) .hand { min-height: 100px; }
 }
 
@@ -187,23 +189,35 @@
   .deadhand .vitals-hud .pips { max-width: 176px; }
   .deadhand .counter { height: 32px; font-size: 15px; padding: 0 9px; }
   .deadhand .hud-bottom { padding-inline: 6px; gap: 8px; }
-  .deadhand.touch .table-row { flex-direction: column; align-items: stretch; gap: 8px; }
-  .deadhand.touch .actions { position: static; align-self: flex-end; order: 1; margin-right: 4px; }
-  .deadhand.touch .draw-pile { order: 2; flex-direction: row; align-self: flex-start; gap: 8px; }
-  .deadhand.touch .hand-column { order: 3; }
-  .deadhand.touch .hand { flex-wrap: wrap; row-gap: 14px; }
-  .deadhand.touch .preview-slot { order: 0; min-height: 0; }
-  .deadhand.touch .preview { flex-direction: column; }
-  .deadhand.touch .preview-name { flex-direction: row; align-items: baseline; justify-content: center; gap: 10px; padding: 6px 10px; font-size: 14px; }
-  .deadhand.touch .preview-sum { height: 42px; justify-content: center; }
-  .deadhand.touch .preview .chips, .deadhand.touch .preview .mult { min-width: 70px; font-size: 24px; }
-  .deadhand.touch .preview .total { flex-direction: row; gap: 7px; align-items: center; font-size: 26px; padding: 0 14px; }
-  .deadhand.touch .stick-zone { top: 190px; bottom: 152px; }
-  .deadhand.touch .hud:has(.hand.crowded) .stick-zone { bottom: 225px; }
-  .deadhand.touch .hand-card .face { --cw: min(50px, calc((100vw - 34px) / 8)); }
+  /* One row of cards, then one row of thumb buttons: the table stays visible above them. */
+  .deadhand.touch .hud-bottom { gap: 5px; padding-inline: calc(4px + var(--safe-l)) calc(4px + var(--safe-r)); }
+  .deadhand.touch .table-row { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'hand hand' 'pile actions'; align-items: center; gap: 8px 6px; }
+  .deadhand.touch .hand-column { grid-area: hand; }
+  .deadhand.touch .hud { --hand-gap: 0px; }
+  .deadhand.touch .draw-pile { grid-area: pile; width: 52px; }
+  .deadhand.touch .draw-pile > span { line-height: 1.25; }
+  .deadhand.touch .actions { grid-area: actions; position: static; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: 60px; gap: 7px; width: 100%; padding-right: 3px; }
+  .deadhand.touch .act.best { grid-area: 1 / 1; }
+  .deadhand.touch .act.discard { grid-area: 1 / 2; }
+  .deadhand.touch .act.play { grid-area: 1 / 3; }
+  .deadhand.touch .act.dash { grid-area: 1 / 4; }
+  .deadhand.touch .stick-zone { top: 190px; bottom: 240px; }
   .deadhand .hud-top { grid-template-columns: minmax(0, 1fr) auto; }
   .deadhand:not(.touch) .draw-pile, .deadhand:not(.touch) .sort { display: none; }
-  .deadhand:not(.touch) .table-row { flex-direction: column; align-items: center; }
-  .deadhand:not(.touch) .hand-card .face { --cw: 48px; }
-  .deadhand:not(.touch) .actions { grid-template-columns: repeat(3, auto); width: auto; }
+  .deadhand:not(.touch) .table-row { flex-direction: column; align-items: stretch; }
+  .deadhand:not(.touch) .hud { --hand-cw: 48px; }
+  .deadhand:not(.touch) .hand-column { flex: none; }
+  .deadhand:not(.touch) .actions { grid-template-columns: repeat(3, auto); width: auto; align-self: center; }
+}
+
+/* Phones: a shorter preview, without the word "damage". */
+@media (max-width: 640px), (max-height: 560px) {
+  .deadhand .preview-slot { min-height: 36px; }
+  .deadhand .preview { height: 36px; }
+  .deadhand .preview-name { padding: 0 8px; font-size: 12px; gap: 3px; }
+  .deadhand .preview-name small { font-size: 9px; white-space: normal; max-width: 140px; }
+  .deadhand .preview .chips, .deadhand .preview .mult { min-width: 40px; padding: 0 7px; font-size: 18px; }
+  .deadhand .preview .total { min-width: 0; padding: 0 9px; font-size: 21px; }
+  .deadhand .preview .total small { display: none; }
+  .deadhand.touch .act.play.idle { font-size: 13px; }
 }

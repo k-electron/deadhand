@@ -123,7 +123,7 @@ export function viceText(owned: OwnedVice): string {
 }
 
 /** The vice slots, with a tooltip on hover or focus. `onSell` adds sell buttons (shop only). */
-export function ViceBar({ run, onSell, drop = 'up' }: { run: RunState; onSell?(i: number): void; drop?: 'up' | 'down' }) {
+export function ViceBar({ run, onSell, drop = 'up' }: { run: RunState; onSell?: ((i: number) => void) | undefined; drop?: 'up' | 'down' }) {
   return (
     <ul class={`vicebar drop-${drop}`} aria-label={`Vices, ${run.vices.length} of ${run.viceSlots} slots used`}>
       {Array.from({ length: Math.max(run.viceSlots, run.vices.length) }, (_, i) => {
@@ -132,7 +132,8 @@ export function ViceBar({ run, onSell, drop = 'up' }: { run: RunState; onSell?(i
         if (!owned || !def) return <li key={`empty${i}`} class="slot empty" aria-label="Empty vice slot" />;
         return (
           <li key={owned.id} class="slot">
-            <button type="button" class={`vice r-${def.rarity}`} aria-label={`${def.name}, ${def.rarity}. ${viceText(owned)}`}>
+            {/* iOS does not focus a tapped button, and focus is what shows the description on touch. */}
+            <button type="button" class={`vice r-${def.rarity}`} aria-label={`${def.name}, ${def.rarity}. ${viceText(owned)}`} onClick={(e) => e.currentTarget.focus()}>
               <ViceIcon icon={def.icon} rarity={def.rarity} />
             </button>
             <div class="tip" role="tooltip">

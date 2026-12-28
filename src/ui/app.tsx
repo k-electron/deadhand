@@ -1,6 +1,7 @@
-import { useComputed, useSignalEffect } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useComputed, useSignal, useSignalEffect } from '@preact/signals';
+import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { useUi, type Overlay, type Ui } from './context';
+import type { Screen } from '../game/contracts';
 import { Hud } from './hud/hud';
 import { moveFocus, topLayer, type Dir } from './nav';
 import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal } from './screens/overlays';
@@ -45,6 +46,57 @@ function onKey(ui: Ui, e: KeyboardEvent): void {
   moveFocus(top, dir);
 }
 
+/** How long a new screen ignores presses, so the click or key that ended the last one cannot act on it. */
+const SETTLE_MS: Partial<Record<Screen['id'], number>> = { reward: 650, end: 750, map: 300, shop: 300, rest: 300, event: 300 };
+/** Keys that press things. Held down, they never carry from one screen to the next. */
+const PRESS_KEY = /^(Enter| |[1-9])$/;
+
+function useInputGuard(): boolean {
+  const { game } = useUi();
+  const guarding = useSignal(false);
+  useLayoutEffect(() => {
+    let last = game.screen.peek().id;
+    let until = 0;
+    let timer = 0;
+    let frame = 0;
+    const stop = (e: Event): void => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const onKey = (e: KeyboardEvent): void => {
+      if (!PRESS_KEY.test(e.key) || game.screen.peek().id === 'combat') return;
+      if (e.repeat || performance.now() < until) stop(e);
+    };
+    const onClick = (e: Event): void => { if (performance.now() < until) stop(e); };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    window.addEventListener('click', onClick, true);
+    const unsubscribe = game.screen.subscribe((s) => {
+      if (s.id === last) return;
+      last = s.id;
+      const ms = SETTLE_MS[s.id] ?? 0;
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      until = ms ? Infinity : 0;
+      guarding.value = ms > 0;
+      if (!ms) return;
+      // The wait starts once the screen has been painted, however long that takes.
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          until = performance.now() + ms;
+          timer = window.setTimeout(() => { guarding.value = false; }, ms);
+        });
+      });
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+      window.removeEventListener('click', onClick, true);
+    };
+  }, [game]);
+  return guarding.value;
+}
+
 function ScreenView() {
   const { game } = useUi();
   const s = game.screen.value;
@@ -77,6 +129,7 @@ export function App() {
   const { game } = ui;
   const screenId = useComputed(() => game.screen.value.id);
   const settings = game.settings.value;
+  const guarding = useInputGuard();
 
   useSignalEffect(() => {
     void screenId.value;
@@ -94,7 +147,7 @@ export function App() {
   ui.overlays.value.forEach((o, i) => layers.push({ key: `${o.id}-${i}`, node: <OverlayView overlay={o} /> }));
   if (game.pick.value) layers.push({ key: 'pick', node: <PickModal pick={game.pick.value} /> });
 
-  const root = ['deadhand', settings.reducedMotion && 'rm', settings.bigSuits && 'big-suits', game.touch.value && 'touch'];
+  const root = ['deadhand', settings.reducedMotion && 'rm', settings.bigSuits && 'big-suits', game.touch.value && 'touch', guarding && 'guarding'];
   return (
     <div class={root.filter(Boolean).join(' ')}>
       {layers.map((l, i) => (
