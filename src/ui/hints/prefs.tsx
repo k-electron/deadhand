@@ -48,8 +48,10 @@ export function useHintMode(): HintMode {
   const { on, from } = prefs.value;
   const runs = game.meta.value.runs;
   const who = from ?? (runs === 0 ? 0 : -1);
-  useEffect(() => { if (prefs.peek().from === null) setHints({ from: who }); }, []);
-  return hintMode(on, who, runs);
+  // The practice table names everything for anyone, and decides nothing about who is coached.
+  const practising = !!game.practice.value;
+  useEffect(() => { if (!practising && prefs.peek().from === null) setHints({ from: who }); }, []);
+  return practising ? 'teach' : hintMode(on, who, runs);
 }
 
 /** Hints already given, in the same list as every other explanation, apart for each time through. */

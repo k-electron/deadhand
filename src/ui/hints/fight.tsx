@@ -85,7 +85,10 @@ function hides(w: World, box: Box, under: number | undefined): boolean {
   return seen(w.player) || w.bullets.some((b) => !b.dead && seen(b)) || w.enemies.some((e) => !e.dead && e.id !== under && seen(e));
 }
 
-export function FightHints() {
+/** Words decided elsewhere, shown the same way. They are instructions, so they are not waved away. */
+export type Script = (w: World) => { shown: Shown | null; said: string };
+
+export function FightHints({ script }: { script?: Script }) {
   const { game } = useUi();
   const memory = useMemory()();
   const coach = coaches.get(game) ?? new Coach(memory, (key) => words(lessonText(key, hintContext(game, 8))));
@@ -196,7 +199,7 @@ export function FightHints() {
       places.push({ left, top, pin: x !== undefined && x > 10 && x < width - 10 ? { x, down: true } : undefined });
     }
     // "The circled one" with no circle beside it says nothing: it waits until there is one.
-    if (!places.length && shown.marks.foe !== undefined && !shown.key.startsWith('hit:')) {
+    if (!places.length && !script && shown.marks.foe !== undefined && !shown.key.startsWith('hit:')) {
       spot.current.covered = true;
       el.classList.add('faint');
       return;
@@ -228,7 +231,8 @@ export function FightHints() {
     }
     s.calm = busy ? 0 : s.calm + dt;
     // Covered words are not drawn at all: half there, over a boss and its shots, they could not be read anyway.
-    s.covered = fresh ? busy : s.covered ? s.calm < BACK_AFTER : s.busy >= COVERED_AFTER;
+    // A script's words are what to do next, so they stay.
+    s.covered = !script && (fresh ? busy : s.covered ? s.calm < BACK_AFTER : s.busy >= COVERED_AFTER);
     const to = places[s.at]!;
     el.classList.toggle('faint', s.covered);
     el.classList.toggle('pinned', !!to.pin);
@@ -247,12 +251,16 @@ export function FightHints() {
     const dt = clock.current?.world === w ? w.realTime - clock.current.time : 0;
     clock.current = { world: w, time: w.realTime };
     let shown: Shown | null = null;
-    if (w.status === 'fighting') {
-      shown = coach.tick(facts(w, dt, drawState(w) === 'stalled'), deeds.current, spot.current.covered);
-      deeds.current = noDeeds();
-    } else coach.leave();
+    let said = '';
+    if (script) ({ shown, said } = script(w));
+    else {
+      if (w.status === 'fighting') {
+        shown = coach.tick(facts(w, dt, drawState(w) === 'stalled'), deeds.current, spot.current.covered);
+        deeds.current = noDeeds();
+      } else coach.leave();
+      said = shown ? lessonText(shown.key, hintContext(game, w.hand.cards.length)) : '';
+    }
     const hud = line.current?.closest('.hud') ?? null;
-    const said = shown ? lessonText(shown.key, hintContext(game, w.hand.cards.length)) : '';
     if (said !== text.peek()) { text.value = said; Object.assign(spot.current, { at: -1, busy: 0, calm: 0, covered: false }); }
     spot.current.shown = shown;
     light(hud, shown?.marks ?? null);
@@ -269,11 +277,11 @@ export function FightHints() {
       if (ring.current) ring.current.hidden = true;
     };
     const onKey = (e: KeyboardEvent): void => {
-      if (e.code === WAVE_KEY && !e.repeat && spot.current.shown && waveKeyFree() && !game.paused.peek()) wave();
+      if (e.code === WAVE_KEY && !e.repeat && !script && spot.current.shown && waveKeyFree() && !game.paused.peek()) wave();
     };
-    const untap = onTapOver(() => line.current, () => { if (spot.current.shown && !game.paused.peek()) wave(); });
+    const untap = onTapOver(() => line.current, () => { if (!script && spot.current.shown && !game.paused.peek()) wave(); });
     window.addEventListener('keydown', onKey, { passive: true });
-    const unpad = onPadWave(() => { if (spot.current.shown && waveButtonFree() && !game.paused.peek()) wave(); });
+    const unpad = onPadWave(() => { if (!script && spot.current.shown && waveButtonFree() && !game.paused.peek()) wave(); });
     // The preview is drawn before the next look at the HUD: without this the words lie over it for a frame or two.
     const slot = line.current?.closest('.hud')?.querySelector('.preview-slot');
     const drawn = slot && new MutationObserver(() => {
@@ -301,7 +309,7 @@ export function FightHints() {
       <i class="coach-ring" ref={ring} aria-hidden="true" hidden />
       <p class="coach" ref={line} aria-hidden="true" hidden={!said}>
         <span>{said}</span>
-        {touch ? <i>×</i> : key && <><kbd>{key}</kbd><i>close</i></>}
+        {!script && (touch ? <i>×</i> : key && <><kbd>{key}</kbd><i>close</i></>)}
       </p>
       <p class="coach-live" role="status">{said}</p>
     </>

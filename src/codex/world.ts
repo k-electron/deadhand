@@ -109,8 +109,8 @@ const MAP: Entry[] = [
   },
   {
     id: 'marked-door', name: 'Marked door (red A)', group: 'map', known: 'met', shroud: 'Something that can show up on the map.', words: ['marked door'],
-    short: 'A harder way into a room, marked with a red A. Prize: an [ace-prize|Ace].',
-    long: `You choose whether to take it. Inside are ${DOOR.waves} waves led by elites. Winning gives a vice you pick, ${DOOR.gold} times the gold and this act’s [ace-prize|Ace].`,
+    short: 'A second, harder way into a room (red A). Prize: an [ace-prize|Ace].',
+    long: `The game asks which fight you want, and the ordinary one is still there. Behind the red A are ${DOOR.waves} waves led by elites. Winning gives a vice you pick, ${DOOR.gold} times the gold and this act’s [ace-prize|Ace].`,
     see: ['ace-prize', 'elite'],
   },
   {
@@ -121,8 +121,8 @@ const MAP: Entry[] = [
   },
   {
     id: 'hold', name: 'Hold the light', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['hold the light'],
-    short: 'A goal: stand in the gold circle until its ring is full. The circle moves.',
-    long: (c) => `You need ${OBJECTIVES.hold.goal[act(c) - 1]} seconds of [game-time|game time] inside it, added up over every visit. Time runs while you stand in it. It moves every ${OBJECTIVES.hold.move} seconds.`,
+    short: 'A goal: stand in the light until its ring is full. Time does not stop there: keep dodging.',
+    long: (c) => `You need ${OBJECTIVES.hold.goal[act(c) - 1]} seconds of [game-time|game time] in the light, added up over every visit. The light moves every ${OBJECTIVES.hold.move} seconds.`,
   },
   {
     id: 'hunt', name: 'Hunt the mark', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['hunt the mark'],
@@ -130,7 +130,7 @@ const MAP: Entry[] = [
     long: `It slips away and turns up elsewhere as you hurt it, so you have to catch it ${OBJECTIVES.hunt.legs} times.`,
   },
   {
-    id: 'debt-room', name: 'Debt room (survive the clock)', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['debt', 'run out the debt'],
+    id: 'debt-room', name: 'Survive the count', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['survive', 'survive the count'],
     short: 'A goal: stay alive until the count ends. It only counts down while you move.',
     long: (c) => `The count is ${OBJECTIVES.debt.goal[act(c) - 1]} seconds of [game-time|game time], drawn as a gold ring round you. Staying alive is enough.`,
   },

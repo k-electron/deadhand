@@ -27,6 +27,7 @@ import { Setup } from './screens/setup';
 import { Shop } from './screens/shop';
 import { Title } from './screens/title';
 import { Unlocks } from './unlocks';
+import { PracticePause, PracticeSheet } from './tutorial/layer';
 import { Button, ModalExtra } from './widgets';
 
 const ARROWS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -41,6 +42,9 @@ function back(ui: Ui): void {
   if (game.pick.peek()) { game.cancelPick(); return; }
   if (ui.overlays.peek().length) ui.close();
   else if (game.paused.peek()) game.setPaused(false);
+  // A reward in practice is stepped over to the pause menu; the last card is left for the title.
+  else if (game.sheet.peek() === 'vice') game.setPaused(true);
+  else if (game.sheet.peek() === 'end') game.endPractice();
   else if (screen === 'setup' || screen === 'parlour') game.goto('title');
   else if (screen === 'perks' || screen === 'codex' || screen === 'board' || screen === 'bar' || screen === 'gunsmith') game.goto('parlour');
   else if (screen === 'map') ui.open({ id: 'menu' });
@@ -49,7 +53,7 @@ function back(ui: Ui): void {
 function onKey(ui: Ui, e: KeyboardEvent): void {
   const { game } = ui;
   const screen = game.screen.peek().id;
-  const layered = ui.overlays.peek().length > 0 || game.paused.peek() || game.pick.peek() !== null;
+  const layered = ui.overlays.peek().length > 0 || game.paused.peek() || game.pick.peek() !== null || game.sheet.peek() !== null;
   // Mid-fight the keyboard belongs to the game's own input, and while rebinding, to the rebinding.
   if ((screen === 'combat' && !layered) || capture.peek()) return;
 
@@ -78,7 +82,7 @@ function onPad(ui: Ui, command: MenuCommand): void {
   if (command === 'back') return back(ui);
   if (command === 'start') {
     const { game } = ui;
-    if (ui.overlays.peek().length || game.paused.peek() || game.screen.peek().id === 'map') back(ui);
+    if (ui.overlays.peek().length || game.paused.peek() || game.sheet.peek() || game.screen.peek().id === 'map') back(ui);
     return;
   }
   if (!top) return;
@@ -245,8 +249,9 @@ export function App() {
   }, [ui]);
 
   const layers = [{ key: `screen-${screenId.value}`, node: <ScreenView /> }];
+  if (game.sheet.value) layers.push({ key: 'sheet', node: <PracticeSheet /> });
   if (game.paused.value && screenId.value === 'combat') {
-    layers.push({ key: 'pause', node: <PauseModal /> });
+    layers.push({ key: 'pause', node: game.practice.value ? <PracticePause /> : <PauseModal /> });
   }
   const over = ui.overlays.value.map((o, i) => ({ key: `${o.id}-${i}`, node: <OverlayView overlay={o} />, book: o.id === 'codex' }));
   layers.push(...over.filter((l) => !l.book));

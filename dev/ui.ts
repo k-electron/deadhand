@@ -163,6 +163,7 @@ const game: GameController = {
   learn() {},
   meet() {},
   readCodex() {},
+  practice: signal(null), sheet: signal(null), startPractice() { note('startPractice'); }, skipStep() {}, takePracticeReward() {}, endPractice() {},
   draft: signal(null), cancelPick() { pick.value = null; },
   pinContract(id) { note(`pin ${id}`); },
   restoreRoom(id) { note(`restore ${id}`); },

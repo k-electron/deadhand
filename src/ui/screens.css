@@ -272,7 +272,8 @@
 /* Beside the map the panel is too narrow for a third button: the Codex's sits by the title, so Deck and Menu stay put. */
 @media (min-width: 901px) and (min-height: 561px) {
   .deadhand .screen-map .dossier { position: relative; }
-  .deadhand .dossier-actions .codex-door { position: absolute; top: 12px; right: 12px; flex: none; min-height: 38px; padding: 4px 9px; font-size: 13px; }
+  .deadhand .dossier-actions .codex-door { position: absolute; top: 10px; right: 12px; flex: none; min-height: 36px; padding: 3px 9px; font-size: 13px; }
+  .deadhand .screen-map .dossier header p { margin-top: 12px; }
 }
 /* A landscape phone has the health in that corner: there the three share the row, drawn tighter. */
 @media (max-height: 560px) and (min-width: 761px) {

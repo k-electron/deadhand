@@ -58,7 +58,7 @@ export function CodexDoor({ kind, class: cls, note }: { kind?: 'primary' | 'quie
       onClick={() => openCodex(ui)}
     >
       <span>Codex</span>
-      {fresh > 0 && <b class="codex-count">{fresh} new</b>}
+      {fresh > 0 && <b class="codex-count">{fresh}<i> new</i></b>}
       {note && <small>{note}</small>}
     </Button>
   );

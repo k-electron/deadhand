@@ -67,9 +67,9 @@ const BASICS: Entry[] = [
     long: 'It looks at every set of 1 to 5 cards you hold and counts the chance of a [crit] too.',
   },
   {
-    id: 'sidearm', name: 'Your gun (sidearm)', group: 'start', known: 'start', words: ['sidearm', 'auto gun'],
+    id: 'sidearm', name: 'Your gun (sidearm)', group: 'start', known: 'start', words: ['sidearm'],
     short: 'The gun you carry. It aims and fires at the nearest enemy by itself as time moves.',
-    long: 'The game also calls it the auto gun. You move, dash and play cards; the gun does its own shooting. Its shots are weak: your cards hit far harder.',
+    long: 'You move, dash and play cards; the gun does its own shooting. Its shots are weak: your cards hit far harder.',
   },
   {
     id: 'run', name: 'Run', group: 'start', known: 'start',
