@@ -1,9 +1,9 @@
 import type { BossKind, Enemy, EnemyKind, Vec, World } from '../shared/types';
-import { random, range } from '../shared/rng';
+import { chance, int, random, range } from '../shared/rng';
 import type { CombatApi, EnemyModule } from './api';
 import { AI, ENEMY_STATS, WAVES, hpScale } from './enemyConfig';
 import {
-  angleTo, bossDeath, clamp, dist, enter, fan, initBoss, keepInside, living, queueBlast, ring, shoot, steer, stop,
+  angleTo, bossDeath, clamp, dist, enter, fan, initBoss, keepInside, lead, living, queueBlast, ring, shoot, steer, stop,
   target, telegraph, updateBoss,
 } from './bosses';
 
@@ -31,10 +31,15 @@ interface Ctx { w: World; api: CombatApi; e: Enemy; dt: number; speed: number; g
 
 const pace = (e: Enemy): number => (e.affixes.includes('swift') ? AI.swift : 1);
 
-/** Heads for the player with a personal offset that fades out up close, so swarms fan out. */
+/**
+ * Cuts the player off, each with its own guess and offset (both fading out up close), so swarms
+ * close in from several sides instead of trailing in a queue.
+ */
 function chase(c: Ctx, speed = c.speed): void {
   const k = clamp((c.d - 40) / 220, 0, 1);
-  steer(c.w, c.e, c.goal.x + c.e.data.ox! * k, c.goal.y + c.e.data.oy! * k, speed);
+  const to = lead(c.w, c.e, Math.max(speed, 60), 1);
+  const cut = clamp(k * c.e.data.cut!, 0, 1);
+  steer(c.w, c.e, c.goal.x + (to.x - c.goal.x) * cut + c.e.data.ox! * k, c.goal.y + (to.y - c.goal.y) * cut + c.e.data.oy! * k, speed);
 }
 
 /** Moves to the point `radius` from the goal, a little further round it. */
@@ -57,29 +62,62 @@ function rush(c: Ctx, speed: number): boolean {
   return keepInside(w, e, dt) || stack;
 }
 
-function windUp(c: Ctx, len: number, state = 'windup'): void {
-  c.e.angle = angleTo(c.e, c.goal);
+/** Faces the target, or where it is heading when the attack travels at `speed`. */
+function aim(c: Ctx, speed?: number): void {
+  c.e.angle = angleTo(c.e, speed ? lead(c.w, c.e, speed, 0.9) : c.goal);
+}
+
+function windUp(c: Ctx, len: number, state = 'windup', speed?: number): void {
+  aim(c, speed);
   enter(c.e, state, len);
   telegraph(c.w, c.e, c.e.kind);
 }
 
 /** Tracks the target through the first part of a windup, then commits. */
-function track(c: Ctx, commit: number): void {
+function track(c: Ctx, commit: number, speed?: number): void {
   stop(c.e);
-  if (c.e.stateT > commit) c.e.angle = angleTo(c.e, c.goal);
+  if (c.e.stateT > commit) aim(c, speed);
 }
 
 const cooled = (c: Ctx): boolean => (c.e.data.cd! -= c.dt) <= 0;
 
+/** A support's occasional led shot; true while it is winding up and should hold still. */
+function potshot(c: Ctx, t: { cooldown: number; windup: number; speed: number }, moving: string): boolean {
+  const { w, api, e } = c;
+  if (e.state === 'windup') {
+    track(c, 0.15, t.speed);
+    if (!elapsed(c)) return true;
+    fan(w, api, e, e.angle, 3, 0.16, t.speed, 'pellet', 7);
+    rest(c, moving, t.cooldown);
+  } else if (cooled(c) && c.d < 520) {
+    windUp(c, t.windup, 'windup', t.speed);
+    return true;
+  }
+  return false;
+}
+
 function rest(c: Ctx, state: string, cooldown: number): void {
-  c.e.data.cd = cooldown * range(c.w, 0.8, 1.25);
+  const haste = Math.max(AI.haste.floor, AI.haste.start - AI.haste.perDepth * c.w.depth);
+  c.e.data.cd = cooldown * haste * range(c.w, 0.8, 1.25);
   enter(c.e, state, 0);
 }
 
 const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
   chip: {
     first: 'chase',
-    act: (c) => chase(c, c.speed * (0.9 + (c.e.id % 5) * 0.05)),
+    act(c) {
+      const { e } = c;
+      const t = AI.chip;
+      if (e.state === 'windup') {
+        track(c, t.windup * 0.4, t.lungeSpeed);
+        if (elapsed(c)) enter(e, 'lunge', t.lunge);
+      } else if (e.state === 'lunge') {
+        if (rush(c, t.lungeSpeed) || elapsed(c)) rest(c, 'chase', t.cooldown);
+      } else {
+        chase(c, c.speed * (0.9 + (e.id % 5) * 0.07));
+        if (cooled(c) && c.d < t.pounce) windUp(c, t.windup, 'windup', t.lungeSpeed);
+      }
+    },
   },
 
   die: {
@@ -89,15 +127,24 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const t = AI.die;
       if (e.state === 'chase') {
         chase(c);
-        if (cooled(c) && c.d < t.trigger) windUp(c, t.windup);
+        if (cooled(c) && c.d < t.trigger) {
+          e.data.again = c.w.depth >= t.doubleFrom ? 1 : 0;
+          windUp(c, t.windup, 'windup', t.dashSpeed);
+        }
       } else if (e.state === 'windup') {
-        track(c, t.windup * 0.45);
+        track(c, t.windup * 0.35, t.dashSpeed);
         if (elapsed(c)) enter(e, 'dash', t.dash);
       } else if (e.state === 'dash') {
-        if (rush(c, t.dashSpeed) || elapsed(c)) enter(e, 'recover', t.recover);
+        if (!rush(c, t.dashSpeed) && !elapsed(c)) return;
+        // It throws its pips on landing.
+        ring(c.w, c.api, e, t.pips, t.pipSpeed, e.angle + Math.PI / t.pips);
+        if (e.data.again) {
+          e.data.again = 0;
+          windUp(c, t.windup, 'windup', t.dashSpeed);
+        } else enter(e, 'recover', t.recover);
       } else {
         stop(e);
-        if (elapsed(c)) rest(c, 'chase', 1.3);
+        if (elapsed(c)) rest(c, 'chase', 0.9);
       }
     },
   },
@@ -108,8 +155,10 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const { w, api, e } = c;
       const t = AI.croupier;
       if (e.state === 'windup') {
-        track(c, 0.2);
+        // Every other deal is thrown where you are heading.
+        track(c, 0.15, e.data.odd ? t.speed : undefined);
         if (!elapsed(c)) return;
+        e.data.odd = e.data.odd ? 0 : 1;
         fan(w, api, e, e.angle, t.cards + (e.elite ? 2 : 0), t.spread, t.speed, 'card', t.r);
         enter(e, 'recover', t.recover);
       } else if (e.state === 'recover') {
@@ -154,13 +203,15 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const t = AI.bouncer;
       if (e.state === 'chase') {
         chase(c);
-        if (cooled(c) && c.d < t.trigger) windUp(c, t.windup);
+        if (cooled(c) && c.d < t.trigger) windUp(c, t.windup, 'windup', t.chargeSpeed);
       } else if (e.state === 'windup') {
-        track(c, 0.3);
+        track(c, 0.25, t.chargeSpeed);
         if (elapsed(c)) enter(e, 'dash', t.charge);
       } else if (e.state === 'dash') {
-        if (rush(c, t.chargeSpeed)) enter(e, 'recover', t.wallStun);
-        else if (elapsed(c)) enter(e, 'recover', t.recover);
+        const crashed = rush(c, t.chargeSpeed);
+        if (!crashed && !elapsed(c)) return;
+        ring(c.w, c.api, e, t.slam, t.slamSpeed, e.angle, 'shard');
+        enter(e, 'recover', crashed ? t.wallStun : t.recover);
       } else {
         stop(e);
         if (elapsed(c)) rest(c, 'chase', 1.8);
@@ -182,6 +233,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
         if (amount > 0) {
           api.addGold(w, -amount, e.x, e.y);
           e.gold += amount;
+          e.data.stolen = (e.data.stolen ?? 0) + amount;
         }
         enter(e, 'flee', t.fleeFor);
         return;
@@ -220,12 +272,15 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const t = AI.shark;
       if (e.state === 'orbit') {
         circle(c, t.orbit, 0.55);
-        if (cooled(c) && c.d < t.orbit + 110) windUp(c, t.windup);
+        if (cooled(c) && c.d < t.orbit + 140) windUp(c, t.windup, 'windup', t.lungeSpeed);
       } else if (e.state === 'windup') {
-        track(c, 0.25);
+        track(c, 0.2, t.lungeSpeed);
         if (elapsed(c)) enter(e, 'lunge', t.lunge);
       } else if (e.state === 'lunge') {
-        if (rush(c, t.lungeSpeed) || elapsed(c)) enter(e, 'recover', t.recover);
+        if (!rush(c, t.lungeSpeed) && !elapsed(c)) return;
+        // Its wake peels off to both sides.
+        for (const side of [-1.9, -1.2, 1.2, 1.9]) shoot(c.w, c.api, e.x, e.y, e.angle + side, t.wake, 'shard');
+        enter(e, 'recover', t.recover);
       } else {
         stop(e);
         if (!elapsed(c)) return;
@@ -269,6 +324,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const { w, e } = c;
       const t = AI.shill;
       e.data.aura = t.aura;
+      if (potshot(c, t, 'shield')) return;
       let friend: Enemy | null = null;
       for (const o of w.enemies) {
         if (o === e || o.dead || o.boss || o.kind === 'shill' || o.spawnT > 0) continue;
@@ -292,8 +348,9 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const { w, api, e } = c;
       const t = AI.collector;
       if (e.state === 'aim') {
-        track(c, t.lock);
+        track(c, t.lock, e.data.odd ? undefined : t.speed);
         if (!elapsed(c)) return;
+        e.data.odd = e.data.odd ? 0 : 1;
         shoot(w, api, e.x, e.y, e.angle, t.speed, 'slug', t.r);
         enter(e, 'recover', t.recover);
       } else if (e.state === 'recover') {
@@ -312,7 +369,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
           stop(e);
         }
         e.angle = angleTo(e, c.goal);
-        if (cooled(c) && seen) windUp(c, t.aim, 'aim');
+        if (cooled(c) && seen) windUp(c, t.aim, 'aim', e.data.odd ? undefined : t.speed);
       }
     },
   },
@@ -343,6 +400,8 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const { w, e } = c;
       const t = AI.cooler;
       e.data.aura = t.aura;
+      if (dist(e, w.player) < t.aura) w.hand.drawBlocked = true;
+      if (potshot(c, t, 'chase')) return;
       if (c.d > t.keep) {
         e.state = 'chase';
         chase(c);
@@ -350,7 +409,6 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
         e.state = 'idle';
         circle(c, t.keep, 0.3, c.speed * 0.6);
       }
-      if (dist(e, w.player) < t.aura) w.hand.drawBlocked = true;
     },
   },
 };
@@ -366,8 +424,15 @@ export const enemies: EnemyModule = {
     e.data.ox = Math.cos(a) * AI.chaseOffset;
     e.data.oy = Math.sin(a) * AI.chaseOffset;
     e.data.dir = random(w) < 0.5 ? -1 : 1;
-    e.data.cd = range(w, 0.6, 2);
+    e.data.cd = range(w, 0.3, 1.4);
+    e.data.cut = range(w, 0, AI.chaseLead);
     e.angle = angleTo(e, w.player);
+    // Trash coins come out of the room's purse, so summons and splits cannot be farmed.
+    if (e.elite) e.gold = int(w, ...AI.gold.elite);
+    else if ((w.director.purse ?? 0) > 0 && chance(w, AI.gold.chance)) {
+      e.gold = 1;
+      w.director.purse!--;
+    }
     enter(e, 'spawn', AI.spawnT);
   },
 
@@ -409,7 +474,7 @@ export const enemies: EnemyModule = {
       for (const o of w.enemies) if (o.data.shieldBy === e.id) o.shielded = false;
     }
     // The core scatters e.gold as coins after this hook, so doubling it here pays the loot back twice over.
-    if (e.kind === 'cutpurse') e.gold *= 2;
+    if (e.kind === 'cutpurse') e.gold += e.data.stolen ?? 0;
     const chips = (e.kind === 'ante' ? AI.ante.chips : 0) + (e.affixes.includes('splitting') ? AI.splitChips : 0);
     for (let i = 0; i < chips; i++) {
       // The corpse itself may sit close to the player: the fade-in keeps fresh chips harmless.
