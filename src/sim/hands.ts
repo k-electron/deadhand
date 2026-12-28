@@ -16,7 +16,7 @@ export interface HandSpec {
 }
 
 export const HAND_SPECS: Record<HandType, HandSpec> = {
-  high: { name: 'High Card', chips: 6, mult: 1, levelChips: 8, levelMult: 1, scale: 1, attack: 'One thrown card that pierces 1.' },
+  high: { name: 'High Card', chips: 6, mult: 1, levelChips: 8, levelMult: 1, scale: 0.65, attack: 'One thrown card that pierces 1.' },
   pair: { name: 'Pair', chips: 12, mult: 2, levelChips: 10, levelMult: 1, scale: 0.7, attack: 'Two homing cards.' },
   twoPair: { name: 'Two Pair', chips: 24, mult: 3, levelChips: 14, levelMult: 1, scale: 0.4, attack: 'Four cards that ricochet between enemies.' },
   three: { name: 'Three of a Kind', chips: 32, mult: 4, levelChips: 16, levelMult: 1, scale: 0.28, attack: 'A wide shotgun cone.' },

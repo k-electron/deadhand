@@ -1,37 +1,42 @@
 /**
  * Headless balance bot: plays whole runs with simple policies and prints where they end.
  *   npm run bot -- --runs 60 --policy smart,expert --seed bot --character gunslinger --stake 0 --jobs 4
- * Policies: gun (never plays a hand), mash (best hand on cooldown), smart (dodges telegraphs, digs, aims),
- * expert (smart with faster thinking and vice picks by synergy).
+ * --from N starts at seed N, so a long measurement can be split; --detail adds every hit source and vice.
+ * Runs are spread over worker processes, each running a bundle of this file.
+ * Policies: gun (never plays a hand), novice (a first-timer: slow, short-sighted, random picks), mash (best hand on
+ * cooldown), smart (dodges telegraphs, digs, aims), expert (smart with faster thinking and vice picks by synergy).
  * Bot results are evidence about these bots, not about people.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { Card, CharacterId, Enemy, FrameInput, HandScore, HandType, MapNode, Offer, RunState, World } from '../src/shared/types';
 import { createWorld, finishRoom, step } from '../src/sim/combat';
+import { chance, hashSeed, int, pick, range, type HasRng } from '../src/shared/rng';
 import { TUNING } from '../src/sim/config';
-import { AI } from '../src/sim/enemyConfig';
-import { bestHand, HAND_ORDER, HAND_SPECS, scoreHand } from '../src/sim/hands';
+import { AI, tempo } from '../src/sim/enemyConfig';
+import { bestHand, HAND_ORDER, scoreHand } from '../src/sim/hands';
 import * as runApi from '../src/run/run';
 import { loadMeta } from '../src/run/save';
 import { viceById } from '../src/run/vices';
 
-type Policy = 'gun' | 'mash' | 'smart' | 'expert';
+type Policy = 'gun' | 'novice' | 'mash' | 'smart' | 'expert';
 interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[] }
 
 const DT = 1 / 60;
-/** Frames between decisions, so the bot has a reaction time. */
-const THINK: Record<Policy, number> = { gun: 6, mash: 6, smart: 6, expert: 2 };
-/** Real seconds before a new bullet or a new windup is noticed. */
-const REACT: Record<Policy, number> = { gun: 0.22, mash: 0.22, smart: 0.22, expert: 0.16 };
+/** Frames between steering decisions: the same hands on the keys for every policy. */
+const STEER = 3;
+/** Frames between looks at the cards. */
+const THINK: Record<Policy, number> = { gun: 6, novice: 21, mash: 6, smart: 6, expert: 2 };
+/** Real seconds before a new bullet or a new windup is noticed: a person's reaction, the same for every policy. */
+const REACT = 0.22;
 /** How far off the bot may judge a bullet's heading, in radians. */
-const MISJUDGE: Record<Policy, number> = { gun: 0.1, mash: 0.1, smart: 0.1, expert: 0.06 };
+const MISJUDGE = 0.1;
 /** Frames a thinking player stands still before committing cards, when nothing is urgent. */
 const PONDER = 18;
 const ROOM_LIMIT = 60 * 60 * 10;
 
 // ---------- Records ----------
 
-interface RoomLog { depth: number; act: number; row: number; kind: string; lost: number; world: number; real: number; died: boolean }
+interface RoomLog { seed: string; depth: number; act: number; row: number; kind: string; lost: number; world: number; real: number; died: boolean }
 interface Result { seed: string; won: boolean; act: number; row: number; fights: number[]; real: number; world: number; cause: string }
 interface Out {
   results: Result[];
@@ -76,13 +81,15 @@ function blockedAt(w: World, x: number, y: number, vx: number, vy: number, r: nu
   return first;
 }
 
-/** What the bot has had time to notice. */
-interface Eyes { react: number; misjudge: number; since: Map<string, number> }
+/** When each bullet appeared and each enemy took up its present state, in real seconds. */
+interface Eyes { bullets: Map<number, number>; states: Map<number, { state: string; since: number }> }
 
-function noticed(eyes: Eyes, key: string, now: number): boolean {
-  const first = eyes.since.get(key);
-  if (first === undefined) eyes.since.set(key, now);
-  return first !== undefined && now - first >= eyes.react;
+/** Runs every frame, however rarely the bot decides, so reaction time does not depend on the think rate. */
+function watch(w: World, eyes: Eyes): void {
+  for (const b of w.bullets) if (!eyes.bullets.has(b.id)) eyes.bullets.set(b.id, w.realTime);
+  for (const e of w.enemies) {
+    if (eyes.states.get(e.id)?.state !== e.state) eyes.states.set(e.id, { state: e.state, since: w.realTime });
+  }
 }
 
 function threats(w: World, eyes: Eyes): Threat[] {
@@ -90,10 +97,10 @@ function threats(w: World, eyes: Eyes): Threat[] {
   const p = w.player;
   const reach = 560;
   for (const b of w.bullets) {
-    if (b.dead || !noticed(eyes, `b${b.id}`, w.realTime)) continue;
+    if (b.dead || w.realTime - (eyes.bullets.get(b.id) ?? w.realTime) < REACT) continue;
     if (Math.abs(b.x - p.x) > reach || Math.abs(b.y - p.y) > reach) continue;
     // The same wrong guess for as long as the bullet lives.
-    const off = (((b.id * 2654435761) % 1000) / 500 - 1) * eyes.misjudge;
+    const off = (((b.id * 2654435761) % 1000) / 500 - 1) * MISJUDGE;
     const vx = b.vx * Math.cos(off) - b.vy * Math.sin(off);
     const vy = b.vx * Math.sin(off) + b.vy * Math.cos(off);
     out.push({ x: b.x, y: b.y, vx, vy, r: b.r, from: 0, to: Math.min(b.life, blockedAt(w, b.x, b.y, b.vx, b.vy, b.r)), soft: 16 });
@@ -104,7 +111,7 @@ function threats(w: World, eyes: Eyes): Threat[] {
     const rush = RUSH[e.kind];
     const cos = Math.cos(e.angle);
     const sin = Math.sin(e.angle);
-    const seen = noticed(eyes, `${e.id}:${e.state}`, w.realTime);
+    const seen = w.realTime - (eyes.states.get(e.id)?.since ?? w.realTime) >= REACT;
     if (seen && (e.state === 'dash' || e.state === 'lunge')) {
       const speed = e.boss ? 520 : Math.hypot(e.vx, e.vy);
       out.push({ x: e.x, y: e.y, vx: cos * speed, vy: sin * speed, r, from: 0, to: e.stateT, soft: 26 });
@@ -113,8 +120,8 @@ function threats(w: World, eyes: Eyes): Threat[] {
     }
     const bossDash = e.boss && e.state === 'windup' && (e.data.dashes ?? 0) > 0;
     if (seen && e.state === 'windup' && (rush || bossDash)) {
-      const speed = bossDash ? 520 : rush!.speed;
-      const len = bossDash ? 0.45 : rush!.len;
+      const speed = bossDash ? 520 : rush!.speed * tempo(w.depth);
+      const len = bossDash ? 0.45 : rush!.len / tempo(w.depth);
       out.push({ x: e.x, y: e.y, vx: 0, vy: 0, r, from: 0, to: e.stateT, soft: 26 });
       out.push({ x: e.x, y: e.y, vx: cos * speed, vy: sin * speed, r, from: e.stateT, to: e.stateT + len, soft: 22 });
       continue;
@@ -184,10 +191,14 @@ function riskOf(w: World, list: Threat[], dir: { x: number; y: number }, dash: b
   return { risk, imminent };
 }
 
-function chooseMove(w: World, eyes: Eyes, prev: { x: number; y: number }, want: Want | null, needCards: boolean): Move {
+function chooseMove(w: World, eyes: Eyes, prev: { x: number; y: number }, want: Want | null, needCards: boolean, stalled: boolean): Move {
   const p = w.player;
-  const list = threats(w, eyes);
   const v = p.stats.moveSpeed;
+  // Drop what cannot reach the player inside the look-ahead, dash or no dash.
+  const list = threats(w, eyes).filter((h) => {
+    const reach = v * 0.55 + TUNING.player.dashSpeed * TUNING.player.dashTime + h.r + h.soft + p.r;
+    return Math.abs(h.x - p.x) < reach + Math.abs(h.vx) * 0.9 && Math.abs(h.y - p.y) < reach + Math.abs(h.vy) * 0.9;
+  });
   const hurtBadly = p.hp < p.maxHp;
   let best: Move = { x: 0, y: 0, risk: Infinity, dash: false };
   let bestTotal = Infinity;
@@ -215,7 +226,8 @@ function chooseMove(w: World, eyes: Eyes, prev: { x: number; y: number }, want: 
     if (want) pos += 0.25 * Math.abs(Math.hypot(want.x - x, want.y - y) - want.range);
     pos += 0.02 * Math.hypot(x - w.arena.w / 2, y - w.arena.h / 2);
     pos -= 7 * (dir.x * prev.x + dir.y * prev.y);
-    if (still) pos += needCards ? 30 : 12;
+    // Nothing changes until someone moves: a long stand-off gets broken.
+    if (still) pos += stalled ? 3000 : needCards ? 30 : 12;
     const total = risk + pos;
     if (total < bestTotal) {
       bestTotal = total;
@@ -347,8 +359,10 @@ interface Brain {
   /** Frames left standing still before the pending decision is made. */
   ponder: number;
   pondered: boolean;
-  /** World time since the hand has been full. */
+  /** Real time since the hand has been full. */
   fullSince: number;
+  /** Real time since the bot last took a step. */
+  stillSince: number;
   move: Move;
   want: Want | null;
 }
@@ -396,7 +410,7 @@ function playCards(w: World, b: Brain, input: FrameInput, urgent: boolean): void
   b.want = null;
   if (!foes.length || !h.cards.length) return;
   const full = h.cards.length >= handLimit(w);
-  if (!full) b.fullSince = w.time;
+  if (!full) b.fullSince = w.realTime;
   const ids = bestIds(w, b);
   if (!ids.length) {
     if (full && h.discardsLeft > 0) {
@@ -417,7 +431,7 @@ function playCards(w: World, b: Brain, input: FrameInput, urgent: boolean): void
   if (!aim && (score.type === 'flush' || score.type === 'three')) {
     const t = clusterTarget(w, 150);
     if (t) b.want = { x: t.e.x, y: t.e.y, range: score.type === 'flush' ? 150 : 220 };
-    if (pressed || w.time - b.fullSince > 2.5) aim = t && t.e;
+    if (pressed || w.realTime - b.fullSince > 4) aim = t && t.e;
   } else if (!aim) aim = clusterTarget(w, 100)?.e ?? null;
 
   let action: 'play' | 'discard' | null = null;
@@ -475,22 +489,112 @@ function playCards(w: World, b: Brain, input: FrameInput, urgent: boolean): void
   input.toggle = toggles(w, chosen);
 }
 
+// ---------- The first-timer ----------
+
+/** Degrees either side of the nearest enemy that a first-timer's cursor lands. */
+const NOVICE_AIM = 15;
+
+interface Novice { rng: HasRng; next: number; turn: number; dx: number; dy: number; still: boolean; need: number }
+
+const newNovice = (seed: string): Novice => ({ rng: { rng: hashSeed(seed) }, next: 0, turn: 0, dx: 1, dy: 0, still: false, need: 4 });
+
+/**
+ * Looks up every third of a second or so, only minds what is already close, holds a heading until something
+ * makes them change it, hardly ever dashes and throws the best hand as soon as there are a few cards.
+ */
+function noviceFrame(w: World, n: Novice, f: number, input: FrameInput): void {
+  const p = w.player;
+  const foes = live(w);
+  if (f >= n.next) {
+    n.next = f + int(n.rng, 18, 24);
+    let ax = 0;
+    let ay = 0;
+    for (const b of w.bullets) {
+      const dx = p.x - b.x;
+      const dy = p.y - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d > 100 || dx * b.vx + dy * b.vy < 0) continue;
+      // Sidestep: out of its path, on whichever side they already are.
+      const side = dx * b.vy - dy * b.vx > 0 ? 1 : -1;
+      const v = Math.hypot(b.vx, b.vy) || 1;
+      ax += (side * b.vy) / v + (0.5 * dx) / d;
+      ay += (-side * b.vx) / v + (0.5 * dy) / d;
+    }
+    for (const e of foes) {
+      const d = Math.hypot(p.x - e.x, p.y - e.y) || 1;
+      if (d - e.r > 90) continue;
+      ax += ((p.x - e.x) / d) * 1.3;
+      ay += ((p.y - e.y) / d) * 1.3;
+    }
+    const scared = Math.hypot(ax, ay) > 0.2;
+    const ahead = { x: p.x + n.dx * 110, y: p.y + n.dy * 110 };
+    const wall = ahead.x < 40 || ahead.y < 40 || ahead.x > w.arena.w - 40 || ahead.y > w.arena.h - 40;
+    n.turn -= 1;
+    if (scared) {
+      // Straight away from it, leaning towards the middle so they are not pinned at once.
+      const a = Math.atan2(ay, ax);
+      n.dx = Math.cos(a) + ((w.arena.w / 2 - p.x) / w.arena.w) * 1.2;
+      n.dy = Math.sin(a) + ((w.arena.h / 2 - p.y) / w.arena.h) * 1.2;
+      if (p.dashCharges > 0 && chance(n.rng, 0.1)) input.dash = true;
+    } else if (wall || n.turn <= 0) {
+      const a = Math.atan2(w.arena.h / 2 - p.y, w.arena.w / 2 - p.x) + range(n.rng, -1.2, 1.2);
+      n.dx = Math.cos(a);
+      n.dy = Math.sin(a);
+      n.turn = int(n.rng, 3, 7);
+    }
+    // Stopping to read the cards.
+    n.still = !scared && w.hand.cards.length >= 4 && chance(n.rng, 0.15);
+
+    const h = w.hand;
+    if (foes.length) {
+      if (h.selected.length) {
+        input.play = true;
+        n.need = int(n.rng, 4, 5);
+      } else if (h.cards.length >= n.need) input.best = true;
+    }
+  }
+  if (input.play && foes.length) {
+    const near = foes.reduce((a, c) => (Math.hypot(c.x - p.x, c.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? c : a));
+    const a = Math.atan2(near.y - p.y, near.x - p.x) + range(n.rng, -NOVICE_AIM, NOVICE_AIM) * (Math.PI / 180);
+    const d = Math.hypot(near.x - p.x, near.y - p.y);
+    input.aimX = p.x + Math.cos(a) * d;
+    input.aimY = p.y + Math.sin(a) * d;
+  }
+  if (!n.still) {
+    input.moveX = n.dx;
+    input.moveY = n.dy;
+  }
+}
+
 // ---------- A room ----------
 
 function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World {
   const w = createWorld(run, node);
-  const b: Brain = { cacheKey: '', best: [], ponder: 0, pondered: false, fullSince: 0, move: { x: 0, y: 0, risk: 0, dash: false }, want: null };
+  const b: Brain = { cacheKey: '', best: [], ponder: 0, pondered: false, fullSince: 0, stillSince: 0, move: { x: 0, y: 0, risk: 0, dash: false }, want: null };
   const think = THINK[policy];
-  const eyes: Eyes = { react: REACT[policy], misjudge: MISJUDGE[policy], since: new Map() };
+  const eyes: Eyes = { bullets: new Map(), states: new Map() };
+  const novice = policy === 'novice' ? newNovice(`${run.seed}:${run.act}:${node.id}:novice`) : null;
   const source = new Map<number, string>();
   let pattern = '';
   let seen = 0;
   for (let f = 0; f < ROOM_LIMIT && w.status === 'fighting'; f++) {
     const input: FrameInput = { moveX: 0, moveY: 0, aimX: w.arena.w / 2, aimY: w.arena.h / 2, dash: false, toggle: [], best: false, clear: false, play: false, discard: false, sort: null };
-    if (f % think === 0) {
-      const h = w.hand;
-      b.move = chooseMove(w, eyes, b.move, b.want, h.cards.length < handLimit(w));
+    const h = w.hand;
+    const steer = !novice && f % STEER === 0;
+    if (steer) {
+      // With only a few stragglers left, go to them: the sidearm cannot lead a distant, circling target.
+      let want = b.want;
+      if (!want) {
+        const foes = live(w);
+        if (foes.length && foes.length <= 6) {
+          const close = foes.reduce((a, c) => (Math.hypot(c.x - w.player.x, c.y - w.player.y) < Math.hypot(a.x - w.player.x, a.y - w.player.y) ? c : a));
+          want = { x: close.x, y: close.y, range: 200 };
+        }
+      }
+      b.move = chooseMove(w, eyes, b.move, want, h.cards.length < handLimit(w), w.realTime - b.stillSince > 1.5);
       input.dash = b.move.dash;
+    }
+    if (!novice && f % think === 0) {
       const urgent = b.move.risk > 250;
       if (policy === 'mash') {
         const t = clusterTarget(w, 150);
@@ -509,7 +613,8 @@ function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World
     }
     const pondering = b.ponder > 0 && b.move.risk < 100;
     if (b.ponder > 0) b.ponder -= 1;
-    if (!pondering) {
+    if (novice) noviceFrame(w, novice, f, input);
+    else if (!pondering) {
       input.moveX = b.move.x;
       input.moveY = b.move.y;
     }
@@ -517,6 +622,8 @@ function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World
     const near = w.bullets.filter((s) => Math.abs(s.x - w.player.x) < 90 && Math.abs(s.y - w.player.y) < 90);
     const before = w.enemies.slice();
     step(w, input, DT);
+    watch(w, eyes);
+    if (input.moveX || input.moveY) b.stillSince = w.realTime;
 
     // Remember who fired each new bullet, so a hit can be blamed on someone.
     let newest = seen;
@@ -560,6 +667,10 @@ function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World
       bump(out.hits, who ?? 'unknown');
     }
     w.events.length = 0;
+  }
+  if (process.env.DPS && node.kind === 'boss') {
+    const boss = w.enemies.filter((e) => e.boss);
+    console.error(policy, run.act, w.status, 'world', w.time.toFixed(0), 'hp in', run.hp, 'boss left', boss.map((e) => Math.round(e.hp)).join('+'), 'dps', ((boss.reduce((s, e) => s + e.maxHp - e.hp, 0)) / w.time).toFixed(0), 'hands', run.stats.handsPlayed, run.vices.map((v) => v.id).join());
   }
   finishRoom(w);
   return w;
@@ -722,30 +833,39 @@ function playRun(seed: string, job: Job, out: Out): void {
       if (won) got.wins++;
     }
   };
+  // A first-timer takes whatever catches their eye.
+  const whim = policy === 'novice' ? { rng: hashSeed(`${seed}:whim`) } : null;
+  const reward = (choices: Offer[]): void => {
+    if (!whim) return takeReward(run, choices, policy);
+    if (choices.length) runApi.applyOffer(run, pick(whim, choices));
+  };
   for (;;) {
-    const node = runApi.enterNode(run, chooseNode(run).id);
+    const node = runApi.enterNode(run, whim ? pick(whim, runApi.reachable(run)) : chooseNode(run).id);
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
       const hp = run.hp;
       const w = playRoom(run, node, policy, out);
-      out.rooms.push({ depth: w.depth, act: run.act, row: node.row, kind: node.kind, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
+      out.rooms.push({ seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
       if (node.kind !== 'boss') fights[run.act - 1]!++;
       if (w.status !== 'cleared') return finish(false, node.row, w.status === 'fighting' ? 'stuck' : node.kind);
       if (node.kind !== 'boss' || run.act !== 3) {
         const { gold, choices } = runApi.rollRewards(run, node);
         run.gold += gold;
-        takeReward(run, choices, policy);
+        reward(choices);
       }
     } else if (node.kind === 'treasure') {
       const { gold, choices } = runApi.rollRewards(run, node);
       run.gold += gold;
-      takeReward(run, choices, policy);
+      reward(choices);
     } else if (node.kind === 'shop') {
-      if (visitShop(run, policy)) settlePick({ pick: { action: 'remove', count: 1 } });
+      if (whim) {
+        const shop = runApi.rollShop(run);
+        for (let i = 0; i < shop.items.length; i++) if (chance(whim, 0.4)) runApi.buy(run, shop, i);
+      } else if (visitShop(run, policy)) settlePick({ pick: { action: 'remove', count: 1 } });
     } else if (node.kind === 'rest') {
       settlePick(runApi.rest(run, run.hp <= run.maxHp - 2 ? 0 : 2));
     } else {
       const ev = runApi.rollEvent(run);
-      let i = eventChoice(run, ev.id);
+      let i = whim ? int(whim, 0, ev.choices.length - 1) : eventChoice(run, ev.id);
       if (!ev.choices[i] || ev.choices[i]!.disabled) i = ev.choices.findLastIndex((c) => !c.disabled);
       settlePick(runApi.chooseEvent(run, ev, i));
       if (run.hp <= 0) return finish(false, node.row, 'event');
@@ -762,6 +882,8 @@ function runJob(job: Job): Out {
 
 // ---------- Workers and report ----------
 
+const BUNDLE = 'node_modules/.cache/deadhand-bot.mjs';
+
 const arg = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] ?? fallback : fallback;
@@ -769,7 +891,7 @@ const arg = (name: string, fallback: string): string => {
 
 function inWorker(job: Job): Promise<Out> {
   return new Promise((resolve, reject) => {
-    const child = spawn('node_modules/.bin/vite-node', ['scripts/bot.ts'], {
+    const child = spawn(process.execPath, [BUNDLE], {
       env: { ...process.env, BOT_JOB: JSON.stringify(job) }, stdio: ['ignore', 'pipe', 'inherit'],
     });
     let text = '';
@@ -796,12 +918,23 @@ function report(job: Job, parts: Out[], seconds: number, detail: boolean): void 
   const share = (f: (r: Result) => boolean): string => pct(results.filter(f).length, n);
   console.log(`\n== ${job.policy} x${n} (${job.character}, stake ${job.stake}) in ${seconds.toFixed(1)}s`);
   console.log(`won ${share((r) => r.won)} | died act1 ${share((r) => !r.won && r.act === 1)} act2 ${share((r) => !r.won && r.act === 2)} act3 ${share((r) => !r.won && r.act === 3)} | stuck ${share((r) => r.cause === 'stuck')}`);
+  const stuck = results.filter((r) => r.cause === 'stuck');
+  if (stuck.length) console.log(`stuck seeds: ${stuck.map((r) => `${r.seed} (act ${r.act} row ${r.row})`).join(', ')}`);
   const wins = results.filter((r) => r.won);
   const fightsIn = (act: number): string => {
     const done = results.filter((r) => r.won || r.act > act);
     return mean(done.map((r) => r.fights[act - 1]!)).toFixed(1);
   };
   console.log(`won runs: ${(mean(wins.map((r) => r.real)) / 60).toFixed(1)} fight min real, ${(mean(wins.map((r) => r.world)) / 60).toFixed(1)} world | non-boss fights per finished act ${fightsIn(1)} / ${fightsIn(2)} / ${fightsIn(3)}`);
+  const fought = (seed: string): RoomLog[] => rooms.filter((l) => l.seed === seed && l.act === 1);
+  const nth = (k: number): string => {
+    const got = results.map((r) => fought(r.seed)[k]).filter((l) => l !== undefined);
+    return `${pct(got.filter((l) => !l.died).length, got.length)} (hp lost ${mean(got.map((l) => l.lost)).toFixed(1)})`;
+  };
+  const reached = results.map((r) => (r.act > 1 || r.won ? 7 : r.row + 1)).sort((a, b) => a - b);
+  const beat = results.filter((r) => r.act > 1 || r.won).length;
+  const bossFights = rooms.filter((l) => l.act === 1 && l.kind === 'boss');
+  console.log(`act 1: first fight cleared ${nth(0)}, second ${nth(1)} | median row reached ${reached[Math.floor(n / 2)]} of 7 | boss beaten by ${pct(beat, n)} of runs (${pct(bossFights.filter((l) => !l.died).length, bossFights.length)} of those who met it)`);
   console.log('room         n   hp lost  died  world s');
   for (const act of [1, 2, 3]) {
     for (const kind of ['fight', 'elite', 'boss']) {
@@ -843,11 +976,18 @@ async function main(): Promise<void> {
   const prefix = arg('seed', 'bot');
   const character = arg('character', 'gunslinger') as CharacterId;
   const stake = Number(arg('stake', '0'));
-  for (const policy of arg('policy', 'gun,mash,smart,expert').split(',') as Policy[]) {
+  const from = Number(arg('from', '0'));
+  execFileSync('node_modules/.bin/rolldown', ['scripts/bot.ts', '--file', BUNDLE, '--platform', 'node', '--format', 'esm'], { stdio: 'ignore' });
+  for (const policy of arg('policy', 'gun,novice,mash,smart,expert').split(',') as Policy[]) {
     const started = performance.now();
     const base: Job = { policy, character, stake, seeds: [] };
-    const parts = await Promise.all(Array.from({ length: Math.min(jobs, runs) }, (_, j) =>
-      inWorker({ ...base, seeds: Array.from({ length: runs }, (__, i) => `${prefix}-${i}`).filter((_s, i) => i % jobs === j) })));
+    // More slices than workers, so one long run does not leave the other cores idle.
+    const slices = Math.min(runs, jobs * 3);
+    const queue = Array.from({ length: slices }, (_, j) => Array.from({ length: runs }, (__, i) => `${prefix}-${from + i}`).filter((_s, i) => i % slices === j));
+    const parts: Out[] = [];
+    await Promise.all(Array.from({ length: jobs }, async () => {
+      for (let seeds = queue.shift(); seeds; seeds = queue.shift()) parts.push(await inWorker({ ...base, seeds }));
+    }));
     report(base, parts, (performance.now() - started) / 1000, process.argv.includes('--detail'));
   }
 }

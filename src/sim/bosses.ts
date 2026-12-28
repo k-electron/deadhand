@@ -3,7 +3,7 @@
 import type { BossKind, Bullet, Enemy, HandType, HouseRule, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
 import { chance, int, pick, range } from '../shared/rng';
 import type { CombatApi } from './api';
-import { AI, BOSS, BOSS_STATS, SCALE, WAVES, bulletScale } from './enemyConfig';
+import { AI, BOSS, BOSS_STATS, SCALE, WAVES, bulletScale, tempo } from './enemyConfig';
 
 const TAU = Math.PI * 2;
 
@@ -88,8 +88,11 @@ export function keepInside(w: World, e: Enemy, dt: number): boolean {
   return hit;
 }
 
+/** Bullet speed in this room; the first boss deals slower than the floor around it. */
+const bulletPace = (w: World): number => bulletScale(w.run.stake) * (w.kind === 'boss' && w.run.act === 1 ? BOSS.dealerTempo : tempo(w.depth));
+
 export function shoot(w: World, api: CombatApi, x: number, y: number, angle: number, speed: number, kind: Bullet['kind'] = 'pellet', r = 7, life = 8): Bullet {
-  return api.spawnBullet(w, { x, y, angle, speed: speed * bulletScale(w.run.stake), kind, r, life, damage: 1 });
+  return api.spawnBullet(w, { x, y, angle, speed: speed * bulletPace(w), kind, r, life, damage: 1 });
 }
 
 /** `n` bullets evenly round a circle; those within `gapWidth` of `gapAt` are left out. */
@@ -171,7 +174,7 @@ function launch(w: World, e: Enemy, aim: (b: Bullet) => number, speed: number): 
   const ids = new Set<number>();
   for (let i = 0; i < (e.data.hung ?? 0); i++) ids.add(e.data[`h${i}`]!);
   e.data.hung = 0;
-  const v = speed * bulletScale(w.run.stake);
+  const v = speed * bulletPace(w);
   for (const b of w.bullets) {
     if (!ids.has(b.id)) continue;
     b.angle = aim(b);
@@ -222,15 +225,15 @@ function dealLine(c: Ctx, dir: number, distance: number, count: number, spacing:
 const DEALER: Record<string, Pattern> = {
   fan: {
     name: 'dealer:fan', windup: 0.7, fire: 2.2,
-    tick: ({ w, api, e }) => volleys(e, 0.42, 4 + phase(e), (k) =>
-      fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e) + 0.1, 11, 0.18, 200)),
+    tick: ({ w, api, e }) => volleys(e, 0.5, 3 + phase(e), (k) =>
+      fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e) + 0.1, 7, 0.25, 200)),
   },
   rings: {
     name: 'dealer:rings', windup: 0.8, fire: 2.6,
-    tick: ({ w, api, e }) => volleys(e, 0.45, 5, (k) => {
-      const n = 22 + phase(e) * 3;
+    tick: ({ w, api, e }) => volleys(e, 0.6, 3 + phase(e), (k) => {
+      const n = 16 + phase(e) * 5;
       ring(w, api, e, n, 165, e.angle + (k % 2) * (Math.PI / n), 'card');
-      if (k % 2) fan(w, api, e, angleTo(e, lead(w, e, 250)), 3, 0.09, 250);
+      if (k % 2 && phase(e) > 0) fan(w, api, e, angleTo(e, lead(w, e, 250)), 3, 0.09, 250);
     }),
   },
   dealt: {
@@ -281,25 +284,25 @@ function spiral(c: Ctx, arms: number, interval: number, count: number, turn: num
 const DIE: Record<string, Pattern> = {
   f1: {
     name: 'snakeEyes:bite', windup: 0.7, fire: 1.6,
-    tick: ({ w, api, e }) => volleys(e, 0.09, 16, (k) => void shoot(w, api, e.x, e.y, (k % 2 ? led(w, e, 240) : aimed(w, e)) + Math.sin(k * 1.1) * 0.18, 240, 'shard')),
+    tick: ({ w, api, e }) => volleys(e, 0.07, 22, (k) => void shoot(w, api, e.x, e.y, (k % 2 ? led(w, e, 240) : aimed(w, e)) + Math.sin(k * 1.1) * 0.18, 240, 'shard')),
   },
   f2: { name: 'snakeEyes:dash', windup: 0.7, fire: 0.45, dashes: 2 },
   f3: {
     name: 'snakeEyes:trips', windup: 0.75, fire: 1.7,
-    tick: ({ w, api, e }) => volleys(e, 0.4, 4, (k) => {
+    tick: ({ w, api, e }) => volleys(e, 0.34, 5, (k) => {
       const a = k % 2 ? led(w, e, 200) : aimed(w, e);
       for (const side of [-0.55, 0, 0.55]) fan(w, api, e, a + side, 4, 0.1, 200, 'shard', 7);
     }),
   },
   f4: {
     name: 'snakeEyes:cross', windup: 0.8, fire: 2.2,
-    tick: (c) => spiral(c, 5, 0.14, 15 + phase(c.e), c.e.id % 2 ? 0.12 : -0.12, 175, 'pellet'),
+    tick: (c) => spiral(c, 6, 0.13, 16 + phase(c.e), c.e.id % 2 ? 0.12 : -0.12, 175, 'pellet'),
   },
   f5: {
     name: 'snakeEyes:five', windup: 0.8, fire: 1.8,
     tick: ({ w, api, e }) => volleys(e, 0.5, 3 + (phase(e) > 0 ? 1 : 0), (k) => {
       const g = e.angle + k * 0.5;
-      ring(w, api, e, 26, 170, k * 0.12, 'pellet', [g, g + Math.PI], 0.8);
+      ring(w, api, e, 30, 170, k * 0.12, 'pellet', [g, g + Math.PI], 0.8);
     }),
   },
   f6: {
@@ -380,7 +383,7 @@ const HOUSE: Record<string, Pattern> = {
     },
     tick: (c) => {
       const { w, api, e } = c;
-      spiral(c, 5 + phase(e), 0.14, 21, e.data.turn! * 0.14, 175, 'pellet');
+      spiral(c, 6 + phase(e), 0.14, 21, e.data.turn! * 0.14, 175, 'pellet');
       if (e.data.step! % 6 === 3 && e.data.shot !== e.data.step) {
         e.data.shot = e.data.step!;
         fan(w, api, e, angleTo(e, lead(w, e, 250)), 3, 0.1, 250);
@@ -389,7 +392,7 @@ const HOUSE: Record<string, Pattern> = {
   },
   shuffle: {
     name: 'house:shuffle', windup: 0.8, fire: 2,
-    tick: ({ w, api, e }) => volleys(e, 0.4, 5, (k) => fan(w, api, e, k % 2 ? led(w, e, 210) : aimed(w, e) + 0.09, 15, 0.175, 210)),
+    tick: ({ w, api, e }) => volleys(e, 0.4, 5, (k) => fan(w, api, e, k % 2 ? led(w, e, 210) : aimed(w, e) + 0.08, 17, 0.16, 210)),
   },
   wall: {
     name: 'house:wall', windup: 1, fire: 3.8,
@@ -559,6 +562,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     e.data.phase = next;
     e.data.hung = 0;
     w.events.push({ t: 'bossPhase', phase: next + 1 });
+    if (e.kind === 'dealer') api.heal(w, BOSS.dealerHeal);
     api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
     stop(e);
     enter(e, 'recover', BOSS.phaseRecover);
@@ -588,7 +592,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     stop(e);
     e.data.clock! += dt;
     patternOf(e).tick?.(c);
-    if (e.stateT <= 0) enter(e, 'recover', BOSS.recover * haste(e));
+    if (e.stateT <= 0) enter(e, 'recover', BOSS.recover[e.kind as BossKind] * haste(e));
   } else if (e.state === 'dash') {
     e.vx = Math.cos(e.angle) * 520;
     e.vy = Math.sin(e.angle) * 520;
@@ -599,9 +603,9 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     if (e.data.dashes! > 0) {
       enter(e, 'windup', 0.7);
       telegraph(w, e, 'snakeEyes:dash');
-    } else enter(e, 'recover', BOSS.recover * haste(e));
+    } else enter(e, 'recover', BOSS.recover[e.kind as BossKind] * haste(e));
   } else {
     stop(e);
-    if (e.stateT <= 0) enter(e, 'idle', BOSS.idle * haste(e));
+    if (e.stateT <= 0) enter(e, 'idle', BOSS.idle[e.kind as BossKind] * haste(e));
   }
 }

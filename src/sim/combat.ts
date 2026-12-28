@@ -66,7 +66,8 @@ function kill(w: World, e: Enemy, source: string): void {
       dropPickup(w, 'gold', Math.floor(e.gold / coins) + (i < e.gold % coins ? 1 : 0), e.x, e.y);
     }
   }
-  if (e.boss || (e.elite && chance(w, TUNING.pickup.eliteHeart))) {
+  // Bosses pay no heart: the breather between acts is their healing.
+  if (!e.boss && e.elite && chance(w, TUNING.pickup.eliteHeart)) {
     dropPickup(w, 'heart', TUNING.pickup.heartHeal, e.x, e.y);
   }
   eachVice(w, (hooks, self) => hooks.kill?.(w, api, e, self));

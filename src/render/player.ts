@@ -21,6 +21,8 @@ export class PlayerView {
   private readonly body: Sprite;
   private readonly arm: Sprite;
   private tailAngle = 0;
+  private tailSwing = 0;
+  private recoil = 0;
 
   constructor(tex: Atlas) {
     const s = (key: string, parent: Container = this.art): Sprite => {
@@ -43,6 +45,11 @@ export class PlayerView {
     this.shadow.tint = C.black;
     this.shadow.alpha = 0.62;
     this.ring.tint = C.bone;
+  }
+
+  /** Throwing kicks the arm and shoulders back. `amount` is in art pixels. */
+  kick(amount: number): void {
+    this.recoil = Math.min(9, Math.max(this.recoil, amount));
   }
 
   update(w: World, dt: number, alive: boolean): void {
@@ -75,18 +82,23 @@ export class PlayerView {
     // The coat streams out behind the direction of travel and hangs straight when still.
     const want = speed > 20 ? Math.atan2(-p.vy, -p.vx) - Math.PI / 2 : -left * 0.12;
     const turn = Math.atan2(Math.sin(want - this.tailAngle), Math.cos(want - this.tailAngle));
-    this.tailAngle += turn * (1 - Math.exp(-dt * 14));
+    // A loose spring, so the coat swings past and settles when the player turns or stops.
+    const step = Math.min(dt, 1 / 30);
+    this.tailSwing += (turn * 190 - this.tailSwing * 15) * step;
+    this.tailAngle += this.tailSwing * step;
+    this.recoil *= Math.exp(-dt * 16);
+    const backX = -Math.cos(p.aim) * this.recoil, backY = -Math.sin(p.aim) * this.recoil;
     const flutter = Math.sin(w.realTime * 19) * 0.12 * moving;
     this.tail.position.set(0, -1 + bob);
     this.tail.rotation = this.tailAngle + flutter;
     this.tail.scale.set(1 - moving * 0.15, 0.75 + moving * 0.4);
     const dashing = p.dashT > 0;
     for (const b of [this.body, this.bodyRim]) {
-      b.position.set(0, bob);
+      b.position.set(backX * 0.4, bob + backY * 0.4);
       b.scale.set(left * (dashing ? 1.14 : 1), dashing ? 0.86 : 1);
-      b.rotation = (p.vx / 270) * 0.1;
+      b.rotation = (p.vx / 270) * 0.1 - left * this.recoil * 0.018;
     }
-    this.arm.position.set(left * 4, 4 + bob);
+    this.arm.position.set(left * 4 + backX, 4 + bob + backY);
     this.arm.rotation = p.aim;
     this.arm.scale.y = left;
     this.art.alpha = p.invuln > 0 && !dashing ? 0.82 + 0.18 * Math.cos(w.realTime * 26) : 1;

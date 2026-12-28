@@ -183,15 +183,14 @@ export class Telegraphs {
         const r = e.data.aura ?? AI.cooler.aura;
         const inside = Math.hypot(p0.x - e.x, p0.y - e.y) < r;
         g.put('px.disc', e.x, e.y, C.frost, inside ? 0.1 : 0.035, 0, r / 64);
-        g.put('px.aura', e.x, e.y, C.frost, inside ? 0.7 : 0.4, t * 0.25, r / 128);
-        g.put('px.aura', e.x, e.y, C.frost, 0.18, -t * 0.4, (r - 10) / 128);
-        for (let i = 0; i < 10; i++) {
-          const a = i * 0.628 + t * 0.3;
+        g.put('px.aura', e.x, e.y, C.frost, inside ? 0.65 : 0.33, t * 0.25, r / 128);
+        for (let i = 0; i < 5; i++) {
+          const a = i * 1.257 + t * 0.3;
           const d = r * (0.35 + 0.6 * ((i * 0.37 + t * 0.05) % 1));
-          g.put('px.spark', e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, C.frost, 0.55, a, 0.55);
+          g.put('px.spark', e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, C.frost, inside ? 0.5 : 0.3, a, 0.5);
         }
       }
-      if (e.kind === 'shill') g.put('px.aura', e.x, e.y, C.gold, 0.32, -t * 0.3, (e.data.aura ?? AI.shill.aura) / 128);
+      if (e.kind === 'shill') g.put('px.aura', e.x, e.y, C.gold, 0.22, -t * 0.3, (e.data.aura ?? AI.shill.aura) / 128);
       if (e.shielded) {
         g.put('px.disc', e.x, e.y, C.gold, 0.14, 0, (e.r + 11) / 64);
         this.status.put('px.dashRing', e.x, e.y, C.gold, 0.9, t * 1.4, (e.r + 11) / 64);

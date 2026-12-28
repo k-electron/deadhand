@@ -1,7 +1,7 @@
 import type { BossKind, Enemy, EnemyKind, Vec, World } from '../shared/types';
 import { chance, int, random, range } from '../shared/rng';
 import type { CombatApi, EnemyModule } from './api';
-import { AI, ENEMY_STATS, WAVES, hpScale } from './enemyConfig';
+import { AI, ENEMY_STATS, WAVES, hpScale, tempo, windupStretch } from './enemyConfig';
 import {
   angleTo, bossDeath, clamp, dist, enter, fan, initBoss, keepInside, lead, living, queueBlast, ring, shoot, steer, stop,
   target, telegraph, updateBoss,
@@ -55,8 +55,9 @@ const elapsed = (c: Ctx): boolean => (c.e.stateT -= c.dt) <= 0;
 /** A straight rush along e.angle. True if a wall or chip stack ends it. */
 function rush(c: Ctx, speed: number): boolean {
   const { w, e, dt } = c;
-  e.vx = Math.cos(e.angle) * speed * pace(e);
-  e.vy = Math.sin(e.angle) * speed * pace(e);
+  const v = speed * pace(e) * tempo(w.depth);
+  e.vx = Math.cos(e.angle) * v;
+  e.vy = Math.sin(e.angle) * v;
   const next = { x: e.x + e.vx * dt, y: e.y + e.vy * dt };
   const stack = w.obstacles.some((o) => !o.dead && dist(next, o) < o.r + e.r && dist(next, o) < dist(e, o));
   return keepInside(w, e, dt) || stack;
@@ -69,7 +70,7 @@ function aim(c: Ctx, speed?: number): void {
 
 function windUp(c: Ctx, len: number, state = 'windup', speed?: number): void {
   aim(c, speed);
-  enter(c.e, state, len);
+  enter(c.e, state, len * windupStretch(c.w.depth));
   telegraph(c.w, c.e, c.e.kind);
 }
 
@@ -110,7 +111,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       const t = AI.chip;
       if (e.state === 'windup') {
         track(c, t.windup * 0.4, t.lungeSpeed);
-        if (elapsed(c)) enter(e, 'lunge', t.lunge);
+        if (elapsed(c)) enter(e, 'lunge', t.lunge / tempo(c.w.depth));
       } else if (e.state === 'lunge') {
         if (rush(c, t.lungeSpeed) || elapsed(c)) rest(c, 'chase', t.cooldown);
       } else {
@@ -133,7 +134,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
         }
       } else if (e.state === 'windup') {
         track(c, t.windup * 0.35, t.dashSpeed);
-        if (elapsed(c)) enter(e, 'dash', t.dash);
+        if (elapsed(c)) enter(e, 'dash', t.dash / tempo(c.w.depth));
       } else if (e.state === 'dash') {
         if (!rush(c, t.dashSpeed) && !elapsed(c)) return;
         // It throws its pips on landing.
@@ -206,7 +207,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
         if (cooled(c) && c.d < t.trigger) windUp(c, t.windup, 'windup', t.chargeSpeed);
       } else if (e.state === 'windup') {
         track(c, 0.25, t.chargeSpeed);
-        if (elapsed(c)) enter(e, 'dash', t.charge);
+        if (elapsed(c)) enter(e, 'dash', t.charge / tempo(c.w.depth));
       } else if (e.state === 'dash') {
         const crashed = rush(c, t.chargeSpeed);
         if (!crashed && !elapsed(c)) return;
@@ -275,7 +276,7 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
         if (cooled(c) && c.d < t.orbit + 140) windUp(c, t.windup, 'windup', t.lungeSpeed);
       } else if (e.state === 'windup') {
         track(c, 0.2, t.lungeSpeed);
-        if (elapsed(c)) enter(e, 'lunge', t.lunge);
+        if (elapsed(c)) enter(e, 'lunge', t.lunge / tempo(c.w.depth));
       } else if (e.state === 'lunge') {
         if (!rush(c, t.lungeSpeed) && !elapsed(c)) return;
         // Its wake peels off to both sides.
@@ -419,7 +420,7 @@ export const enemies: EnemyModule = {
     const s = ENEMY_STATS[e.kind];
     e.elite ||= e.affixes.length > 0;
     e.r = Math.round(s.r * (e.elite ? AI.elite.r : 1));
-    e.maxHp = e.hp = Math.round(s.hp * hpScale(w.depth, w.run.stake) * (e.elite ? AI.elite.hp : 1));
+    e.maxHp = e.hp = Math.round(s.hp * hpScale(w.depth, w.run.stake) * (e.elite ? AI.elite.hp[w.run.act - 1]! : 1));
     const a = random(w) * Math.PI * 2;
     e.data.ox = Math.cos(a) * AI.chaseOffset;
     e.data.oy = Math.sin(a) * AI.chaseOffset;
@@ -457,7 +458,7 @@ export const enemies: EnemyModule = {
     }
 
     const goal = target(w);
-    brain.act({ w, api, e, dt, goal, d: dist(e, goal), speed: ENEMY_STATS[e.kind].speed * pace(e) });
+    brain.act({ w, api, e, dt, goal, d: dist(e, goal), speed: ENEMY_STATS[e.kind].speed * pace(e) * tempo(w.depth) });
     keepInside(w, e, dt);
   },
 

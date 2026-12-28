@@ -17,7 +17,10 @@ import { PlayerView } from './player';
 import { Projectiles } from './projectiles';
 import { Table } from './table';
 import { Telegraphs } from './telegraphs';
-import { createTimeFilter } from './timefx';
+import { DeathScene } from './death';
+import { createPrintFilter } from './print';
+import { Punctuation } from './punctuate';
+import { Stall } from './stall';
 import { Keyed, Stamps, type View } from './views';
 
 /** Shake, then zoom punch, per hand. */
@@ -27,8 +30,10 @@ const HAND_WEIGHT: Record<HandType, readonly [number, number]> = {
   royal: [0.9, 0.08], five: [0.75, 0.07],
 };
 
-const IDLE_W = 1600;
-const IDLE_H = 1000;
+const IDLE_W = 1280;
+const IDLE_H = 800;
+/** The colour of the lamp over each act's table. */
+const LAMP: Record<1 | 2 | 3, readonly [number, number, number]> = { 1: [1, 0.72, 0.42], 2: [0.75, 0.95, 0.62], 3: [0.93, 0.9, 0.82] };
 
 interface ObstacleView extends View { root: Sprite; hp: number }
 
@@ -72,7 +77,7 @@ class Renderer implements GameRenderer {
   private readonly camera = new Camera();
   private readonly tex: Atlas;
   private readonly bossTex: Atlas;
-  /** Everything the time filter drains. */
+  /** Everything the print pass covers. */
   private readonly scene = new Container();
   private readonly world = new Container();
   private readonly idle = new Container();
@@ -80,7 +85,10 @@ class Renderer implements GameRenderer {
   private readonly idleTable: Table;
   private readonly idleCards: ReturnType<Table['cards']>;
   private readonly vignette = new Sprite(vignetteTexture());
-  private readonly timeFilter: ReturnType<typeof createTimeFilter> | null;
+  private readonly print: ReturnType<typeof createPrintFilter> | null;
+  private readonly stall = new Stall();
+  private readonly punctuation: Punctuation;
+  private readonly death: DeathScene;
   private readonly enemies: Enemies;
   private readonly player: PlayerView;
   private readonly projectiles: Projectiles;
@@ -93,7 +101,6 @@ class Renderer implements GameRenderer {
   private readonly obstacleLayer = new Container();
   private readonly obstacles: Keyed<ObstacleView>;
   private current: World | null = null;
-  private slow = 0;
   private clock = 0;
   private ghostTimer = 0;
   private alive = true;
@@ -112,6 +119,8 @@ class Renderer implements GameRenderer {
     this.effects = new Effects(this.tex);
     this.particles = new Particles(this.tex);
     this.aim = new Aim(this.tex);
+    this.punctuation = new Punctuation(this.tex);
+    this.death = new DeathScene(this.tex);
     this.pickups = new Stamps(this.tex);
     this.obstacles = new Keyed(this.obstacleLayer, () => {
       const root = new Sprite();
@@ -129,14 +138,17 @@ class Renderer implements GameRenderer {
       this.particles.stainLayer,
       this.effects.ground.root,
       this.aim.preview.root,
+      this.projectiles.halos.root,
       this.telegraphs.ground.root,
       this.obstacleLayer,
       this.pickups.root,
       this.particles.cutLayer,
+      this.death.ground,
       this.enemies.root,
       this.telegraphs.status.root,
       this.effects.air.root,
       this.particles.root,
+      this.death.air,
       this.projectiles.shotLayer,
       this.numbers.root,
       this.player.ground,
@@ -148,13 +160,10 @@ class Renderer implements GameRenderer {
     );
     this.scene.addChild(this.world, this.idle);
     this.vignette.alpha = 0;
-    app.stage.addChild(this.scene, this.vignette);
+    app.stage.addChild(this.scene, this.vignette, this.punctuation.root);
 
-    this.timeFilter = app.renderer.type === RendererType.WEBGL ? createTimeFilter() : null;
-    if (this.timeFilter) {
-      this.timeFilter.set(0);
-      this.scene.filters = [this.timeFilter.filter];
-    }
+    this.print = app.renderer.type === RendererType.WEBGL ? createPrintFilter() : null;
+    if (this.print) this.scene.filters = [this.print.filter];
 
     window.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'touch') this.pointer = { x: e.clientX, y: e.clientY };
@@ -202,7 +211,9 @@ class Renderer implements GameRenderer {
     this.telegraphs.clear();
     this.effects.clear();
     this.aim.clear();
-    this.slow = 0;
+    this.stall.reset();
+    this.punctuation.clear();
+    this.death.clear();
     this.alive = true;
     this.world.visible = !!w;
     this.idle.visible = !w;
@@ -216,7 +227,7 @@ class Renderer implements GameRenderer {
     else {
       this.camera.cover(this.idle, IDLE_W, IDLE_H);
       this.idleCards.update(this.settings.reducedMotion ? 40 : 40 + this.clock);
-      this.timeFilter?.set(0);
+      if (this.print) this.print.filter.enabled = false;
       this.vignette.alpha = 0.55;
     }
     this.app.renderer.render(this.app.stage);
@@ -226,11 +237,8 @@ class Renderer implements GameRenderer {
     const motion = !this.settings.reducedMotion;
     const idle = w.player.stats.idleTime;
     const stalled = w.status === 'fighting' ? Math.max(0, Math.min(1, (1 - w.timeScale) / (1 - Math.min(0.9, idle)))) : 0;
-    // About 0.15 s to settle, in real time, so the drain never flickers.
-    this.slow += (stalled - this.slow) * (1 - Math.exp(-dt / 0.05));
-    this.timeFilter?.set(this.slow * 0.86);
-    this.vignette.alpha = 0.22 + this.slow * 0.55;
-    const fxDt = dt * Math.max(0.25, w.timeScale);
+    this.stall.update(stalled, dt);
+    const fxDt = this.death.frozen ? 0 : dt * Math.max(0.25, w.timeScale);
 
     // Events first: kills need the views that are about to disappear.
     for (const ev of events) this.event(ev, w, motion);
@@ -240,13 +248,34 @@ class Renderer implements GameRenderer {
     this.enemies.update(w);
     this.telegraphs.update(w);
     this.effects.update(w);
-    this.projectiles.update(w, this.slow, motion);
+    this.projectiles.update(w, this.stall.slow, this.stall.wave, motion);
     this.player.update(w, dt, this.alive && w.status !== 'dead');
-    this.aim.update(w, this.pointer && this.screenToWorld(this.pointer.x, this.pointer.y));
+    if (w.status === 'dead') this.aim.clear();
+    else this.aim.update(w, this.pointer && this.screenToWorld(this.pointer.x, this.pointer.y));
     this.afterimages(w, dt, motion);
     this.particles.update(fxDt, dt);
     this.numbers.update(dt);
+    this.death.update(dt);
     this.camera.follow(this.world, w, dt, this.settings.shake, motion);
+    const sw = this.app.screen.width, sh = this.app.screen.height;
+    this.grade(w, motion, this.punctuation.update(dt, sw, sh, motion));
+  }
+
+  /** Feeds the print pass. Runs after the camera so dots and the wave sit where the table is drawn. */
+  private grade(w: World, motion: boolean, cut: number): void {
+    const print = this.print;
+    this.vignette.alpha = print ? 0 : 0.22 + this.stall.wave * 0.4;
+    if (!print) return;
+    const sw = this.app.screen.width, sh = this.app.screen.height;
+    const p = this.camera.toScreen(w.player.x, w.player.y);
+    const u = print.uniforms;
+    print.filter.enabled = true;
+    u.uTime.set([this.stall.slow, this.stall.wave, 1, w.time]);
+    u.uFocus.set([p.x, p.y, Math.hypot(Math.max(p.x, sw - p.x), Math.max(p.y, sh - p.y)) + 8, this.camera.zoom]);
+    u.uView.set([this.world.x, this.world.y, this.world.pivot.x, this.world.pivot.y]);
+    u.uLamp.set([(sw * 0.5 + p.x) / 2, (sh * 0.46 + p.y) / 2, Math.max(sw, sh) * 0.46, Math.max(sh, sw * 0.62) * 0.52]);
+    u.uTint.set([...LAMP[w.run.act], motion ? 1 : 0]);
+    u.uCut.set([cut, Math.max(7, 6 / this.camera.zoom), 0, 0]);
   }
 
   private afterimages(w: World, dt: number, motion: boolean): void {
@@ -326,6 +355,7 @@ class Renderer implements GameRenderer {
     }
     if (ev.elite || ev.boss) this.sparkle(ev.x, ev.y, 12 * big);
     if (ev.boss) {
+      this.punctuation.hit('Paid in full', [], motion);
       this.ringOut(ev.x, ev.y, 240, C.bone, 'px.ring');
       this.particles.burst({ key: 'suit.S', x: ev.x, y: ev.y, n: 20, tints: [C.bone, C.gold, C.red], speed: 460, life: 1.4, size: 1.3, drag: 2.4, jitter: 40 });
     }
@@ -337,6 +367,7 @@ class Renderer implements GameRenderer {
     const fx = this.particles;
     switch (ev.t) {
       case 'shoot':
+        if (motion) this.player.kick(2.5);
         fx.ghost(this.tex('px.spark'), ev.x + Math.cos(p.aim) * 24, ev.y + Math.sin(p.aim) * 24, C.white, 0.8, 0.07, 0.9, 0.9, p.aim);
         break;
       case 'enemyShoot':
@@ -346,6 +377,8 @@ class Renderer implements GameRenderer {
         const [shake, punch] = HAND_WEIGHT[ev.score.type];
         this.camera.shake(shake);
         this.camera.punch(punch);
+        if (motion) this.player.kick(5 + shake * 8);
+        this.punctuation.hand(ev.score.type, ev.score.scoring, motion);
         const suit = ev.score.scoring[0]?.suit ?? null;
         const color = suitColor(suit);
         for (const card of ev.score.scoring) {
@@ -353,7 +386,6 @@ class Renderer implements GameRenderer {
         }
         fx.burst({ key: `suit.${suit ?? 'S'}`, x: ev.x, y: ev.y, n: 4 + shake * 16, tints: [color, C.bone], speed: 160 + shake * 260, life: 0.5, size: 0.7, angle: ev.angle, spread: 1.5 });
         if (shake >= 0.4) {
-          fx.ghost(this.tex('px.rays'), ev.x, ev.y, color, 0.34, 0.3, shake * 2.1);
           this.ringOut(ev.x, ev.y, 60 + shake * 90, color, 'px.ring');
         }
         break;
@@ -391,7 +423,9 @@ class Renderer implements GameRenderer {
         break;
       case 'playerDied':
         this.alive = false;
-        fx.cut(this.tex('p.body'), p.x, p.y, 1.3, 1.3, 0);
+        this.punctuation.hit('Dead hand', [], motion);
+        fx.cut(this.tex('p.bare'), p.x, p.y, 1.3, 1.3, 0);
+        this.death.start(p.x, p.y, Math.cos(p.aim) < 0 ? 1 : -1, motion);
         fx.stain(p.x, p.y + 6, 1.8, C.redDark);
         this.splash(p.x, p.y, 40, [C.bone, C.boneDim, C.red], 340, 1.4);
         this.camera.shake(1);

@@ -10,26 +10,26 @@ Protect this in every decision.
 ## Combat
 - Player: hp in pips (start 6). 1s invulnerability after a hit. Dash with i-frames (2 charges, recharge in world time).
 - Sidearm autofires at the nearest enemy in world time (weak, constant). Hands are the real damage.
-- Hand of 7 cards (max 9) from a real 52-card deck. Draw 1 card per 0.55s world time. Empty draw pile reshuffles the discards.
+- Hand of 8 cards (max 9) from a real 52-card deck. Draw 1 card per 0.55s world time. Empty draw pile reshuffles the discards.
 - Select up to 5 cards, play them toward the cursor. Playing a hand forces a 0.22s burst of full-speed time.
-- Discard selected cards: 3 discard charges per room, +1 per 12 kills.
+- Discard selected cards: 4 discard charges per room, +1 per 8 kills.
 - "Best hand" key auto-selects the strongest hand available. No penalty; it keeps the game approachable.
 - Damage = (base chips + card chips + bonuses) x mult, x2 on crit. Numbers are meant to get silly by act 3.
 
 ### Hands (chips x mult at level 1; each Trick level adds the bracket)
 | Hand | Base | Attack |
 |---|---|---|
-| High Card | 8 x1 (+8,+1) | One thrown card, pierces 1 |
+| High Card | 6 x1 (+8,+1) | One thrown card, pierces 1 |
 | Pair | 12 x2 (+10,+1) | Two homing cards |
-| Two Pair | 20 x2 (+14,+1) | Four cards that ricochet between enemies |
-| Three of a Kind | 28 x3 (+16,+1) | Wide shotgun cone |
-| Straight | 32 x4 (+20,+2) | Rail beam across the arena, pierces everything |
-| Flush | 36 x4 (+18,+2) | Expanding nova around you, clears bullets |
-| Full House | 42 x4 (+22,+2) | Drops a House turret for 8s |
-| Four of a Kind | 60 x7 (+26,+3) | Four meteors on the target area |
-| Straight Flush | 100 x8 (+36,+4) | Sweeping beam for 2.5s |
-| Royal Flush | 140 x12 (+45,+5) | Everything on screen is hit, bullets wiped |
-| Five of a Kind | 120 x12 (+40,+4) | Black hole that drags enemies in, then bursts |
+| Two Pair | 24 x3 (+14,+1) | Four cards that ricochet between enemies |
+| Three of a Kind | 32 x4 (+16,+1) | Wide shotgun cone |
+| Straight | 44 x6 (+20,+2) | Rail beam across the arena, pierces everything |
+| Flush | 46 x6 (+18,+2) | Expanding nova around you, clears bullets |
+| Full House | 54 x7 (+22,+2) | Drops a House turret for 8s |
+| Four of a Kind | 70 x10 (+26,+3) | Four meteors on the target area |
+| Straight Flush | 120 x14 (+36,+4) | Sweeping beam for 2.5s |
+| Royal Flush | 160 x20 (+45,+5) | Everything on screen is hit, bullets wiped |
+| Five of a Kind | 150 x20 (+40,+4) | Black hole that drags enemies in, then bursts |
 
 Per-target damage is scaled per attack: see `HAND_SPECS`.
 

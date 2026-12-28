@@ -1,11 +1,8 @@
-// Perf probe: the real sim and renderer, held at 40+ enemies and 64+ bullets. ?print=1 ?table=1 ?still=1
-import type { Filter, Container } from 'pixi.js';
+// Perf probe: the real sim and renderer, held at 40+ enemies and 64+ bullets. ?still=1 ?gfx=low|high
 import { createRenderer } from '../src/render';
 import { newRun, enterNode, reachable } from '../src/run/run';
 import { api, createWorld, step } from '../src/sim/combat';
 import type { EnemyKind, FrameInput, MetaState, Settings } from '../src/shared/types';
-import { createPrintFilter } from './visual-print';
-import { paintTable } from './visual-tables';
 
 const params = new URLSearchParams(location.search);
 const meta: MetaState = { version: 1, markers: 0, perks: {}, characters: ['gunslinger'], stakes: {}, seenVices: [], runs: 0, wins: 0, bestAct: 1, bestHit: 0, daily: {}, tutorialDone: true };
@@ -16,18 +13,7 @@ const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 async function main(): Promise<void> {
   const renderer = await createRenderer(document.getElementById('stage')!, settings);
-  const inner = renderer as unknown as {
-    timeFilter: unknown; vignette: { visible: boolean }; scene: Container; slow: number; app: { renderer: unknown; stage: Container };
-    table: { root: Container; build(w: number, h: number, a: 1 | 2 | 3): void };
-  };
-  if (params.has('table')) inner.table.build = (w, h, a) => paintTable(inner.table.root, w, h, a);
-  const print = params.has('print') ? createPrintFilter() : null;
-  if (print) {
-    inner.timeFilter = null;
-    inner.vignette.visible = false;
-    inner.scene.filters = [print.filter as Filter];
-    print.uniforms.uTint.set([1, 0.72, 0.42, 0]);
-  }
+  const gl = (renderer as unknown as { app: { renderer: { gl: WebGL2RenderingContext } } }).app.renderer.gl;
   const run = newRun({ character: 'gunslinger', stake: 0, seed: 'PERF', daily: false, meta });
   const w = createWorld(run, enterNode(run, reachable(run)[0]!));
   renderer.setWorld(w);
@@ -49,7 +35,6 @@ async function main(): Promise<void> {
     }
   };
   const times = { sim: [] as number[], render: [] as number[], synced: [] as number[] };
-  const gl = (inner.app.renderer as { gl: WebGL2RenderingContext }).gl;
   const px = new Uint8Array(4);
   /** One frame. sync=true forces the (software) GPU to finish, as a relative fill-cost proxy. */
   const one = (sync: boolean): void => {
@@ -67,12 +52,6 @@ async function main(): Promise<void> {
     const events = w.events;
     w.events = [];
     const b = performance.now();
-    if (print) {
-      const p = renderer.worldToScreen(w.player.x, w.player.y);
-      print.uniforms.uState.set([inner.slow, 0, params.get('q') === '0' ? 0 : 1, w.time]);
-      print.uniforms.uFocus.set([p.x, p.y, 1600, 1]);
-      print.uniforms.uLamp.set([innerWidth / 2, innerHeight / 2, innerWidth * 0.46, innerHeight * 0.52]);
-    }
     renderer.frame(w, events, 1 / 60);
     const c = performance.now();
     times.sim.push(b - a);

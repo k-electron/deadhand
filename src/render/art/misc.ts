@@ -227,7 +227,7 @@ const particles: readonly ArtDef[] = [
     draw(c) {
       for (let i = 0; i < 48; i++) {
         const a = (i / 48) * Math.PI * 2;
-        c.stroke([Math.cos(a) * 128, Math.sin(a) * 128, Math.cos(a + 0.07) * 128, Math.sin(a + 0.07) * 128], 0xffffff, 2.6, { solid: true });
+        c.stroke([Math.cos(a) * 128, Math.sin(a) * 128, Math.cos(a + 0.06) * 128, Math.sin(a + 0.06) * 128], 0xffffff, 2, { solid: true });
       }
     },
   },
@@ -341,29 +341,31 @@ function stack(level: 1 | 2 | 3): ArtDef {
   return {
     key: `obs.${level}`, hw: 56, hh: 60,
     draw(c) {
-      const chip = (x: number, y: number, r: number, base: number, stripe: number): void => {
+      const chip = (x: number, y: number, r: number, base: number, stripe: number, top: boolean): void => {
         c.ellipse(x, y + 6, r, r * 0.62, base);
         c.box(x, y + 2.5, r * 2, 7, 0, base, { line: 0 });
         c.stroke([x - r, y, x - r, y + 6], C.ink, 2.4);
         c.stroke([x + r, y, x + r, y + 6], C.ink, 2.4);
         for (const k of [-0.6, 0, 0.6]) c.box(x + r * k, y + r * 0.62 * Math.sqrt(1 - k * k) + 2.4, 5, 6, 0, stripe, { line: 0, detail: true });
-        c.ellipse(x, y, r, r * 0.62, base);
+        // A mid-value lid keeps each pile a solid shape in the stopped print without out-shouting enemies.
+        c.ellipse(x, y, r, r * 0.62, base, top ? { line: 2.6, lineColor: 0x8a7d68 } : {});
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2;
           c.box(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.5, 6, 4.5, a, stripe, { line: 0, detail: true });
         }
-        c.ellipse(x, y, r * 0.52, r * 0.3, C.boneShade, { line: 1.4, detail: true });
+        c.ellipse(x, y, r * 0.52, r * 0.3, 0x50473d, { line: 1.4, detail: true });
       };
-      const cols: readonly [number, number][] = [[0x4d3f3c, C.boneDim], [0x6b6152, C.ink], [0x34423a, C.boneDim], [0x7a6438, C.ink]];
+      // Kept well under the enemies in value: cover should never be the brightest thing in the room.
+      const cols: readonly [number, number][] = [[0x342a29, 0x8a7d68], [0x4a4338, C.ink], [0x242e28, 0x8a7d68], [0x55462a, C.ink]];
       const piles: readonly [number, number, number, number][] = [[-19, -6, 6, 0], [18, -3, 5, 2], [0, 15, 4, 1]];
       piles.forEach(([x, y, n, col], p) => {
         const count = level === 3 ? n : level === 2 ? Math.ceil(n * 0.55) : p === 2 ? 2 : 1;
         for (let i = 0; i < count; i++) {
           const [base, stripe] = cols[(col + (i % 3 === 2 ? 3 : 0)) % cols.length];
-          chip(x + (c.rand() - 0.5) * 3.5, y + 14 - i * 7, 20, base, stripe);
+          chip(x + (c.rand() - 0.5) * 3.5, y + 14 - i * 7, 20, base, stripe, i === count - 1);
         }
       });
-      if (level < 3) for (const [x, y] of [[-36, 34], [34, 32], [6, 40]]) c.ellipse(x, y, 8, 4.5, 0x6b6152);
+      if (level < 3) for (const [x, y] of [[-36, 34], [34, 32], [6, 40]]) c.ellipse(x, y, 8, 4.5, 0x443d33);
     },
   };
 }

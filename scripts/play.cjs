@@ -24,7 +24,7 @@ const url = process.argv[3] || 'http://localhost:5180/';
   if (await screen() === 'map') { console.log('keyboard did not enter a node; using the action'); await p.evaluate((i) => window.deadhand.chooseNode(i), id); }
   await p.waitForTimeout(800); await shot('04-fight-start');
   const keys = ['d', 's', 'a', 'w'];
-  for (let i = 0; i < 24 && (await screen()) === 'combat'; i++) {
+  for (let i = 0; i < 11 && (await screen()) === 'combat'; i++) {
     const k = keys[i % 4];
     await p.keyboard.down(k); await p.waitForTimeout(700); await p.keyboard.up(k);
     const t = await p.evaluate(() => { const w = window.deadhand.world; if (!w) return null; const e = w.enemies.find((x) => !x.dead); return e ? { x: e.x, y: e.y } : null; });

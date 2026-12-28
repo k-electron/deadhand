@@ -86,7 +86,7 @@ function makeApi() {
     },
     blocked: () => false,
     hurtPlayer: () => false,
-    heal: unused, drawCards: unused, spawnShot: unused, spawnEffect: unused, explode: unused, nearestEnemy: unused, enemiesInRadius: unused,
+    heal: () => {}, drawCards: unused, spawnShot: unused, spawnEffect: unused, explode: unused, nearestEnemy: unused, enemiesInRadius: unused,
   };
   return { api, log };
 }

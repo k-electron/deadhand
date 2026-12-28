@@ -26,12 +26,12 @@ export function layoutObstacles(w: World): Obstacle[] {
 }
 
 const WEIGHT: Record<EnemyKind, number> = {
-  chip: 6, die: 3, croupier: 2.4, cherry: 1.8, bouncer: 1.4, cutpurse: 0.6, shark: 1.8, roulette: 1.2, ante: 1.3, shill: 1.1,
+  chip: 5, die: 2.6, croupier: 2.8, cherry: 1.8, bouncer: 1.4, cutpurse: 0.6, shark: 1.8, roulette: 1.2, ante: 1.3, shill: 1.1,
   collector: 1.2, cooler: 0.8,
 };
 /** Most of one kind in a single wave, so no wave turns into an unreadable pile. */
 const CAP: Partial<Record<EnemyKind, number>> = {
-  die: 6, croupier: 4, cherry: 5, bouncer: 2, cutpurse: 1, shark: 3, roulette: 2, ante: 2, shill: 1, collector: 2, cooler: 1,
+  die: 4, croupier: 4, cherry: 5, bouncer: 2, cutpurse: 1, shark: 3, roulette: 2, ante: 2, shill: 1, collector: 2, cooler: 1,
 };
 const ELITES: readonly EnemyKind[] = ['die', 'croupier', 'bouncer', 'shark', 'roulette', 'collector', 'ante'];
 const KINDS = Object.keys(ENEMY_STATS) as EnemyKind[];
@@ -39,12 +39,25 @@ const BOSSES: readonly BossKind[] = ['dealer', 'snakeEyes', 'house'];
 
 const unlocked = (w: World): EnemyKind[] => KINDS.filter((k) => ENEMY_STATS[k].depth <= w.depth);
 
+/** Dice are held back in the very first room, then let in a few at a time. */
+function capFor(w: World, kind: EnemyKind): number {
+  if (kind === 'die' && w.depth === 1) return w.wave === w.waves ? 1 : 0;
+  if (kind === 'die' && w.depth === 2) return 2;
+  return CAP[kind] ?? Infinity;
+}
+
 function compose(w: World, budget: number): EnemyKind[] {
   const out: EnemyKind[] = [];
   const counts: Partial<Record<EnemyKind, number>> = {};
   let left = budget;
+  // The last wave of the first room always brings its one die.
+  if (w.depth === 1 && w.wave === w.waves) {
+    out.push('die');
+    counts.die = 1;
+    left -= ENEMY_STATS.die.cost;
+  }
   while (left >= 1) {
-    const pool = unlocked(w).filter((k) => ENEMY_STATS[k].cost <= left && (counts[k] ?? 0) < (CAP[k] ?? Infinity));
+    const pool = unlocked(w).filter((k) => ENEMY_STATS[k].cost <= left && (counts[k] ?? 0) < capFor(w, k));
     const kind = weighted(w, pool.map((k) => [k, WEIGHT[k]] as const));
     counts[kind] = (counts[kind] ?? 0) + 1;
     left -= ENEMY_STATS[kind].cost;
@@ -61,7 +74,8 @@ function affixesFor(w: World): Affix[] {
 function spawnWave(w: World, api: CombatApi): void {
   w.wave++;
   const elite = w.kind === 'elite';
-  let budget = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * w.depth) * (1 + SCALE.countPerStake * w.run.stake);
+  const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * w.depth) * WAVES.actBudget[w.run.act - 1]!;
+  let budget = (WAVES.opening[w.depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
   if (elite) budget *= WAVES.eliteBudget;
   const before = living(w);
   // The second elite arrives with the second wave, deep enough into the run.
@@ -109,10 +123,12 @@ function bossRoom(w: World, api: CombatApi, dt: number): boolean {
     return true;
   }
   w.director.t = (w.director.t ?? 0) + dt;
-  if (w.director.t >= BOSS.addEvery) {
+  const late = Math.max(0, Math.ceil((w.time - BOSS.patience) / BOSS.addEvery[w.run.act - 1]!));
+  const count = BOSS.addCount[w.run.act - 1]! + late;
+  if (w.director.t >= BOSS.addEvery[w.run.act - 1]!) {
     w.director.t = 0;
-    if (w.enemies.filter((e) => !e.boss && !e.dead).length < BOSS.addCount) {
-      for (let i = 0; i < BOSS.addCount; i++) spawnAdd(w, api, w.run.act > 1 && i === 0 ? 'die' : 'chip', 16);
+    if (late > 0 || w.enemies.filter((e) => !e.boss && !e.dead).length < count) {
+      for (let i = 0; i < count; i++) spawnAdd(w, api, w.run.act > 1 && i === 0 ? 'die' : 'chip', 16);
     }
   }
   return false;
@@ -125,7 +141,7 @@ export const director: DirectorModule = {
     if (w.kind === 'boss') {
       w.waves = 1;
       spawnBoss(w, api);
-    } else w.waves = w.kind === 'elite' ? 3 : 3 + (w.depth >= 3 ? 1 : 0) + (w.depth >= 10 ? 1 : 0);
+    } else w.waves = WAVES.opening[w.depth - 1]?.[0] ?? (w.kind === 'elite' ? WAVES.eliteCount : WAVES.count);
   },
 
   update(w, api, dt) {
