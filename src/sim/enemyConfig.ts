@@ -6,7 +6,7 @@ interface EnemyStats { r: number; hp: number; speed: number; /** Threat points a
 export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   chip: { r: 13, hp: 18, speed: 128, cost: 1, depth: 1 },
   die: { r: 16, hp: 34, speed: 72, cost: 2, depth: 1 },
-  croupier: { r: 18, hp: 40, speed: 95, cost: 3, depth: 3 },
+  croupier: { r: 18, hp: 40, speed: 95, cost: 3, depth: 4 },
   cherry: { r: 16, hp: 26, speed: 112, cost: 2.5, depth: 3 },
   bouncer: { r: 28, hp: 60, speed: 62, cost: 5, depth: 4 },
   cutpurse: { r: 14, hp: 42, speed: 225, cost: 3, depth: 4 },
@@ -19,28 +19,43 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
 };
 
 export const SCALE = {
+  /** Multiplies the hp table: trash should outlast a thrown card or two, not a real hand. */
+  hpBase: 1.8,
   /** Trash hp growth per map row, and the extra step on entering a new act. */
-  hpPerDepth: 1.168,
+  hpPerDepth: 1.155,
   hpPerAct: 1.15,
   rowsPerAct: 7,
   hpPerStake: 0.1,
   countPerStake: 0.05,
+  /**
+   * How fast the floor moves (walking, rushing and bullets): at depth 1, what each row adds, and the ceiling.
+   * The first act is where it speeds up. Rushes get shorter as they get faster, so their telegraphed lanes keep their length.
+   */
+  tempoBase: 1,
+  tempoPerDepth: 0.05,
+  tempoMax: 1.31,
+  /** Windups are stretched this much on the first rows, while a new player is still learning to read them. */
+  windupStretch: [1.8, 1.6, 1.35, 1.2, 1.1],
   bulletPerStake: 0.025,
 };
 
 export const hpScale = (depth: number, stake: number): number =>
+  SCALE.hpBase *
   SCALE.hpPerDepth ** Math.max(0, depth - 1) *
   SCALE.hpPerAct ** Math.floor(Math.max(0, depth - 1) / SCALE.rowsPerAct) *
   (1 + SCALE.hpPerStake * stake);
+
+export const tempo = (depth: number): number => Math.min(SCALE.tempoMax, SCALE.tempoBase + SCALE.tempoPerDepth * Math.max(0, depth - 1));
+export const windupStretch = (depth: number): number => SCALE.windupStretch[Math.max(0, depth - 1)] ?? 1;
 
 export const bulletScale = (stake: number): number => 1 + SCALE.bulletPerStake * stake;
 
 /** Boss hp is set per act rather than by depth; only stakes raise it. */
 export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number }> = {
-  dealer: { r: 46, hp: 8500, speed: 80 },
+  dealer: { r: 46, hp: 8000, speed: 80 },
   /** Per die. */
-  snakeEyes: { r: 40, hp: 14000, speed: 90 },
-  house: { r: 64, hp: 65000, speed: 45 },
+  snakeEyes: { r: 40, hp: 42000, speed: 90 },
+  house: { r: 64, hp: 140000, speed: 45 },
 };
 
 export const AFFIXES: readonly Affix[] = ['swift', 'armoured', 'splitting', 'vampiric', 'volatile'];
@@ -53,7 +68,8 @@ export const AI = {
   contact: 1,
   /** Chase aim-point wobble so swarms do not form a queue. */
   chaseOffset: 70,
-  elite: { hp: 6, r: 1.3 },
+  /** Hp multiplier by act. */
+  elite: { hp: [3, 8, 9], r: 1.3 },
   swift: 1.45,
   splitChips: 3,
   gold: { chance: 0.25, purse: [10, 14] as const, elite: [4, 8] as const, boss: 30, bossPerAct: 10 },
@@ -81,27 +97,45 @@ export const BOSS = {
   introIdle: 1.2,
   /** Idle and recovery are multiplied by this in each successive phase. */
   phaseHaste: [1, 0.85, 0.7],
-  idle: 0.5,
-  recover: 1.1,
+  /** Per boss: the Dealer is the first one anybody meets, so it leaves long gaps between its deals. */
+  idle: { dealer: 1.4, snakeEyes: 0.3, house: 0.3 },
+  recover: { dealer: 1.4, snakeEyes: 0.7, house: 0.7 },
+  /** Speed of the Dealer's cards, in place of the floor's tempo. */
+  dealerTempo: 0.85,
   phaseRecover: 2,
   phases: [0.66, 0.33],
   maxAdds: 8,
-  addEvery: 11,
-  addCount: 4,
+  /**
+   * World seconds before a boss loses patience. After that every delivery of staff comes on top of the last,
+   * one bigger each time, so a room nobody can finish does not go on for ever.
+   */
+  patience: 150,
+  /** By act. */
+  addEvery: [18, 8, 8],
+  addCount: [2, 4, 4],
+  /** Health the Dealer hands back each time it changes its game: the first boss forgives a mistake or two. */
+  dealerHeal: 3,
   rule: { duration: 10, cooldown: 9 },
   snake: { signatureChance: 0.18, signatureEvery: 5, secondPhase: 0.5, enrageHaste: 0.6 },
 };
 
 export const WAVES = {
   maxAlive: 90,
+  /** Waves in a room. */
+  count: 5,
+  eliteCount: 5,
+  /** The first act's rows are an on-ramp: [waves, threat budget] by depth, in place of the figures below. */
+  opening: [[2, 7], [2, 7], [3, 8], [3, 11], [4, 12], [4, 15]],
   /** Threat points per wave: base + perDepth * depth. */
-  budget: 14,
-  budgetPerDepth: 1.0,
-  maxBudget: 30,
-  eliteBudget: 0.55,
+  budget: 20,
+  budgetPerDepth: 1.25,
+  maxBudget: 35,
+  /** Act 2 is where a run is meant to be tested hardest. */
+  actBudget: [1.15, 1.25, 1.05] as const,
+  eliteBudget: 0.75,
   /** Next wave once this fraction of the last is left (and a short breather has passed), or after timeout. */
-  remain: 0.3,
-  breather: 1.2,
+  remain: 0.15,
+  breather: 2,
   timeout: 15,
   firstDelay: 0.3,
   /** Waves close in from this far around the player, so shots cross. */

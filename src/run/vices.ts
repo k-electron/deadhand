@@ -328,8 +328,8 @@ const RARE: Vice[] = [
       }
     },
   }),
-  vice('revolving_door', 'Revolving Door', 'rare', 'door', 'After you play a hand, draw 1 card for each card that scored.', {
-    handPlayed(w, api, score) { api.drawCards(w, score.scoring.length); },
+  vice('revolving_door', 'Revolving Door', 'rare', 'door', 'After you play a hand, draw 1 card for each scoring card past the first.', {
+    handPlayed(w, api, score) { api.drawCards(w, score.scoring.length - 1); },
   }),
   vice('death_mark', 'Marked for Death', 'rare', 'skull', 'x0.5 more mult for each heart of health you are missing.', {
     score(c) { if (c.world) c.mult *= 1 + 0.5 * Math.max(0, c.world.player.maxHp - c.world.player.hp); },
