@@ -1,5 +1,5 @@
 import type { Affix, BossKind, EnemyKind, Obstacle, Vec, World } from '../shared/types';
-import { int, pick, shuffle, weighted } from '../shared/rng';
+import { int, pick, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
 import { AFFIXES, AI, BOSS, BOSS_STATS, ENEMY_STATS, SCALE, WAVES } from './enemyConfig';
 import { clearRule, living, spawnAdd, spawnPoint, stepBlasts } from './bosses';
@@ -70,9 +70,14 @@ function spawnWave(w: World, api: CombatApi): void {
     spawnAdd(w, api, kind, ENEMY_STATS[kind].r * AI.elite.r, undefined, affixesFor(w));
   }
   let anchor: Vec | undefined;
+  const turn = range(w, 0, Math.PI * 2);
   compose(w, budget).slice(0, WAVES.maxAlive - living(w)).forEach((kind, i) => {
-    // Arrive in knots of four rather than evenly sprinkled.
-    if (i % 4 === 0) anchor = spawnPoint(w, 30);
+    // Knots of four, each on its own side of the player.
+    if (i % 4 === 0) {
+      const a = turn + (i / 4) * 2.4;
+      const r = range(w, ...WAVES.ring);
+      anchor = spawnPoint(w, 30, { x: w.player.x + Math.cos(a) * r, y: w.player.y + Math.sin(a) * r }, 70);
+    }
     spawnAdd(w, api, kind, ENEMY_STATS[kind].r, anchor);
   });
   w.director.last = living(w) - before;
@@ -115,7 +120,7 @@ function bossRoom(w: World, api: CombatApi, dt: number): boolean {
 
 export const director: DirectorModule = {
   start(w, api) {
-    w.director = { t: 0, last: 0 };
+    w.director = { t: 0, last: 0, purse: int(w, ...AI.gold.purse) };
     w.wave = 0;
     if (w.kind === 'boss') {
       w.waves = 1;

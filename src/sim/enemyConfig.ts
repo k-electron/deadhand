@@ -20,8 +20,8 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
 
 export const SCALE = {
   /** Trash hp growth per map row, and the extra step on entering a new act. */
-  hpPerDepth: 1.16,
-  hpPerAct: 1.35,
+  hpPerDepth: 1.168,
+  hpPerAct: 1.15,
   rowsPerAct: 7,
   hpPerStake: 0.1,
   countPerStake: 0.05,
@@ -37,10 +37,10 @@ export const bulletScale = (stake: number): number => 1 + SCALE.bulletPerStake *
 
 /** Boss hp is set per act rather than by depth; only stakes raise it. */
 export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number }> = {
-  dealer: { r: 46, hp: 3200, speed: 80 },
+  dealer: { r: 46, hp: 8500, speed: 80 },
   /** Per die. */
-  snakeEyes: { r: 40, hp: 5500, speed: 90 },
-  house: { r: 64, hp: 32000, speed: 45 },
+  snakeEyes: { r: 40, hp: 14000, speed: 90 },
+  house: { r: 64, hp: 65000, speed: 45 },
 };
 
 export const AFFIXES: readonly Affix[] = ['swift', 'armoured', 'splitting', 'vampiric', 'volatile'];
@@ -56,33 +56,38 @@ export const AI = {
   elite: { hp: 6, r: 1.3 },
   swift: 1.45,
   splitChips: 3,
+  gold: { chance: 0.25, purse: [10, 14] as const, elite: [4, 8] as const, boss: 30, bossPerAct: 10 },
   vampiric: { range: 300, healPerSecond: 0.02 },
   volatile: { delay: 0.6, radius: 110 },
-  die: { trigger: 290, windup: 0.65, dash: 0.45, dashSpeed: 560, recover: 0.8 },
-  croupier: { near: 260, far: 420, cooldown: 1.6, windup: 0.6, recover: 0.5, cards: 3, spread: 0.26, speed: 150, r: 9 },
-  cherry: { trigger: 75, fuse: 0.65, ring: 14, ringSpeed: 165 },
-  bouncer: { trigger: 340, windup: 0.85, charge: 0.9, chargeSpeed: 440, recover: 1, wallStun: 1.8 },
+  /** Cooldowns are multiplied by this: eager from the start, relentless deeper in. */
+  haste: { start: 1.05, perDepth: 0.025, floor: 0.65 },
+  /** Most seconds of player movement a chaser cuts ahead by. */
+  chaseLead: 0.6,
+  chip: { pounce: 130, windup: 0.3, lunge: 0.26, lungeSpeed: 430, cooldown: 1.4 },
+  die: { trigger: 340, windup: 0.6, dash: 0.55, dashSpeed: 600, recover: 0.6, pips: 4, pipSpeed: 180, doubleFrom: 8 },
+  croupier: { near: 250, far: 400, cooldown: 1.2, windup: 0.6, recover: 0.4, cards: 5, spread: 0.2, speed: 185, r: 9 },
+  cherry: { trigger: 90, fuse: 0.55, ring: 16, ringSpeed: 185 },
+  bouncer: { trigger: 440, windup: 0.75, charge: 0.9, chargeSpeed: 500, recover: 0.8, wallStun: 1.6, slam: 14, slamSpeed: 165 },
   cutpurse: { steal: 10, stealPerAct: 6, fleeSpeed: 200, fleeFor: 8 },
-  shark: { orbit: 215, orbitFor: 2.2, windup: 0.6, lunge: 0.42, lungeSpeed: 540, recover: 0.9 },
-  roulette: { idle: 1.2, windup: 0.8, fire: 2.6, recover: 1.6, arms: 3, interval: 0.17, turn: 1.3, speed: 145 },
-  shill: { aura: 170, keep: 330 },
-  collector: { keep: 470, cooldown: 1.4, aim: 0.85, lock: 0.25, recover: 1.6, speed: 700, r: 9 },
-  ante: { cooldown: 3, windup: 0.7, recover: 0.8, ring: 8, ringSpeed: 140, chips: 4 },
-  cooler: { aura: 190, keep: 130 },
+  shark: { orbit: 215, orbitFor: 1.5, windup: 0.55, lunge: 0.48, lungeSpeed: 580, recover: 0.6, wake: 190 },
+  roulette: { idle: 0.8, windup: 0.8, fire: 3, recover: 1.1, arms: 4, interval: 0.15, turn: 1.15, speed: 165 },
+  shill: { aura: 170, keep: 330, cooldown: 2.4, windup: 0.6, speed: 200 },
+  collector: { keep: 440, cooldown: 0.9, aim: 0.8, lock: 0.22, recover: 1.1, speed: 700, r: 9 },
+  ante: { cooldown: 2.2, windup: 0.7, recover: 0.6, ring: 12, ringSpeed: 160, chips: 4 },
+  cooler: { aura: 190, keep: 130, cooldown: 2.6, windup: 0.6, speed: 150 },
 };
 
 export const BOSS = {
-  telegraph: 0.8,
   introIdle: 1.2,
   /** Idle and recovery are multiplied by this in each successive phase. */
   phaseHaste: [1, 0.85, 0.7],
-  idle: 0.9,
-  recover: 1.5,
+  idle: 0.5,
+  recover: 1.1,
   phaseRecover: 2,
   phases: [0.66, 0.33],
   maxAdds: 8,
-  addEvery: 16,
-  addCount: 3,
+  addEvery: 11,
+  addCount: 4,
   rule: { duration: 10, cooldown: 9 },
   snake: { signatureChance: 0.18, signatureEvery: 5, secondPhase: 0.5, enrageHaste: 0.6 },
 };
@@ -90,13 +95,15 @@ export const BOSS = {
 export const WAVES = {
   maxAlive: 90,
   /** Threat points per wave: base + perDepth * depth. */
-  budget: 13,
-  budgetPerDepth: 2,
-  maxBudget: 48,
+  budget: 14,
+  budgetPerDepth: 1.0,
+  maxBudget: 30,
   eliteBudget: 0.55,
   /** Next wave once this fraction of the last is left (and a short breather has passed), or after timeout. */
-  remain: 0.2,
-  breather: 1.5,
-  timeout: 22,
+  remain: 0.3,
+  breather: 1.2,
+  timeout: 15,
   firstDelay: 0.3,
+  /** Waves close in from this far around the player, so shots cross. */
+  ring: [280, 480] as const,
 };

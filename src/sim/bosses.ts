@@ -16,6 +16,14 @@ export const angleTo = (a: Vec, b: Vec): number => Math.atan2(b.y - a.y, b.x - a
 /** What enemies go after: a decoy if one is standing, else the player. */
 export const target = (w: World): Vec => w.effects.find((f) => f.kind === 'decoy' && !f.dead) ?? w.player;
 
+/** Where the target will be when something moving at `speed` gets there; `k` scales the guess. */
+export function lead(w: World, from: Vec, speed: number, k = 1): Vec {
+  const goal = target(w);
+  if (goal !== w.player) return goal;
+  const t = Math.min(1.2, dist(from, goal) / speed) * k;
+  return { x: clamp(goal.x + w.player.vx * t, 0, w.arena.w), y: clamp(goal.y + w.player.vy * t, 0, w.arena.h) };
+}
+
 export function enter(e: Enemy, state: string, len: number): void {
   e.state = state;
   e.stateT = len;
@@ -194,6 +202,7 @@ function volleys(e: Enemy, interval: number, count: number, fn: (k: number) => v
 }
 
 const aimed = (w: World, e: Enemy): number => (e.angle = angleTo(e, target(w)));
+const led = (w: World, e: Enemy, speed: number, k = 1): number => (e.angle = angleTo(e, lead(w, e, speed, k)));
 const phase = (e: Enemy): number => e.data.phase ?? 0;
 
 function dealLine(c: Ctx, dir: number, distance: number, count: number, spacing: number): void {
@@ -212,13 +221,17 @@ function dealLine(c: Ctx, dir: number, distance: number, count: number, spacing:
 
 const DEALER: Record<string, Pattern> = {
   fan: {
-    name: 'dealer:fan', windup: 0.7, fire: 1.8,
-    tick: ({ w, api, e }) => volleys(e, 0.55, 3 + (phase(e) > 1 ? 1 : 0), (k) =>
-      fan(w, api, e, aimed(w, e) + (k % 2 ? 0.1 : -0.1), 9, 0.2, 172)),
+    name: 'dealer:fan', windup: 0.7, fire: 2.2,
+    tick: ({ w, api, e }) => volleys(e, 0.42, 4 + phase(e), (k) =>
+      fan(w, api, e, k % 2 ? led(w, e, 200) : aimed(w, e) + 0.1, 11, 0.18, 200)),
   },
   rings: {
-    name: 'dealer:rings', windup: 0.8, fire: 2.5,
-    tick: ({ w, api, e }) => volleys(e, 0.6, 4, (k) => ring(w, api, e, 18 + phase(e) * 2, 148, e.angle + (k % 2) * (Math.PI / (18 + phase(e) * 2)), 'card')),
+    name: 'dealer:rings', windup: 0.8, fire: 2.6,
+    tick: ({ w, api, e }) => volleys(e, 0.45, 5, (k) => {
+      const n = 22 + phase(e) * 3;
+      ring(w, api, e, n, 165, e.angle + (k % 2) * (Math.PI / n), 'card');
+      if (k % 2) fan(w, api, e, angleTo(e, lead(w, e, 250)), 3, 0.09, 250);
+    }),
   },
   dealt: {
     name: 'dealer:dealt', windup: 0.8, fire: 2.4,
@@ -229,10 +242,13 @@ const DEALER: Record<string, Pattern> = {
     tick: (c) => {
       const { w, e } = c;
       const dir = Math.atan2(e.data.ty! - e.y, e.data.tx! - e.x);
-      volleys(e, 0.35, 1 + Math.min(phase(e), 1), (k) => dealLine(c, dir, 90 + k * 70, 9, 62));
-      if (e.data.clock! >= 1.4 && e.data.hung! > 0) {
+      volleys(e, 0.3, 2 + Math.min(phase(e), 1), (k) => dealLine(c, dir, 90 + k * 70, 11, 60));
+      if (e.data.clock! >= 1.3 && e.data.hung! > 0) {
+        const at = lead(w, e, 270, 0.8);
+        e.data.tx = at.x;
+        e.data.ty = at.y;
         w.events.push({ t: 'telegraph', x: e.data.tx!, y: e.data.ty!, kind: 'collect' });
-        launch(w, e, (b) => Math.atan2(e.data.ty! - b.y, e.data.tx! - b.x), 235);
+        launch(w, e, (b) => Math.atan2(e.data.ty! - b.y, e.data.tx! - b.x), 260);
       }
     },
   },
@@ -246,10 +262,11 @@ const DEALER: Record<string, Pattern> = {
     name: 'dealer:riffle', windup: 0.8, fire: 2.4,
     start: ({ w, e }) => void aimed(w, e),
     // Two streams close in from both flanks; the wedge between them is the safe place.
-    tick: ({ w, api, e }) => volleys(e, 0.12, 20, (k) => {
-      const spread = 1.5 - (k / 20) * 1.1;
-      shoot(w, api, e.x, e.y, e.angle - spread, 185, 'card', 8);
-      shoot(w, api, e.x, e.y, e.angle + spread, 185, 'card', 8);
+    tick: ({ w, api, e }) => volleys(e, 0.09, 26, (k) => {
+      const spread = 1.5 - (k / 26) * 1.15;
+      shoot(w, api, e.x, e.y, e.angle - spread, 210, 'card', 8);
+      shoot(w, api, e.x, e.y, e.angle + spread, 210, 'card', 8);
+      if (k % 7 === 6) shoot(w, api, e.x, e.y, e.angle, 190, 'card', 8);
     }),
   },
 };
@@ -263,37 +280,37 @@ function spiral(c: Ctx, arms: number, interval: number, count: number, turn: num
 
 const DIE: Record<string, Pattern> = {
   f1: {
-    name: 'snakeEyes:bite', windup: 0.8, fire: 1.4,
-    tick: ({ w, api, e }) => volleys(e, 0.12, 10, (k) => void shoot(w, api, e.x, e.y, aimed(w, e) + Math.sin(k * 1.1) * 0.22, 205, 'shard')),
+    name: 'snakeEyes:bite', windup: 0.7, fire: 1.6,
+    tick: ({ w, api, e }) => volleys(e, 0.09, 16, (k) => void shoot(w, api, e.x, e.y, (k % 2 ? led(w, e, 240) : aimed(w, e)) + Math.sin(k * 1.1) * 0.18, 240, 'shard')),
   },
   f2: { name: 'snakeEyes:dash', windup: 0.7, fire: 0.45, dashes: 2 },
   f3: {
     name: 'snakeEyes:trips', windup: 0.75, fire: 1.7,
-    tick: ({ w, api, e }) => volleys(e, 0.55, 3, () => {
-      const a = aimed(w, e);
-      for (const side of [-0.6, 0, 0.6]) fan(w, api, e, a + side, 3, 0.11, 175, 'shard', 7);
+    tick: ({ w, api, e }) => volleys(e, 0.4, 4, (k) => {
+      const a = k % 2 ? led(w, e, 200) : aimed(w, e);
+      for (const side of [-0.55, 0, 0.55]) fan(w, api, e, a + side, 4, 0.1, 200, 'shard', 7);
     }),
   },
   f4: {
     name: 'snakeEyes:cross', windup: 0.8, fire: 2.2,
-    tick: (c) => spiral(c, 4, 0.18, 11 + phase(c.e), c.e.id % 2 ? 0.13 : -0.13, 160, 'pellet'),
+    tick: (c) => spiral(c, 5, 0.14, 15 + phase(c.e), c.e.id % 2 ? 0.12 : -0.12, 175, 'pellet'),
   },
   f5: {
     name: 'snakeEyes:five', windup: 0.8, fire: 1.8,
-    tick: ({ w, api, e }) => volleys(e, 0.7, 2 + (phase(e) > 0 ? 1 : 0), (k) => {
-      const g = e.angle + k * 0.6;
-      ring(w, api, e, 22, 150, k * 0.14, 'pellet', [g, g + Math.PI], 0.9);
+    tick: ({ w, api, e }) => volleys(e, 0.5, 3 + (phase(e) > 0 ? 1 : 0), (k) => {
+      const g = e.angle + k * 0.5;
+      ring(w, api, e, 26, 170, k * 0.12, 'pellet', [g, g + Math.PI], 0.8);
     }),
   },
   f6: {
     name: 'snakeEyes:boxcars', windup: 0.9, fire: 2.2,
-    tick: (c) => spiral(c, 6, 0.3, 7, c.e.id % 2 ? 0.21 : -0.21, 140, 'shard'),
+    tick: (c) => spiral(c, 7, 0.22, 10, c.e.id % 2 ? 0.19 : -0.19, 160, 'shard'),
   },
   snake: {
     name: 'snakeEyes:snake', windup: 1.1, fire: 3,
     start: ({ w, e }) => void aimed(w, e),
     // Rings with one slowly turning doorway, which begins on the player's side.
-    tick: ({ w, api, e }) => volleys(e, 0.7, 4, (k) => ring(w, api, e, 30, 135, 0, 'shard', [e.angle + k * (e.id % 2 ? 0.35 : -0.35)], 1)),
+    tick: ({ w, api, e }) => volleys(e, 0.55, 5, (k) => ring(w, api, e, 34, 155, 0, 'shard', [e.angle + k * (e.id % 2 ? 0.35 : -0.35)], 1)),
   },
 };
 
@@ -361,11 +378,18 @@ const HOUSE: Record<string, Pattern> = {
     start: ({ w, e }) => {
       e.data.turn = chance(w, 0.5) ? 1 : -1;
     },
-    tick: (c) => spiral(c, 4 + (phase(c.e) > 1 ? 1 : 0), 0.17, 17, c.e.data.turn! * 0.16, 155, 'pellet'),
+    tick: (c) => {
+      const { w, api, e } = c;
+      spiral(c, 5 + phase(e), 0.14, 21, e.data.turn! * 0.14, 175, 'pellet');
+      if (e.data.step! % 6 === 3 && e.data.shot !== e.data.step) {
+        e.data.shot = e.data.step!;
+        fan(w, api, e, angleTo(e, lead(w, e, 250)), 3, 0.1, 250);
+      }
+    },
   },
   shuffle: {
     name: 'house:shuffle', windup: 0.8, fire: 2,
-    tick: ({ w, api, e }) => volleys(e, 0.55, 3, (k) => fan(w, api, e, aimed(w, e) + (k % 2 ? 0.095 : -0.095), 13, 0.19, 178)),
+    tick: ({ w, api, e }) => volleys(e, 0.4, 5, (k) => fan(w, api, e, k % 2 ? led(w, e, 210) : aimed(w, e) + 0.09, 15, 0.175, 210)),
   },
   wall: {
     name: 'house:wall', windup: 1, fire: 3.8,
@@ -377,11 +401,12 @@ const HOUSE: Record<string, Pattern> = {
     },
     tick: (c) => {
       const { w, e } = c;
-      volleys(e, 1.3, 3, () => {
+      volleys(e, 1.1, 3, () => {
         const len = e.data.side! < 2 ? w.arena.h : w.arena.w;
         // The doorway only shifts as far as the player can run between walls.
         e.data.gap = clamp(e.data.gap! + range(w, -210, 210), 100, len - 100);
         wall(c, e.data.side as Side, e.data.gap);
+        if (phase(e) > 0) fan(w, c.api, e, angleTo(e, lead(w, e, 230)), 5, 0.14, 230);
       });
     },
   },
@@ -422,7 +447,7 @@ const HOUSE: Record<string, Pattern> = {
         ring(w, api, e, 34, 130, 0, 'card', [g, g + Math.PI], 0.8);
         e.data.rings = k + 1;
       }
-      spiral(c, 2, 0.14, 22, 0.29, 185, 'pellet');
+      spiral(c, 3, 0.12, 27, 0.27, 200, 'pellet');
     },
     start: ({ e }) => {
       e.data.rings = 0;
@@ -443,6 +468,8 @@ export function initBoss(w: World, e: Enemy): void {
   e.maxHp = e.hp = Math.round(s.hp * (1 + SCALE.hpPerStake * w.run.stake));
   e.data.phase = 0;
   e.data.ruleCd = 7;
+  // Split between the two dice.
+  e.gold = Math.round((AI.gold.boss + AI.gold.bossPerAct * w.run.act) / (e.kind === 'snakeEyes' ? 2 : 1));
   enter(e, 'spawn', AI.spawnT);
 }
 
@@ -548,7 +575,10 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     stop(e);
     const p = patternOf(e);
     // Aim follows the player, then holds still for the last moment so it can be sidestepped.
-    if (e.stateT > 0.25) aimed(w, e);
+    if (e.stateT > 0.2) {
+      if (p.dashes) led(w, e, 520);
+      else aimed(w, e);
+    }
     if (e.stateT > 0) return;
     e.data.clock = 0;
     e.data.step = 0;
