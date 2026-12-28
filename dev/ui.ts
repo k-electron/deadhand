@@ -158,7 +158,7 @@ function startCombat(): void {
 }
 
 const game: GameController = {
-  screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, pick,
+  screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice: signal(null), pick,
   goto(id) { pick.value = null; paused.value = false; show({ id }); },
   startRun(o) { note(`startRun ${JSON.stringify(o)}`); run.value = runApi.newRun({ ...o, seed: o.seed ?? 'HARNESS', daily: !!o.daily, meta: meta.value }); rev.value++; show({ id: 'map' }); },
   continueRun() { show({ id: 'map' }); },
