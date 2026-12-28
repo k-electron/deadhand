@@ -7,7 +7,9 @@ import { heartDamage, HEARTS_THROWN } from '../../run/vices';
 import type { HandScore, World } from '../../shared/types';
 import { CardBack, CardFace, cardLabel } from '../card';
 import { useUi } from '../context';
-import { HAND_DOES, SUIT_WORDS, suitsOf } from '../disclose';
+import { HAND_DOES, SUIT_WORDS } from '../../codex';
+import { Say } from '../describe';
+import { suitsOf } from '../disclose';
 import { Cut } from '../glyphs';
 import { useHintMode } from '../hints/prefs';
 import { Icon, SuitIcon } from '../icons';
@@ -128,6 +130,9 @@ function sumUp(w: World, score: HandScore) {
   };
 }
 
+/** The Codex entry behind each suit's word. */
+const SUIT_TERM = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' } as const;
+
 const factor = (f: number, i: number): string => (i === 0 ? `${Math.round(f * 100)}%` : String(Math.round(f * 100) / 100));
 
 export function Preview() {
@@ -157,37 +162,38 @@ export function Preview() {
       role="status"
       aria-label={`${s.spec.name}, level ${level}: ${num(score.chips)} chips times ${num(score.mult)}, times ${s.factors.map(factor).join(', times ')}, is ${num(s.hit)} damage a hit, ${s.spec.hits} ${s.spec.unit}${s.bite ? ` and ${HOLE_BITES} pulls of ${num(s.bite)}` : ''}. ${critChance}% to crit for ${num(s.crit)}${s.hearts ? `. Plus ${HEARTS_THROWN} hearts of ${num(s.hearts)}` : ''}${score.repeat ? `. A High Card straight after a High Card: ${Math.round(score.repeat * 100)}%` : ''}${banned ? '. Banned by the House' : ''}`}
     >
+      {/* The words here lie over the table and take no pointer: describe.tsx finds them by where they are. */}
       <div class="preview-name" aria-hidden="true">
         {teach ? <span class="preview-title"><Cut text={s.spec.name} /><span class="does">{HAND_DOES[score.type]}</span></span> : <Cut text={s.spec.name} />}
         <small>
-          {banned ? 'Banned by the House' : (
+          {banned ? <Say text="[house-rule|Banned by the House]" /> : (
             <>
-              {score.repeat ? <b class="repeat">High Card again: {Math.round(score.repeat * 100)}% · </b> : null}
+              {score.repeat ? <b class="repeat"><Say text="[high-card-repeat|High Card again]" />: {Math.round(score.repeat * 100)}% · </b> : null}
               {teach ? (
                 <>
-                  {level > 1 ? `Lv ${level} · ` : ''}
-                  {suitsOf(score.scoring).map((suit) => <span key={suit} class="suit-word"><SuitIcon suit={suit} />{SUIT_WORDS[suit]}</span>)}
+                  {level > 1 ? <><Say text="[hand-level|Lv]" quiet /> {level} · </> : ''}
+                  {suitsOf(score.scoring).map((suit) => <span key={suit} class="suit-word term" data-term={SUIT_TERM[suit]}><SuitIcon suit={suit} />{SUIT_WORDS[suit]}</span>)}
                 </>
               ) : (
                 <>
-                  Lv {level} · crit {critChance}%: {num(s.crit)}
-                  {score.gold > 0 && ` · +${score.gold} gold`}
-                  {score.blood > 0 && ` · +${score.blood} blood`}
+                  <Say text="[hand-level|Lv]" quiet /> {level} · <Say text="[crit]" quiet /> {critChance}%: {num(s.crit)}
+                  {score.gold > 0 && <> · +{score.gold} <Say text="[gold]" quiet /></>}
+                  {score.blood > 0 && <> · +{score.blood} <Say text="[blood]" quiet /></>}
                 </>
               )}
-              {!teach && s.burn > 0 && ` · burns +${num(s.burn)}`}
+              {!teach && s.burn > 0 && <> · <Say text="[burn|burns]" quiet /> +{num(s.burn)}</>}
               {s.hearts > 0 && ` · ${HEARTS_THROWN} hearts × ${num(s.hearts)}`}
             </>
           )}
         </small>
       </div>
       <div class="preview-sum" aria-hidden="true">
-        <span class="chips"><Cut text={num(score.chips)} />{teach && <small>chips</small>}</span>
+        <span class="chips" data-term="chips"><Cut text={num(score.chips)} />{teach && <small><Say text="[chips]" quiet /></small>}</span>
         <Cut text="×" class="times" />
-        <span class="mult"><Cut text={num(score.mult)} />{teach && <small>mult</small>}</span>
-        <span class="share">{s.factors.map((f, i) => `× ${factor(f, i)}`).join(' ')}{teach && <small>each hit</small>}</span>
+        <span class="mult" data-term="mult"><Cut text={num(score.mult)} />{teach && <small><Say text="[mult]" quiet /></small>}</span>
+        <span class="share" data-term="each-hit">{s.factors.map((f, i) => `× ${factor(f, i)}`).join(' ')}{teach && <small><Say text="[each-hit|each hit]" quiet /></small>}</span>
         {teach && <span class="equals">=</span>}
-        <span class="total"><b><Cut text={num(s.hit)} /></b><em>{teach ? 'damage ' : ''}{s.times}</em></span>
+        <span class="total" data-term="damage"><b><Cut text={num(s.hit)} /></b><em>{teach ? 'damage ' : ''}{s.times}</em></span>
       </div>
     </div>
   );

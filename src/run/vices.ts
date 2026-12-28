@@ -64,49 +64,49 @@ const waltzed = new WeakMap<World, Set<number>>();
 // ---------- Simple scoring (common) ----------
 
 const COMMON: Vice[] = [
-  vice('knuckles', 'Brass Knuckles', 'common', 'fist', 'Pairs and Two Pairs get +8 mult.', {
+  vice('knuckles', 'Brass Knuckles', 'common', 'fist', '[pair|Pairs] and [two-pair|Two Pairs] get +8 [mult].', {
     score(c) { if (c.type === 'pair' || c.type === 'twoPair') c.mult += 8; },
   }),
-  vice('sawed_off', 'Double Barrel', 'common', 'shell', 'Three of a Kind and Full House get +60 chips and +3 mult.', {
+  vice('sawed_off', 'Double Barrel', 'common', 'shell', '[three-of-a-kind|Three of a Kind] and [full-house|Full House] get +60 [chips] and +3 mult.', {
     score(c) { if (c.type === 'three' || c.type === 'fullHouse') { c.chips += 60; c.mult += 3; } },
   }),
-  vice('razor', 'Straight Razor', 'common', 'knife', 'Straights and Flushes get +50 chips and +5 mult.', {
+  vice('razor', 'Straight Razor', 'common', 'knife', '[straight|Straights] and [flush|Flushes] get +50 [chips] and +5 mult.', {
     score(c) { if (c.type === 'straight' || c.type === 'flush') { c.chips += 50; c.mult += 5; } },
   }),
-  vice('rotgut', 'Rotgut', 'common', 'bottle', '+5 mult on every hand.', {
+  vice('rotgut', 'Rotgut', 'common', 'bottle', '+5 [mult] on every hand.', {
     score(c) { c.mult += 5; },
   }),
-  vice('gravedigger', 'The Gravedigger', 'common', 'S', 'Each scoring Spade gives +4 mult.', {
+  vice('gravedigger', 'The Gravedigger', 'common', 'S', 'Each [scoring] [spades|Spade] gives +4 [mult].', {
     score(c) { c.mult += 4 * suited(c, 'S'); },
   }),
-  vice('sweetheart', 'Sweetheart Deal', 'common', 'H', 'Each scoring Heart gives +30 chips.', {
+  vice('sweetheart', 'Sweetheart Deal', 'common', 'H', 'Each [scoring] [hearts|Heart] gives +30 [chips].', {
     score(c) { c.chips += 30 * suited(c, 'H'); },
   }),
-  vice('pawned_ring', 'Pawned Ring', 'common', 'D', 'Each scoring Diamond gives +20 chips and +1 gold.', {
+  vice('pawned_ring', 'Pawned Ring', 'common', 'D', 'Each [scoring] [diamonds|Diamond] gives +20 [chips] and +1 gold.', {
     score(c) { const n = suited(c, 'D'); c.chips += 20 * n; c.gold += n; },
   }),
-  vice('nightstick', 'Nightstick', 'common', 'C', 'Each scoring Club gives +4 mult.', {
+  vice('nightstick', 'Nightstick', 'common', 'C', 'Each [scoring] [clubs|Club] gives +4 [mult].', {
     score(c) { c.mult += 4 * suited(c, 'C'); },
   }),
-  vice('court_bribe', 'Court Bribe', 'common', 'crown', 'Each scoring Jack, Queen or King gives +30 chips.', {
+  vice('court_bribe', 'Court Bribe', 'common', 'crown', 'Each [scoring] Jack, Queen or King gives +30 [chips].', {
     score(c) { c.chips += 30 * ranked(c, 11, 13); },
   }),
-  vice('boot_ace', 'Ace in the Boot', 'common', 'boot', 'If an Ace scores: +40 chips and +6 mult.', {
+  vice('boot_ace', 'Ace in the Boot', 'common', 'boot', 'If an Ace [scoring|scores]: +40 [chips] and +6 [mult].', {
     score(c) { if (ranked(c, 14, 14) > 0) { c.chips += 40; c.mult += 6; } },
   }),
-  vice('small_fry', 'Small Fry', 'common', 'hook', 'Each scoring 2, 3, 4 or 5 gives +4 mult.', {
+  vice('small_fry', 'Small Fry', 'common', 'hook', 'Each [scoring] 2, 3, 4 or 5 gives +4 [mult].', {
     score(c) { c.mult += 4 * ranked(c, 2, 5); },
   }),
-  vice('short_stack', 'Short Stack', 'common', 'coin', 'Play 3 cards or fewer: +40 chips and +10 mult.', {
+  vice('short_stack', 'Short Stack', 'common', 'coin', 'Play 3 cards or fewer: +40 [chips] and +10 [mult].', {
     score(c) { if (c.played.length <= 3) { c.chips += 40; c.mult += 10; } },
   }),
-  vice('full_tilt', 'Full Tilt', 'common', 'card', 'Play exactly 5 cards: +60 chips.', {
+  vice('full_tilt', 'Full Tilt', 'common', 'card', 'Play exactly 5 cards: +60 [chips].', {
     score(c) { if (c.played.length === 5) c.chips += 60; },
   }),
-  vice('skim', 'Skim the Take', 'common', 'coin', 'You earn 40% more gold.', {
+  vice('skim', 'Skim the Take', 'common', 'coin', 'You earn 40% more [gold].', {
     stats(s) { s.goldMult += 0.4; },
   }),
-  vice('hot_feet', 'Hot Feet', 'common', 'shoe', 'If you are moving when you play: +50 chips and +6 mult.', {
+  vice('hot_feet', 'Hot Feet', 'common', 'shoe', 'If you are moving when you play: +50 [chips] and +6 [mult].', {
     score(c) { if (c.world && moving(c.world)) { c.chips += 50; c.mult += 6; } },
   }),
 ];
@@ -114,18 +114,18 @@ const COMMON: Vice[] = [
 // ---------- Style of play (uncommon) ----------
 
 const STYLE: Vice[] = [
-  vice('poker_face', 'Poker Face', 'uncommon', 'eye', 'If you are standing still when you play: x1.6 mult.', {
+  vice('poker_face', 'Poker Face', 'uncommon', 'eye', 'If you are standing still when you play: x1.6 [mult].', {
     score(c) { if (c.world && !moving(c.world)) c.mult *= 1.6; },
   }),
-  vice('quick_draw', 'Quick Draw', 'uncommon', 'hand', 'A hand played within 0.6 world seconds of a dash always crits.', {
+  vice('quick_draw', 'Quick Draw', 'uncommon', 'hand', 'A hand played within 0.6 seconds of [game-time|game time] after a [dash] is always a [crit].', {
     dash(w) { lastDash.set(w, w.time); },
     score(c) { if (c.world && secondsSince(c.world, lastDash) <= 0.6) c.critChance = 1; },
   }),
-  vice('getaway', 'Getaway Shoes', 'uncommon', 'shoe', '+1 dash charge, and each comes back in 25% less time.', {
+  vice('getaway', 'Getaway Shoes', 'uncommon', 'shoe', '+1 [dash], and each one comes back in 25% less time.', {
     stats(s) { s.dashCharges += 1; s.dashRecharge *= 0.75; },
   }),
   vice('cold_sweat', 'Cold Sweat', 'uncommon', 'bullet',
-    '+2 mult for each world second spent within 90px of a bullet, up to +40. Resets each room. Now +{n} mult.', {
+    '+2 [mult] for each second of [game-time|game time] with an enemy shot within about 2 of your widths, up to +40. Resets each room. Now +{n} mult.', {
     roomStart(_w, _api, self) { self.n = 0; },
     tick(w, _api, dt, self) {
       if (!w.bullets.some((b) => !b.dead && distTo(w, b) <= 90)) return;
@@ -135,13 +135,13 @@ const STYLE: Vice[] = [
     },
     score(c, self) { c.mult += self.n; },
   }),
-  vice('close_talker', 'Close Talker', 'uncommon', 'skull', 'If an enemy is within 150px when you play: x1.75 mult.', {
+  vice('close_talker', 'Close Talker', 'uncommon', 'skull', 'If an enemy is within about 4 of your widths when you play: x1.75 [mult].', {
     score(c) { if (c.world && enemyWithin(c.world, 150)) c.mult *= 1.75; },
   }),
-  vice('long_con', 'Long Con', 'uncommon', 'moon', 'If no enemy is within 300px when you play: +80 chips and +8 mult.', {
+  vice('long_con', 'Long Con', 'uncommon', 'moon', 'If every enemy is over a third of the room’s height away when you play: +80 [chips] and +8 [mult].', {
     score(c) { if (c.world && !enemyWithin(c.world, 300)) { c.chips += 80; c.mult += 8; } },
   }),
-  vice('cornered_rat', 'Cornered Rat', 'uncommon', 'wall', 'If you are within 110px of the arena edge when you play: x1.6 mult.', {
+  vice('cornered_rat', 'Cornered Rat', 'uncommon', 'wall', 'If you play within about 3 of your widths of the room’s edge: x1.6 [mult].', {
     score(c) {
       const w = c.world;
       if (!w) return;
@@ -150,7 +150,7 @@ const STYLE: Vice[] = [
     },
   }),
   vice('burn_evidence', 'Burn the Evidence', 'uncommon', 'flame',
-    'Discards explode around you (170px): damage is 8x the chip value of the discarded cards, times the act number.', {
+    '[discard|Discards] explode all round you: damage is 8 times the [chips] of those cards, times the [act] number.', {
     discard(w, api, cards) {
       const value = cards.reduce((s, c) => s + cardChips(c.rank), 0);
       shout(w, 'burn_evidence');
@@ -158,29 +158,29 @@ const STYLE: Vice[] = [
     },
   }),
   vice('sunk_cost', 'Sunk Cost', 'uncommon', 'anchor',
-    '+3 mult for each card you discard, up to +45. Resets each room. Now +{n} mult.', {
+    '+3 [mult] for each card you [discard], up to +45. Resets each room. Now +{n} mult.', {
     roomStart(_w, _api, self) { self.n = 0; },
     discard(_w, _api, cards, self) { self.n = Math.min(45, self.n + 3 * cards.length); },
     score(c, self) { c.mult += self.n; },
   }),
-  vice('marked_sleeve', 'Marked Sleeve', 'uncommon', 'glove', '+1 discard per room, and each discard draws 1 extra card.', {
+  vice('marked_sleeve', 'Marked Sleeve', 'uncommon', 'glove', '+1 [discard] per room, and each discard draws 1 extra card.', {
     stats(s) { s.discards += 1; },
     discard(w, api) { api.drawCards(w, 1); },
   }),
-  vice('slow_burn', 'Slow Burn', 'uncommon', 'cigar', '+2 mult for each world second since your last hand, up to +16.', {
+  vice('slow_burn', 'Slow Burn', 'uncommon', 'cigar', '+2 [mult] for each second of [game-time|game time] since your last hand, up to +16.', {
     handPlayed(w) { lastHand.set(w, w.time); },
     score(c) {
       if (c.world) c.mult += Math.min(16, Math.floor((c.world.time - (lastHand.get(c.world) ?? 0)) * 2));
     },
   }),
-  vice('deep_pockets', 'Deep Pockets', 'uncommon', 'pocket', '+1 hand size, and +1 mult for each card you hold back.', {
+  vice('deep_pockets', 'Deep Pockets', 'uncommon', 'pocket', 'You hold 1 more card, and get +1 [mult] for each card you do not play.', {
     stats(s) { s.handSize += 1; },
     score(c) { c.mult += c.held.length; },
   }),
-  vice('itchy_fingers', 'Itchy Fingers', 'uncommon', 'hand', 'You wait 30% less for each card.', {
+  vice('itchy_fingers', 'Itchy Fingers', 'uncommon', 'hand', 'You wait 30% less for each new [draw|card].', {
     stats(s) { s.drawInterval *= 0.7; },
   }),
-  vice('grudge', 'Grudge', 'uncommon', 'skull', 'After you are hit, your next hand gets x3 mult.', {
+  vice('grudge', 'Grudge', 'uncommon', 'skull', 'After you are hit, your next hand gets x3 [mult].', {
     roomStart(_w, _api, self) { self.n = 0; },
     hurt(_w, _api, _amount, self) { self.n = 1; },
     score(c, self) { if (self.n > 0) c.mult *= 3; },
@@ -196,7 +196,7 @@ const STYLE: Vice[] = [
     },
   }),
   vice('hush_money', 'Hush Money', 'uncommon', 'coin',
-    'Playing a hand destroys all bullets within 280px of you and shoves back anyone within 170px.', {
+    'Playing a hand destroys enemy shots near you (a third of the room’s height) and pushes back enemies close by.', {
     handPlayed(w, api) {
       const { x, y } = w.player;
       api.clearBullets(w, x, y, 280);
@@ -208,25 +208,25 @@ const STYLE: Vice[] = [
       }
     },
   }),
-  vice('fat_wallet', 'Fat Wallet', 'uncommon', 'coin', '+1 mult for every 10 gold you hold, up to +25.', {
+  vice('fat_wallet', 'Fat Wallet', 'uncommon', 'coin', '+1 [mult] for every 10 [gold] you have, up to +25.', {
     score(c) { if (c.world) c.mult += Math.min(25, Math.floor((c.world.run.gold + c.world.goldEarned) / 10)); },
   }),
-  vice('body_count', 'Body Count', 'uncommon', 'skull', 'Permanently +1 mult for every 8 enemies killed. Kills so far: {n}.', {
+  vice('body_count', 'Body Count', 'uncommon', 'skull', 'Permanently +1 [mult] for every 8 enemies killed. Kills so far: {n}.', {
     kill(_w, _api, _e, self) { self.n += 1; },
     score(c, self) { c.mult += Math.floor(self.n / 8); },
   }),
-  vice('broken_record', 'Broken Record', 'uncommon', 'record', 'Play the same hand type as your last one this room: x1.8 mult.', {
+  vice('broken_record', 'Broken Record', 'uncommon', 'record', 'Play the same hand type as your last one this room: x1.8 [mult].', {
     roomStart(_w, _api, self) { self.n = 0; },
     handPlayed(_w, _api, score, self) { self.n = HAND_BIT[score.type] + 1; },
     score(c, self) { if (self.n === HAND_BIT[c.type] + 1) c.mult *= 1.8; },
   }),
-  vice('variety_act', 'Variety Act', 'uncommon', 'mask', '+6 mult for each different hand type you have played this room.', {
+  vice('variety_act', 'Variety Act', 'uncommon', 'mask', '+6 [mult] for each different hand type you have played this room.', {
     roomStart(_w, _api, self) { self.n = 0; },
     handPlayed(_w, _api, score, self) { self.n |= 1 << HAND_BIT[score.type]; },
     score(c, self) { c.mult += 6 * bits(self.n); },
   }),
   vice('last_call', 'Last Call', 'uncommon', 'glass',
-    'The rightmost card you hold back scores too: 3x its chips, +4 mult, and its Lead, Loaded or Glass foil.', {
+    'The card furthest right that you keep also [scoring|scores]: 3 times its [chips], +4 [mult], and its Lead, Loaded or Glass foil.', {
     score(c) {
       const card = c.held[c.held.length - 1];
       if (!card) return;
@@ -236,16 +236,16 @@ const STYLE: Vice[] = [
     },
   }),
   vice('powder_trail', 'Powder Trail', 'uncommon', 'bomb',
-    'Killed enemies explode (100px), dealing 35% of their max health to others.', {
+    'Killed enemies explode, hurting others nearby for 35% of the dead one’s full [health].', {
     kill(w, api, e) {
       api.explode(w, e.x, e.y, 100, Math.ceil(e.maxHp * 0.35), { knockback: 120 });
     },
   }),
-  vice('transfusion', 'Transfusion', 'uncommon', 'H', '+2 mult for each blood you are holding (up to +24).', {
+  vice('transfusion', 'Transfusion', 'uncommon', 'H', '+2 [mult] for each [blood] you are holding (up to +24).', {
     score(c) { if (c.world) c.mult += 2 * Math.min(TUNING.blood.perHeal, c.world.player.blood); },
   }),
   vice('aces_eights', 'Aces and Eights', 'uncommon', 'S',
-    'A Two Pair holding Aces or 8s gets x2 mult. Holding both: +80 chips and x5 mult.', {
+    'A [two-pair|Two Pair] holding Aces or 8s gets x2 [mult]. Holding both: +80 [chips] and x5 mult.', {
     score(c) {
       if (c.type !== 'twoPair') return;
       const held = [14, 8].filter((r) => c.scoring.some((x) => x.rank === r)).length;
@@ -253,7 +253,7 @@ const STYLE: Vice[] = [
     },
   }),
   vice('hired_gun', 'Hired Gun', 'uncommon', 'bullet',
-    'After you play a hand, each sidearm shot deals 4% of its chips × mult for the rest of the room (never less than normal).', {
+    'After you play a hand, each [sidearm] shot deals 4% of that hand’s [chips] × [mult] for the rest of the room (never less than normal).', {
     handPlayed(w, _api, score) {
       const base = baseGun.get(w) ?? w.player.stats.gunDamage;
       baseGun.set(w, base);
@@ -261,7 +261,7 @@ const STYLE: Vice[] = [
     },
   }),
   vice('hot_streak', 'Hot Streak', 'uncommon', 'flame',
-    'x0.2 more mult for each fight won in a row without being hit (up to x3). A hit ends it at once. Streak: {n}.', {
+    'x0.2 more [mult] for each fight won in a row without being hit (up to x3). A hit ends it at once. Streak: {n}.', {
     hurt(w) { wasHit.add(w); },
     roomEnd(w, self) { self.n = wasHit.has(w) ? 0 : self.n + 1; },
     score(c, self) { if (!c.world || !wasHit.has(c.world)) c.mult *= 1 + 0.2 * Math.min(10, self.n); },
@@ -272,7 +272,7 @@ const STYLE: Vice[] = [
 
 const RARE: Vice[] = [
   vice('stopped_watch', 'The Stopped Watch', 'rare', 'watch',
-    'Time stops completely while you have 5 cards selected and stand still, and five-card hands get x1.5 mult.', {
+    'Time stops completely while you have 5 cards picked and stand still, and five-card hands get x1.5 [mult].', {
     score(c) { if (c.played.length === 5) c.mult *= 1.5; },
     roomStart(w) { stillSpeed.set(w, w.player.stats.idleTime); },
     tick(w) {
@@ -281,24 +281,24 @@ const RARE: Vice[] = [
       w.player.stats.idleTime = w.hand.selected.length >= 5 ? 0 : base;
     },
   }),
-  vice('borrowed_time', 'Borrowed Time', 'rare', 'watch', 'The world never slows below 30% speed, but every hand gets x2.5 mult.', {
+  vice('borrowed_time', 'Borrowed Time', 'rare', 'watch', '[game-time|Game time] never slows below 30% speed, but every hand gets x2.5 [mult].', {
     stats(s) { s.idleTime = Math.max(s.idleTime, 0.3); },
     score(c) { c.mult *= 2.5; },
   }),
-  vice('nine_fingers', 'Nine-Finger Nick', 'rare', 'hand', 'Flushes and Straights need only 4 cards.', {
+  vice('nine_fingers', 'Nine-Finger Nick', 'rare', 'hand', '[flush|Flushes] and [straight|Straights] need only 4 cards.', {
     rules: { shortFlush: true, shortStraight: true },
   }),
-  vice('skeleton_key', 'Skeleton Key', 'rare', 'key', 'Straights may skip a rank between cards (3-5-6-8-9 counts). Straights get +4 mult.', {
+  vice('skeleton_key', 'Skeleton Key', 'rare', 'key', '[straight|Straights] may skip a rank between cards (3-5-6-8-9 counts). Straights get +4 [mult].', {
     rules: { gapStraight: true },
     score(c) { if (c.type === 'straight' || c.type === 'straightFlush') c.mult += 4; },
   }),
   vice('two_faced', 'Two-Faced Dealer', 'rare', 'mirror',
-    'For Flushes, Hearts and Diamonds are one suit, and so are Spades and Clubs. Flushes get +30 chips.', {
+    'For [flush|Flushes], Hearts and Diamonds are one suit, and so are Spades and Clubs. Flushes get +30 [chips].', {
     rules: { twinSuits: true },
     score(c) { if (c.type === 'flush') c.chips += 30; },
   }),
   vice('heart_on_back', 'Heart on Your Back', 'rare', 'H',
-    'A hand with a scoring Heart also throws 5 hearts that seek enemies, each dealing 40% of its chips × mult.', {
+    'A hand with a [scoring] Heart also throws 5 small hearts that chase enemies, each doing 40% of the hand’s [chips] × [mult].', {
     handPlayed(w, api, score) {
       const damage = heartDamage(score);
       if (!damage) return;
@@ -311,14 +311,14 @@ const RARE: Vice[] = [
       }
     },
   }),
-  vice('empty_chair', 'The Empty Chair', 'rare', 'chair', 'x0.4 more mult for each empty vice slot.', {
+  vice('empty_chair', 'The Empty Chair', 'rare', 'chair', 'x0.4 more [mult] for each empty [vice] slot.', {
     score(c) {
       const run = c.world?.run;
       if (run) c.mult *= 1 + 0.4 * Math.max(0, run.viceSlots - run.vices.length);
     },
   }),
   vice('cutthroat_waltz', 'Cutthroat Waltz', 'rare', 'knife',
-    'Dashing through an enemy cuts it for twice your last hand\'s chips × mult (at least 100).', {
+    '[dash|Dashing] through an enemy cuts it for twice your last hand’s [chips] × [mult] (at least 100).', {
     handPlayed(w, _api, score) { lastHandDamage.set(w, score.damage); },
     dash(w) { waltzed.set(w, new Set()); },
     tick(w, api) {
@@ -331,11 +331,11 @@ const RARE: Vice[] = [
       }
     },
   }),
-  vice('loaded_dice', 'Loaded Dice', 'rare', 'dice', '+20% crit chance, and crits deal x3 damage instead of x2.', {
+  vice('loaded_dice', 'Loaded Dice', 'rare', 'dice', '+20% [crit] chance, and crits do 3 times the damage instead of 2 times.', {
     stats(s) { s.critMult += 1; },
     score(c) { c.critChance += 0.2; },
   }),
-  vice('silk_glove', 'Silk Glove', 'rare', 'glove', 'Each bullet that grazes past you without hitting draws you a card.', {
+  vice('silk_glove', 'Silk Glove', 'rare', 'glove', 'Each enemy shot that only just misses you draws you a card.', {
     tick(w, api) {
       for (const b of w.bullets) {
         if (b.dead || grazed.has(b)) continue;
@@ -348,14 +348,14 @@ const RARE: Vice[] = [
       }
     },
   }),
-  vice('revolving_door', 'Revolving Door', 'rare', 'door', 'After you play a hand, draw 1 card for each scoring card past the second.', {
+  vice('revolving_door', 'Revolving Door', 'rare', 'door', 'After you play a hand, draw 1 card for each [scoring] card past the second.', {
     handPlayed(w, api, score) { api.drawCards(w, Math.max(0, score.scoring.length - 2)); },
   }),
-  vice('death_mark', 'Marked for Death', 'rare', 'skull', 'x0.5 more mult for each heart of health you are missing.', {
+  vice('death_mark', 'Marked for Death', 'rare', 'skull', 'x0.5 more [mult] for each heart of [health] you are missing.', {
     score(c) { if (c.world) c.mult *= 1 + 0.5 * Math.max(0, c.world.player.maxHp - c.world.player.hp); },
   }),
   vice('needle', 'The Needle', 'rare', 'needle',
-    'High Cards get +40 chips and +4 mult and can follow each other at full strength. A kill within 1 world second of one adds a High Card Trick level for the room. Now +{n}.', {
+    '[high-card|High Cards] get +40 [chips] and +4 [mult] and can follow each other at full strength. A kill within 1 second of one adds 8 chips and 1 mult to them for the room. Now +{n}.', {
     roomStart(_w, _api, self) { self.n = 0; },
     handPlayed(w, _api, score) { if (score.type === 'high') lastHighCard.set(w, w.time); },
     kill(w, _api, _e, self) {

@@ -74,6 +74,10 @@ export interface GameController {
 
   /** One-off explanations already given, so none is given twice. */
   learned: ReadonlySignal<ReadonlySet<string>>;
+  /** Notes that these terms have just been on screen. */
+  meet(ids: readonly string[]): void;
+  /** Takes the new mark off these Codex entries. */
+  readCodex(ids: readonly string[]): void;
   learn(id: string): void;
 
   /** Contracts completed by the last thing that happened; replaced, never appended to. */

@@ -36,6 +36,8 @@ const KEY = {
   /** Second copies, read only when the first is there but cannot be. */
   metaSpare: 'deadhand.meta.bak',
   runSpare: 'deadhand.run.bak',
+  /** Terms met and read. A key of its own, so that a tab still running an older build cannot lose it. */
+  codex: 'deadhand.codex',
 };
 
 // ---------- Untrusted values ----------
@@ -93,6 +95,8 @@ function readLoadout(v: unknown): Loadout {
   };
 }
 
+const LOSSES = ['touch', 'blast', 'pellet', 'card', 'shard', 'slug', 'walked'] as const;
+
 function readRecord(v: unknown): RunRecord | null {
   const r = obj(v);
   const character = oneOf(r.character, characterIds);
@@ -108,6 +112,7 @@ function readRecord(v: unknown): RunRecord | null {
     bestHit: num(r.bestHit, 0),
     seed: text(r.seed) ?? '',
     killer: (text(r.killer) as RunRecord['killer']) ?? null,
+    ...(oneOf(r.how, LOSSES) ? { how: oneOf(r.how, LOSSES)! } : {}),
     ...(whole(r.beyond, 0) ? { beyond: whole(r.beyond, 0) } : {}),
     ...(r.weekly === true ? { weekly: true } : {}),
   };
@@ -117,6 +122,14 @@ function readRecord(v: unknown): RunRecord | null {
 export function needsUpgrade(storage: StorageLike): boolean {
   const m = obj(read(storage, KEY.meta));
   return m.version === 1 && Number(m.runs) > 0 && read(storage, KEY.career) === null;
+}
+
+/** The stored list, joined with `more`. Undefined while neither holds one. */
+function codexIn(storage: StorageLike, more?: MetaState['codex']): MetaState['codex'] {
+  const stored = read(storage, KEY.codex);
+  if (stored === null && !more) return undefined;
+  const join = (key: 'met' | 'read'): string[] => [...new Set([...strings(obj(stored)[key]), ...(more?.[key] ?? [])])].slice(0, 1000);
+  return { met: join('met'), read: join('read') };
 }
 
 export function loadMeta(storage: StorageLike): MetaState {
@@ -188,6 +201,8 @@ export function loadMeta(storage: StorageLike): MetaState {
     heard: strings(career.heard),
   };
   if (career !== m && !Object.keys(career).length) upgradeFromV1(meta);
+  const codex = codexIn(storage);
+  if (codex) meta.codex = codex;
   // Each of these follows from another, so damage to one list costs nothing.
   for (const x of CONTRACTS) if (meta.contracts.includes(x.id)) grant(meta, x.reward);
   for (const key of [...meta.unlocked]) {
@@ -224,6 +239,8 @@ export function saveMeta(storage: StorageLike, meta: MetaState): void {
   if (stored.version === 2 && read(storage, KEY.backup2) === null) write(storage, KEY.backup2, stored);
   write(storage, KEY.meta, meta);
   write(storage, KEY.metaSpare, meta);
+  // Only ever added to: a copy read a while ago must not take back what another tab has met since.
+  if (meta.codex) write(storage, KEY.codex, codexIn(storage, meta.codex));
   const { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard, upstairs, endless, weekly } = meta;
   write(storage, KEY.career, { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard, upstairs, endless, weekly });
 }

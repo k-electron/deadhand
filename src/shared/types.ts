@@ -366,8 +366,10 @@ export type GameEvent =
 export interface RunRecord {
   character: CharacterId; sidearm: SidearmId; stake: number; won: boolean; daily: boolean;
   act: number; rooms: number; bestHit: number; seed: string;
-  /** Enemy or boss kind that ended it, or null for a win or a walk-out. */
+  /** Enemy or boss kind that ended it. Null for a win, a walk-out, or a blow from nothing in particular. */
   killer: EnemyKind | BossKind | null;
+  /** Losses only: what struck the last blow, or 'walked' when the player left. Records from before this lack it. */
+  how?: NonNullable<RunState['killedBy']>['how'] | 'walked';
   /** Rooms won past the House, when the run went on. */
   beyond?: number;
   weekly?: boolean;
@@ -375,6 +377,9 @@ export interface RunRecord {
 
 /** What was picked at setup last, offered again next time. */
 export interface Loadout { character: CharacterId; sidearm: SidearmId; deckId: string; sidegrade: boolean }
+
+/** Terms met on screen and, of those, the ones read since. See src/codex. */
+export interface Codex { met: string[]; read: string[] }
 
 export interface MetaState {
   version: 3;
@@ -404,6 +409,8 @@ export interface MetaState {
   /** Highest stake unlocked per character. */
   stakes: Partial<Record<CharacterId, number>>;
   seenVices: string[];
+  /** Missing until this career is first opened by a build with the Codex. */
+  codex?: Codex;
   runs: number; wins: number; bestAct: number; bestHit: number;
   /** UTC date -> best rooms cleared. */
   daily: Record<string, number>;

@@ -19,12 +19,12 @@ export const foilName = (f: Foil): string => f[0]!.toUpperCase() + f.slice(1);
 export function foilText(f: Foil): string {
   const s = TUNING.score;
   switch (f) {
-    case 'gilded': return `+${s.gildedGold} gold when scored`;
-    case 'loaded': return `+${s.loadedMult} mult when scored`;
-    case 'lead': return `+${s.leadChips} chips when scored`;
+    case 'gilded': return `+${s.gildedGold} [gold] when [scoring|scored]`;
+    case 'loaded': return `+${s.loadedMult} [mult] when [scoring|scored]`;
+    case 'lead': return `+${s.leadChips} [chips] when [scoring|scored]`;
     case 'wild': return 'counts as every suit';
-    case 'glass': return `x${s.glassMult} mult, 1 in ${Math.round(1 / s.glassShatter)} to shatter for good`;
-    case 'ghost': return `returns to your hand ${TUNING.hand.ghostReturn}s after being played`;
+    case 'glass': return `x${s.glassMult} [mult] when [scoring|scored], and a 1 in ${Math.round(1 / s.glassShatter)} chance it breaks for good`;
+    case 'ghost': return `comes back to your hand ${TUNING.hand.ghostReturn} second after you play it`;
   }
 }
 
@@ -219,18 +219,18 @@ export function describeOffer(run: RunState, offer: Offer): { title: string; tex
         hitOf(spec.chips + (l - 1) * spec.levelChips, spec.mult + (l - 1) * spec.levelMult, spec.share, damageMult);
       return {
         title: `${spec.name} Trick`,
-        text: `Level ${level} to ${level + 1}: ${hit(level)} to ${hit(level + 1)} a hit, ${spec.hits} ${spec.unit}, before cards.`,
+        text: `[hand-level|Level] ${level} to ${level + 1}: ${hit(level)} to ${hit(level + 1)} a hit, ${spec.hits} ${spec.unit}, not counting your cards’ [chips].`,
         icon: 'card',
       };
     }
     case 'card': {
       const { card } = offer;
       // A reward saved by an older build may still hold a plain card.
-      const foil = card.foil ? ` ${foilName(card.foil)}: ${foilText(card.foil)}.` : '';
+      const foil = card.foil ? ` [${card.foil}|${foilName(card.foil)} foil]: ${foilText(card.foil)}.` : '';
       return { title: cardName(card), text: `Add to your deck.${foil}`, icon: card.suit };
     }
-    case 'gold': return { title: `${offer.amount} Gold`, text: 'Money up front.', icon: 'coin' };
-    case 'heal': return { title: 'Patch Up', text: `Heal ${offer.amount} health.`, icon: 'heart' };
-    case 'maxHp': return { title: 'Thicker Skin', text: `+${offer.amount} maximum health.`, icon: 'heart' };
+    case 'gold': return { title: `${offer.amount} Gold`, text: '[gold|Money] up front.', icon: 'coin' };
+    case 'heal': return { title: 'Patch Up', text: `Heal ${offer.amount} [health].`, icon: 'heart' };
+    case 'maxHp': return { title: 'Thicker Skin', text: `+${offer.amount} maximum [health].`, icon: 'heart' };
   }
 }

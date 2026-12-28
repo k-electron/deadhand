@@ -5,6 +5,9 @@ import type { CharacterId } from '../shared/types';
 import { CHARACTERS } from './characters';
 import { LAWS, type Law } from './laws';
 
+/** Finished runs before the weekly table opens: a House law means nothing to someone who has not seen the House. */
+export const WEEKLY_AFTER = 3;
+
 /** Days since 1 January 1970 of a calendar date (month from 1), by arithmetic alone. */
 function dayNumber(year: number, month: number, day: number): number {
   const y = month <= 2 ? year - 1 : year;

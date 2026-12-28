@@ -33,6 +33,8 @@
 .deadhand .stat { display: inline-flex; align-items: center; gap: 7px; }
 .deadhand .stat .icon { width: 22px; height: 22px; color: var(--gold); }
 .deadhand .sheet .stat .icon { color: var(--ink); }
+/* Gold is gold on paper too, held by an ink line. */
+.deadhand .sheet .stat-coin .icon { color: var(--gold); overflow: visible; stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; paint-order: stroke; }
 .deadhand .stat b { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
 .deadhand .stat span { font-size: 13px; color: var(--bone-dim); }
 .deadhand .sheet .stat span { color: var(--mute); }
@@ -232,7 +234,7 @@
 .deadhand .example .face .corner .icon { width: 15px; height: 15px; }
 .deadhand .score { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .deadhand .score b { display: grid; place-items: center; min-width: 58px; padding: 7px 8px; font-size: 18px; border-radius: 2px; }
-.deadhand .score .chips { background: var(--gold); color: var(--ink); }
+.deadhand .score .chips { background: var(--chips); color: var(--ink); }
 .deadhand .score .mult { background: var(--red-deep); color: var(--bone); min-width: 46px; }
 .deadhand .hand-row p { font-size: 14px; font-weight: 650; }
 .deadhand .hand-row small { display: block; color: var(--mute); font-weight: 500; }

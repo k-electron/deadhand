@@ -1,3 +1,4 @@
+import { plain } from '../codex';
 import { foilName, foilText, cardName } from '../run/rewards';
 import type { Card, Rank } from '../shared/types';
 import { Cut } from './glyphs';
@@ -7,7 +8,7 @@ const RANKS: Partial<Record<Rank, string>> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A
 const FOIL_TAG = { gilded: 'Gild', loaded: 'Load', lead: 'Lead', wild: 'Wild', glass: 'Glass', ghost: 'Ghost' } as const;
 
 export function cardLabel(card: Card): string {
-  return card.foil ? `${cardName(card)}, ${foilName(card.foil)}: ${foilText(card.foil)}` : cardName(card);
+  return card.foil ? `${cardName(card)}, ${foilName(card.foil)}: ${plain(foilText(card.foil))}` : cardName(card);
 }
 
 /** The printed face only; wrap it in a button where it can be picked. */

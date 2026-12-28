@@ -1,41 +1,322 @@
 // The one way anything here is described: a note beside the thing, placed from that thing's own box, pointing at it.
 // It opens on hover, focus (keyboard and pad) and a tap, follows its target while the page moves, and goes when the
-// target does. It takes no press and no focus: it is only ever read.
+// target does. It takes no focus. A marked term (`<Say>`) is described the same way, and a press on one is never a
+// press on whatever it lies in.
 import { signal, type Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { context, entry, marksIn, parse, tell, type Told } from '../codex';
 import { device } from '../game/input';
+import { useUi } from './context';
 import { topLayer } from './nav';
 import { place, type Box } from './place';
+import './term.css';
 
-interface Open { at: HTMLElement; says: ComponentChildren }
+/** `says` is given by whoever asked; `terms` are looked up as the note is drawn. */
+interface Open { at: HTMLElement; says?: ComponentChildren; terms?: readonly string[]; how: 'hover' | 'tap' | 'focus' }
 
 /** Under the pointer, or last tapped. It speaks over whatever has the focus. */
 const pointed = signal<Open | null>(null);
 const focused = signal<Open | null>(null);
+/** Terms opened from inside the note, below what it already says. */
+const deeper = signal<readonly string[]>([]);
 
+/** The Codex screen registers here; until it does, no note offers a way in. */
+export const codexOpener = signal<((id: string) => void) | null>(null);
+
+/** Long enough to cross from a word to its note. */
+const GRACE_MS = 260;
+let leaving = 0;
+const stay = (): void => { clearTimeout(leaving); leaving = 0; };
+const leave = (at: Element): void => {
+  stay();
+  leaving = window.setTimeout(() => { if (pointed.peek()?.at === at) pointed.value = null; }, GRACE_MS);
+};
+const point = (next: Open): void => {
+  stay();
+  const now = pointed.peek();
+  if (now?.at === next.at && now.how === next.how) return;
+  deeper.value = [];
+  pointed.value = next;
+};
+const shut = (): void => {
+  stay();
+  pointed.value = null;
+  focused.value = null;
+  deeper.value = [];
+};
 const forget = (at: Element): void => {
   for (const slot of [pointed, focused]) if (slot.peek()?.at === at) slot.value = null;
 };
 
 /** Spread onto the thing described. A click handler of its own is left to it. */
 export function describes(says: ComponentChildren) {
-  const open = (slot: Signal<Open | null>, at: EventTarget | null): void => { slot.value = { at: at as HTMLElement, says }; };
+  const open = (slot: Signal<Open | null>, at: EventTarget | null, how: Open['how']): void => {
+    const next: Open = { at: at as HTMLElement, says, how };
+    if (slot === pointed) point(next);
+    else { deeper.value = []; slot.value = next; }
+  };
   return {
     'data-describes': true,
-    onPointerEnter: (e: PointerEvent) => { if (e.pointerType !== 'touch') open(pointed, e.currentTarget); },
-    onPointerLeave: (e: PointerEvent) => { if (e.pointerType !== 'touch' && pointed.peek()?.at === e.currentTarget) pointed.value = null; },
+    onPointerEnter: (e: PointerEvent) => { if (e.pointerType !== 'touch') open(pointed, e.currentTarget, 'hover'); },
+    onPointerLeave: (e: PointerEvent) => { if (e.pointerType !== 'touch' && pointed.peek()?.at === e.currentTarget) leave(e.currentTarget as Element); },
     // A finger lifted without scrolling: not every browser gives a tapped thing the focus.
-    onPointerUp: (e: PointerEvent) => { if (e.pointerType === 'touch') open(pointed, e.currentTarget); },
+    onPointerUp: (e: PointerEvent) => { if (e.pointerType === 'touch') open(pointed, e.currentTarget, 'tap'); },
     onFocus: (e: FocusEvent) => {
       const at = e.currentTarget as HTMLElement;
       // A pad or a keyboard moving here is asking. A click's focus is not: hover covers the mouse and would otherwise linger.
       if (device.peek() !== 'pad' && !at.matches(':focus-visible')) return;
-      open(focused, at);
+      open(focused, at, 'focus');
     },
     onBlur: (e: FocusEvent) => { if (focused.peek()?.at === e.currentTarget) focused.value = null; },
   };
 }
+
+/**
+ * A sentence with its `[marks]` drawn. It counts as showing the player those terms, unless `quiet`, which underlines
+ * only what they have already met: the Codex and the notes themselves are quiet.
+ */
+export function Say({ text, quiet }: { text: string; quiet?: boolean }) {
+  const { game } = useUi();
+  useEffect(() => { if (!quiet) game.meet(marksIn(text)); }, [game, text, quiet]);
+  const c = quiet ? context(game.meta.value, game.run.value) : null;
+  return (
+    <>
+      {parse(text).map((s) => {
+        if (typeof s === 'string') return s;
+        const e = entry(s.id);
+        if (!e || (c && !tell(s.id, c))) return s.text;
+        return <span class={`term${e.tone ? ` t-${e.tone}` : ''}`} data-term={s.id}>{s.text}</span>;
+      })}
+    </>
+  );
+}
+
+// ---------- Presses and hovers on terms, wherever they are ----------
+
+/** A finger is wider than a word: how tall the place to put it is, and how much wider than the word. */
+const REACH = 44;
+const AROUND = 6;
+/** A finger that moves further than this is scrolling or aiming. */
+const SLOP = 10;
+const HOLD_MS = 450;
+/** Sweeping the mouse over the fight's own words to aim should open nothing. */
+const DWELL_MS = 350;
+const SWAP_MS = 160;
+/** A click this soon after the finger or button lifts belongs to that press. */
+const AFTER_MS = 700;
+/** What a tap or a long press is inside of: its terms answer for it, and no other's. */
+const TICKET = 'button, [role="button"], .tip-body';
+/** The parts of a ticket a press is surely meant for: a finger on one is never taken as meaning a word nearby. */
+const SOLID = '.offer-title, .offer-art, .price, .choice > strong';
+
+const termOf = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>('[data-term]') : null);
+const idsIn = (el: Element): string[] =>
+  [...new Set([...el.querySelectorAll<HTMLElement>('[data-term]')].map((t) => t.dataset.term!))];
+
+/** The term nearest the point among `list`, if the point is on one, or for a finger within reach of one. */
+function near(list: Iterable<HTMLElement>, x: number, y: number, finger: boolean): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let least = Infinity;
+  for (const el of list) {
+    // A word broken over two lines has a box for each.
+    for (const r of el.getClientRects()) {
+      const dx = Math.max(0, r.left - x, x - r.right);
+      const dy = Math.max(0, r.top - y, y - r.bottom);
+      if (dx > (finger ? AROUND : 0) || dy > (finger ? Math.max(0, REACH - r.height) / 2 : 0)) continue;
+      const d = dx + dy;
+      if (d < least) { least = d; best = el; }
+    }
+  }
+  return best;
+}
+
+/** The term a press at this point means. A mouse means the word under it; a finger means one it is close to. */
+function meant(e: PointerEvent): HTMLElement | null {
+  const on = termOf(e.target);
+  if (on || e.pointerType !== 'touch' || !(e.target instanceof Element)) return on;
+  // The price and the reason a ticket cannot be had are for taking it, however near a word they sit.
+  if (e.target.closest('.price, .why')) return null;
+  const scope = e.target.closest(TICKET) ?? e.target;
+  return scope.closest('.hud') ? null : near(scope.querySelectorAll<HTMLElement>('[data-term]'), e.clientX, e.clientY, !e.target.closest(SOLID));
+}
+
+/** A term in the fight: it lies over the table and takes no pointer of its own, so it is found by where it is. */
+const inFight = (x: number, y: number, finger: boolean): HTMLElement | null =>
+  near(document.querySelectorAll<HTMLElement>('.hud [data-term]:not([data-term] [data-term])'), x, y, finger);
+
+function useTerms(note: { current: HTMLDivElement | null }): void {
+  useEffect(() => {
+    /** The press under way: where it began, what it was on, and what a click from it must not reach. */
+    let press: { id: number; x: number; y: number; term: HTMLElement | null; ticket: Element | null; moved: boolean; held: boolean } | null = null;
+    /** What the next click from a press must not reach, and until when. */
+    const eats = new Map<Element, number>();
+    let hold = 0;
+    let dwell = 0;
+    let dwelling: HTMLElement | null = null;
+    /** Waiting to move a hover note to another word: the way to the note runs over other words. */
+    let swap = 0;
+    /** Whether the last key was one that moves focus. Walking and playing keys are not. */
+    let keys = false;
+
+    const open = (term: HTMLElement, how: 'hover' | 'tap'): void => {
+      const id = term.dataset.term!;
+      // A word inside the note opens under what is there, so the first does not vanish from under the hand.
+      if (note.current?.contains(term)) {
+        if (!deeper.peek().includes(id)) deeper.value = [...deeper.peek(), id];
+        return;
+      }
+      point({ at: term, terms: [id], how });
+    };
+    const cancelHold = (): void => { clearTimeout(hold); };
+    /** The press is over: its own click, if it sends one, comes now or not at all. */
+    const settleEat = (p: { ticket: Element | null; term: Element | null }): void => {
+      const el = p.ticket ?? p.term;
+      if (el && eats.has(el)) eats.set(el, performance.now() + AFTER_MS);
+    };
+    const unhover = (): void => { clearTimeout(dwell); dwelling = null; };
+
+    const down = (e: PointerEvent): void => {
+      keys = false;
+      cancelHold();
+      unhover();
+      const inNote = note.current?.contains(e.target as Node) ?? false;
+      const term = meant(e);
+      // A finger put down anywhere else is done with a note; a phone does not always take the focus away by itself.
+      if (e.pointerType === 'touch' && !inNote) {
+        for (const slot of [pointed, focused]) {
+          const at = slot.peek()?.at;
+          if (at && term !== at && !(e.target instanceof Node && at.contains(e.target))) slot.value = null;
+        }
+      }
+      const ticket = e.target instanceof Element ? e.target.closest(TICKET) : null;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, term, ticket, moved: false, held: false };
+      if (ticket) eats.delete(ticket);
+      if (term) {
+        // Not the button's press, and not a second finger's click on it either.
+        e.stopPropagation();
+        if (e.pointerType !== 'touch') e.preventDefault();
+        eats.set(ticket ?? term, Infinity);
+      }
+      // A long press explains everything on the ticket, and takes nothing.
+      if (e.pointerType === 'touch' && ticket && !ticket.closest('.hud, .tip') && ticket.querySelector('[data-term]')) {
+        hold = window.setTimeout(() => {
+          if (!press || press.moved || !ticket.isConnected) return;
+          press.held = true;
+          eats.set(ticket, Infinity);
+          point({ at: ticket as HTMLElement, terms: idsIn(ticket), how: 'tap' });
+        }, HOLD_MS);
+      }
+    };
+    const move = (e: PointerEvent): void => {
+      if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) {
+        press.moved = true;
+        cancelHold();
+      }
+      if (e.pointerType === 'touch') return;
+      // The mouse has taken over from the keys.
+      keys = false;
+      if (focused.peek()?.terms) focused.value = null;
+      const term = inFight(e.clientX, e.clientY, false);
+      if (term === dwelling) return;
+      const was = pointed.peek();
+      if (was && was.how === 'hover' && was.at === dwelling) leave(was.at);
+      unhover();
+      dwelling = term;
+      if (term) dwell = window.setTimeout(() => { if (term.isConnected) open(term, 'hover'); }, DWELL_MS);
+    };
+    const up = (e: PointerEvent): void => {
+      cancelHold();
+      const p = press;
+      if (!p || e.pointerId !== p.id) return;
+      press = null;
+      settleEat(p);
+      if (p.moved || p.held) return;
+      if (p.term?.isConnected) open(p.term, 'tap');
+      // A finger on the note itself puts it away, and the click that follows lands on nothing under it.
+      else if (e.pointerType === 'touch' && note.current?.contains(e.target as Node) && !(e.target as Element).closest('button')) {
+        shut();
+        eats.set(document.documentElement, performance.now() + AFTER_MS);
+      }
+      // In the fight a tap on a word does nothing else, and takes nothing from the stick or the cards.
+      else if (e.pointerType === 'touch' && !(e.target as Element).closest?.('button')) {
+        const term = inFight(e.clientX, e.clientY, true);
+        if (term) open(term, 'tap');
+      }
+    };
+    const cancel = (e: PointerEvent): void => {
+      if (press?.id !== e.pointerId) return;
+      cancelHold();
+      // The browser took the press to scroll with. A long press it takes over has been answered already.
+      if (press.held) settleEat(press);
+      else eats.delete(press.ticket ?? press.term!);
+      press = null;
+    };
+    const click = (e: MouseEvent): void => {
+      let eaten = !!termOf(e.target);
+      for (const [el, until] of eats) {
+        if (performance.now() >= until) eats.delete(el);
+        else if (e.target instanceof Node && el.contains(e.target)) { eaten = true; eats.delete(el); }
+      }
+      if (!eaten) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    const menu = (e: Event): void => { if (press?.term || press?.held) e.preventDefault(); };
+
+    const over = (e: PointerEvent): void => {
+      if (e.pointerType === 'touch') return;
+      clearTimeout(swap);
+      if (note.current?.contains(e.target as Node)) stay();
+      const term = termOf(e.target);
+      if (!term) return;
+      const now = pointed.peek();
+      if (now?.how !== 'hover' || !now.terms || now.at === term || note.current?.contains(term)) open(term, 'hover');
+      else swap = window.setTimeout(() => { if (term.isConnected) open(term, 'hover'); }, SWAP_MS);
+    };
+    const out = (e: PointerEvent): void => {
+      if (e.pointerType === 'touch') return;
+      clearTimeout(swap);
+      const to = e.relatedTarget as Node | null;
+      const now = pointed.peek();
+      if (!now || (to && (now.at.contains(to) || note.current?.contains(to)))) return;
+      if (now.at.contains(e.target as Node) || note.current?.contains(e.target as Node)) leave(now.at);
+    };
+
+    // A pad or the arrow keys resting on a ticket ask what is on it. A mouse or a finger asks by itself.
+    // A key press is its own press: nothing a finger or a button did earlier may swallow it.
+    const key = (e: KeyboardEvent): void => { keys = e.key === 'Tab' || e.key.startsWith('Arrow'); eats.clear(); };
+    const enter = (e: FocusEvent): void => {
+      const at = e.target;
+      if (!(at instanceof HTMLButtonElement) || (!keys && device.peek() !== 'pad')) return;
+      // The fight's buttons take no focus, and a thing with a note of its own has its say already.
+      if (at.closest('.hud, .tip') || at.hasAttribute('data-describes')) return;
+      // The words are drawn by now, or will be before the next frame.
+      requestAnimationFrame(() => {
+        const terms = idsIn(at);
+        if (document.activeElement !== at || !terms.length) return;
+        deeper.value = [];
+        focused.value = { at, terms, how: 'focus' };
+      });
+    };
+    const exit = (e: FocusEvent): void => { if (focused.peek()?.at === e.target) focused.value = null; };
+
+    const on: [string, (e: never) => void][] = [
+      ['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', cancel], ['click', click],
+      ['contextmenu', menu], ['pointerover', over], ['pointerout', out], ['keydown', key], ['focusin', enter], ['focusout', exit],
+    ];
+    for (const [type, f] of on) window.addEventListener(type, f as EventListener, true);
+    return () => {
+      for (const [type, f] of on) window.removeEventListener(type, f as EventListener, true);
+      cancelHold();
+      unhover();
+      clearTimeout(swap);
+      shut();
+    };
+  }, [note]);
+}
+
+// ---------- The note ----------
 
 /** Whether most of `at` can be seen: nothing hides it, and no scrolled box has carried it off. */
 function inView(at: HTMLElement, box: DOMRect): boolean {
@@ -65,10 +346,22 @@ function pressable(at: HTMLElement): Box[] {
   return out;
 }
 
+function Lines({ told }: { told: Told }) {
+  return (
+    <div class="term-entry" data-entry={told.id}>
+      <strong>{told.name}</strong>
+      <p><Say text={told.short} quiet /></p>
+    </div>
+  );
+}
+
 export function Descriptions() {
+  const { game } = useUi();
   const now = pointed.value ?? focused.value;
+  const more = deeper.value;
   const area = useRef<HTMLDivElement>(null);
   const note = useRef<HTMLDivElement>(null);
+  useTerms(note);
 
   useLayoutEffect(() => {
     if (!now) return;
@@ -84,11 +377,20 @@ export function Descriptions() {
       const around = at.closest('[data-tip-box]')?.getBoundingClientRect() ?? target;
       const bounds = area.current.getBoundingClientRect();
       const seen = inView(at, target);
+      // A note takes the pointer only when there is something in it to open, and never in a live fight.
+      const reading = game.screen.peek().id === 'combat' && !game.paused.peek();
+      // One a finger opened takes it regardless: a tap on it must not reach what it covers.
+      el.classList.toggle('live', !reading && (!!el.querySelector('.tip-body [data-term], .term-more') || (!!now.terms && now.how === 'tap')));
       el.style.visibility = seen ? '' : 'hidden';
       const width = el.offsetWidth;
       const height = el.offsetHeight;
       const next = [around.x, around.y, around.width, around.height, bounds.width, bounds.height, width, height].map(Math.round).join();
       if (!seen || next === was) return;
+      // While it is being read from, it must not jump as it grows.
+      if (was && el.matches(':hover')) {
+        const own = el.getBoundingClientRect();
+        if (own.bottom <= bounds.bottom) { was = next; return; }
+      }
       was = next;
       const spot = place(around, width, height, bounds, pressable(at));
       el.dataset.side = spot.side;
@@ -103,22 +405,28 @@ export function Descriptions() {
     return () => cancelAnimationFrame(frame);
   }, [now]);
 
-  useEffect(() => {
-    // A finger put down anywhere else is done with it; a phone does not always take the focus away by itself.
-    const elsewhere = (e: PointerEvent): void => {
-      if (e.pointerType !== 'touch') return;
-      for (const slot of [pointed, focused]) {
-        const at = slot.peek()?.at;
-        if (at && !at.contains(e.target as Node)) slot.value = null;
-      }
-    };
-    window.addEventListener('pointerdown', elsewhere, true);
-    return () => window.removeEventListener('pointerdown', elsewhere, true);
-  }, []);
+  // Never in a live fight: there a note is only read, and there is nothing in it to press.
+  const live = !!now && !(game.screen.value.id === 'combat' && !game.paused.value);
+  const c = now?.terms || more.length ? context(game.meta.value, game.run.value) : null;
+  const told = (ids: readonly string[]): Told[] => (c ? ids.flatMap((id) => tell(id, c) ?? []) : []);
+  const list = [...told(now?.terms ?? []), ...told(more.filter((id) => !now?.terms?.includes(id)))];
+  const last = list[list.length - 1];
+  const opener = codexOpener.value;
+  const empty = !now || (!now.says && !list.length);
 
   return (
     <div class="tip-area" ref={area}>
-      {now && <div class="tip" role="tooltip" ref={note}><div class="tip-body">{now.says}</div></div>}
+      {!empty && (
+        <div class={`tip${list.length ? ' tip-terms' : ''}`} role="tooltip" ref={note}>
+          <div class="tip-body">
+            {now.says}
+            {list.map((t) => <Lines key={t.id} told={t} />)}
+            {live && opener && last && (
+              <button type="button" class="term-more" tabIndex={-1} onClick={() => { shut(); opener(last.id); }}>More in the Codex</button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

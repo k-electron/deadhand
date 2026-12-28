@@ -6,7 +6,7 @@ const BEFORE = 'deadhand.before-move';
 /** Everything the player made. Which tab owns the run and the spare copies stay behind. */
 const KEYS = [
   'deadhand.meta', 'deadhand.career', 'deadhand.run', 'deadhand.screen', 'deadhand.learned',
-  'deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints',
+  'deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints', 'deadhand.codex',
 ];
 const DROP = ['deadhand.meta.bak', 'deadhand.run.bak'];
 const OWNER = 'deadhand.tab';

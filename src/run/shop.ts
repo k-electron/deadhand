@@ -7,6 +7,8 @@ import { VICE_PRICE, viceById } from './vices';
 export const MIN_DECK = 10;
 
 const PRICE = { trick: 35, card: 25, heal: 30 };
+/** The first reroll of a shop's stock, and what each one adds to the next. */
+export const REROLL = { price: 10, step: 5 };
 const SHOP_HEAL = 2;
 
 type Result = { ok: boolean; reason?: string };
@@ -47,7 +49,7 @@ export function rollShop(run: RunState): ShopState {
     items: stock(run),
     removalPrice: priced(run, 30 + 15 * run.removalsBought),
     removalUsed: false,
-    rerollPrice: 10,
+    rerollPrice: REROLL.price,
   };
 }
 
@@ -68,7 +70,7 @@ export function buy(run: RunState, shop: ShopState, i: number): Result {
 export function rerollShop(run: RunState, shop: ShopState): Result {
   if (run.gold < shop.rerollPrice) return { ok: false, reason: 'Not enough gold.' };
   run.gold -= shop.rerollPrice;
-  shop.rerollPrice += 5;
+  shop.rerollPrice += REROLL.step;
   const healed = shop.items.some((it) => it.offer.kind === 'heal' && it.sold);
   shop.items = stock(run);
   for (const it of shop.items) if (it.offer.kind === 'heal') it.sold = healed;

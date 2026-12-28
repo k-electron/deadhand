@@ -5,7 +5,7 @@ import { foilName, foilsFor, foilText } from './rewards';
 import { MIN_DECK } from './shop';
 import { healAfterStake } from './stakes';
 
-const REST_HEAL = 2;
+export const REST_HEAL = 2;
 
 /** Fixed per room, so the offer can be named before it is chosen without spending randomness. */
 const restFoil = (run: RunState): Foil => pick({ rng: hashSeed(`${run.seed}:${run.act}:${run.nodeId}:rest`) }, foilsFor(run));
@@ -14,9 +14,9 @@ export function restOptions(run: RunState): EventChoice[] {
   const heal = healAfterStake(run, REST_HEAL);
   const foil = restFoil(run);
   const options: EventChoice[] = [
-    { label: 'Sleep it off', detail: `Heal ${heal} health.` },
+    { label: 'Sleep it off', detail: `Heal ${heal} [health].` },
     { label: 'Burn a card', detail: 'Remove one card from your deck for good.' },
-    { label: 'Touch up a card', detail: `Give one card a ${foilName(foil)} foil: ${foilText(foil)}.` },
+    { label: 'Touch up a card', detail: `Give one card a [${foil}|${foilName(foil)} foil]: ${foilText(foil)}.` },
   ];
   if (run.hp >= run.maxHp) options[0]!.disabled = 'Already at full health.';
   if (run.deck.length <= MIN_DECK) options[1]!.disabled = 'Your deck is too thin to cut.';

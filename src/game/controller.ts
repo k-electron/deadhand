@@ -9,6 +9,9 @@ import { completed, CONTRACTS, judge, togglePin, type Contract, type Facts, type
 import { closeRoom, newRoom, trackRoom } from '../run/tracker';
 import { restoreRoom } from '../run/bar';
 import { hear } from '../run/story';
+import { inFight as seenInFight, onScreen, proven, seed, withMet, withRead } from '../codex/discovery';
+import { entry } from '../codex';
+import { worthShowing } from '../ui/disclose';
 import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
 
@@ -166,6 +169,31 @@ export function createController(deps: {
     if (ids.length) updateMeta((m) => { m.seenVices = [...new Set([...m.seenVices, ...ids])]; });
   };
 
+  /** The list as last read, so that nothing is written for what is already on it. */
+  let listed: { of: MetaState; met: Set<string> } | null = null;
+  const meet = (ids: readonly string[]): void => {
+    if (!ids.length) return;
+    const now = meta.peek();
+    if (listed?.of !== now) listed = { of: now, met: new Set(now.codex?.met) };
+    if (ids.every((id) => listed!.met.has(id) || !entry(id))) return;
+    updateMeta((m) => { m.codex = withMet(m.codex ?? seed(m), ids) ?? m.codex; });
+  };
+  /** Whether the map draws this run's marked doors: see ui/screens/map.tsx. */
+  const doorsShown = (r: RunState): boolean => {
+    const doors = runApi.markedDoors(r);
+    const holds = r.aces.length > 0 || runApi.reachable(r).some((id) => doors.includes(id)) || doors.some((id) => r.visited.includes(id));
+    return worthShowing(meta.peek(), learned.peek(), 'aces', holds);
+  };
+  const lookAround = (): void => {
+    const s = screen.peek();
+    const r = run.peek();
+    meet([
+      ...proven(meta.peek()),
+      ...onScreen(s, r, s.id === 'map' && !!r && doorsShown(r)),
+      ...(s.id === 'combat' && world ? seenInFight(world, null) : []),
+    ]);
+  };
+
   /** Lets go of the run without writing it: another tab is playing it now. */
   const yieldRun = (): void => {
     run.value = null;
@@ -294,6 +322,12 @@ export function createController(deps: {
   const api: ReturnType<typeof createController> = {
     screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick, draft, unlocks, learned,
     get world() { return world; },
+
+    meet,
+    readCodex(ids) {
+      const codex = meta.peek().codex;
+      if (withRead(codex, ids)) updateMeta((m) => { m.codex = withRead(m.codex, ids) ?? m.codex; });
+    },
 
     learn(id) {
       if (learned.peek().has(id)) return;
@@ -567,6 +601,7 @@ export function createController(deps: {
         if (w.events.length) {
           frameEvents = w.events;
           w.events = [];
+          meet(seenInFight(w, frameEvents));
           if (room && !reveal) {
             trackRoom(room, w, frameEvents);
             judgeNow({ run: w.run, room, end: null });
@@ -593,6 +628,11 @@ export function createController(deps: {
   audio.applySettings(settings.value);
   audio.setScene('menu');
   renderer.setWorld(null);
+  // A career from before the Codex starts with what its record proves, all of it already read.
+  if (!meta.peek().codex && proven(meta.peek()).length) updateMeta((m) => { m.codex = seed(m); });
+  screen.subscribe(lookAround);
+  // What changes in place (a reroll, a vice bought) only says so through `rev`.
+  rev.subscribe(lookAround);
   return api;
 }
 

@@ -1,10 +1,11 @@
+import { plain } from '../codex';
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { sellPrice } from '../run/run';
 import { viceById } from '../run/vices';
 import type { OwnedVice, RunState } from '../shared/types';
 import { useUi } from './context';
-import { describes } from './describe';
+import { describes, Say } from './describe';
 import { Cut } from './glyphs';
 import { Icon, ViceIcon } from './icons';
 import { focusFirst, topLayer } from './nav';
@@ -175,8 +176,8 @@ export function ViceBar({ run, onSell, held }: { run: RunState; onSell?: ((i: nu
           <li key={owned.id} class="slot" data-tip-box={onSell ? true : undefined}>
             {/* iOS does not focus a tapped button, and focus is what holds the description open on touch. */}
             <button
-              type="button" class={`vice r-${def.rarity}`} aria-label={`${def.name}, ${def.rarity}. ${viceText(owned)}`} onClick={(e) => e.currentTarget.focus()}
-              {...describes(<><strong>{def.name}</strong><em>{def.rarity}</em><p>{viceText(owned)}</p></>)}
+              type="button" class={`vice r-${def.rarity}`} aria-label={`${def.name}, ${def.rarity}. ${plain(viceText(owned))}`} onClick={(e) => e.currentTarget.focus()}
+              {...describes(<><strong>{def.name}</strong><em>{def.rarity}</em><p><Say text={viceText(owned)} /></p></>)}
             >
               <ViceIcon icon={def.icon} rarity={def.rarity} />
             </button>

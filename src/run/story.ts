@@ -47,7 +47,7 @@ export const LINES: readonly Line[] = [
     ['Ten contracts honoured. Someone upstairs is frowning.', (m) => done(m) >= 10],
     ['Twenty-five contracts. You read the small print. Unusual.', (m) => done(m) >= 25],
     ['Every contract closed. I have nothing left to offer you. Sit anyway.', (m) => done(m) >= CONTRACTS.length],
-    ['You left mid-hand last time. The cards were hurt.', (m) => !!last(m) && !last(m)!.won && !last(m)!.killer],
+    ['You left mid-hand last time. The cards were hurt.', (m) => !!last(m) && !last(m)!.won && last(m)!.how === 'walked'],
     ['Back already. The chair is still warm. So are you, briefly.', (m) => !!last(m) && !last(m)!.won],
     ['Markers buy it down. They never buy it off.'],
     ['I do not keep score. I keep books. It is worse.'],

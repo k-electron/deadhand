@@ -11,6 +11,9 @@
   --red-deep: #b0201a;
   --red-hi: #ff6f63;
   --gold: #e8b23a;
+  /* Chips, the damage number. Never gold, which is money. The deep one is for bone surfaces. */
+  --chips: #c9a7ff;
+  --chips-deep: #6b2fa0;
   --cold: #a9cbe0;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);

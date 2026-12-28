@@ -1,3 +1,4 @@
+import { plain } from '../../codex';
 import { restOptions } from '../../run/run';
 import type { Screen as ScreenState } from '../../game/contracts';
 import type { EventChoice, EventOutcome, RunState } from '../../shared/types';
@@ -35,7 +36,7 @@ function Choices({ choices, onChoose }: { choices: EventChoice[]; onChoose(i: nu
             onPointerMove={followMouse}
           >
             <strong><Cut text={c.label} /></strong>
-            <span>{c.detail}</span>
+            <span>{plain(c.detail)}</span>
             {c.disabled && <em><Icon name="lock" />{c.disabled}</em>}
           </button>
         </li>

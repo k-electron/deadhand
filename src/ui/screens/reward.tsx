@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks';
+import { plain } from '../../codex';
 import { describeOffer } from '../../run/run';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { useUi } from '../context';
@@ -40,7 +41,7 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
               class={`sheet offer kind-${offer.kind}${info.rarity ? ` r-${info.rarity}` : ''}`}
               data-autofocus={i === 0 || undefined}
               disabled={screen.taken}
-              aria-label={`${info.title}. ${info.text}`}
+              aria-label={`${info.title}. ${plain(info.text)}`}
               onClick={() => game.takeReward(i)}
               onPointerMove={followMouse}
             >

@@ -1,5 +1,4 @@
 import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
-import { ENEMY_INFO } from '../../sim/enemies';
 import type { Screen as ScreenState } from '../../game/contracts';
 import type { RunState } from '../../shared/types';
 import { characterById } from '../../run/characters';
@@ -9,6 +8,7 @@ import { ACES } from '../../run/run';
 import './late.css';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
+import { causeOfDeath } from '../cause';
 import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { Button, Screen, ViceBar } from '../widgets';
@@ -29,16 +29,6 @@ function favourite(run: RunState): string {
 function bestHandPlayed(run: RunState): string {
   const best = [...HAND_ORDER].reverse().find((h) => (run.stats.handCounts[h] ?? 0) > 0);
   return best ? HAND_SPECS[best].name : 'None';
-}
-
-const SHOT = { pellet: 'a stray shot', card: 'a thrown card', shard: 'a flying shard', slug: 'a sniper’s slug', blast: 'an explosion' } as const;
-
-function causeOfDeath({ killedBy }: RunState): string | null {
-  if (!killedBy) return null;
-  const name = killedBy.by ? ENEMY_INFO[killedBy.by].name : null;
-  const article = name && !name.startsWith('The ') && name !== 'Snake Eyes' ? (/^[AEIOU]/.test(name) ? 'an ' : 'a ') : '';
-  if (killedBy.how === 'touch') return name ? `${article}${name}` : 'the staff';
-  return name ? `${SHOT[killedBy.how]} from ${name}` : SHOT[killedBy.how];
 }
 
 /** Several levels at once: what opened, once each, and the markers added up. */
@@ -91,7 +81,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
   const { game } = useUi();
   const run = game.run.value;
   const s = run?.stats;
-  const killer = !screen.won && run ? causeOfDeath(run) : null;
+  const killer = !screen.won && run ? causeOfDeath(run.killedBy) : null;
   // The fourth floor cleared: the true ending.
   const ended = screen.won && !screen.stairs && run?.beyond?.mode === 'upstairs';
   const rows: [string, string | number][] = run && s ? [

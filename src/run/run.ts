@@ -1,6 +1,6 @@
 // The outer loop: start a run, walk the map, finish it. This module is the run layer's public face.
 import { hashSeed } from '../shared/rng';
-import type { Beyond, CharacterId, HandType, LawId, MapNode, MetaState, RunState, SidearmId } from '../shared/types';
+import type { Beyond, CharacterId, HandType, LawId, MapNode, MetaState, RunRecord, RunState, SidearmId } from '../shared/types';
 import { HAND_ORDER } from '../sim/hands';
 import { markedDoors } from '../sim/director';
 import { served } from './bar';
@@ -29,8 +29,8 @@ export { LAWS, lawById, lawChoices } from './laws';
 export { weekOf, weeklyTable } from './weekly';
 export { SIDEARMS, sidearmById } from './sidearms';
 
-const VICE_SLOTS = 6;
-const BOSS_BREATHER = 2;
+export const VICE_SLOTS = 6;
+export const BOSS_BREATHER = 2;
 const WEEKS_KEPT = 30;
 /** Marked doors to have won, one an act, for the stairs to open. */
 export const ACES = 3;
@@ -202,6 +202,12 @@ export interface Settlement {
   mastery: MasteryGain | null;
 }
 
+/** How a lost run was lost. A death has a blow behind it; leaving is leaving with health still in hand. */
+function lossOf(run: RunState): Pick<RunRecord, 'how'> {
+  if (run.killedBy) return { how: run.killedBy.how };
+  return run.hp > 0 ? { how: 'walked' } : {};
+}
+
 /** Books a finished run into the meta progress. Abandoning before the first room pays nothing. */
 export function settle(run: RunState, meta: MetaState, won: boolean): Settlement {
   if (run.beyond) return settleBeyond(run, meta, won);
@@ -219,6 +225,7 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
     meta.history = [{
       character: run.character, sidearm: run.sidearm, stake: run.stake, won, daily: run.daily, act: run.act, rooms,
       bestHit: run.stats.bestHit, seed: run.seed, killer: won ? null : run.killedBy?.by ?? null,
+      ...(won ? {} : lossOf(run)),
       ...(run.weekly ? { weekly: true } : {}),
     }, ...meta.history].slice(0, HISTORY_KEPT);
   }
@@ -287,7 +294,10 @@ function settleBeyond(run: RunState, meta: MetaState, won: boolean): Settlement 
   const [record] = meta.history;
   if (record && record.seed === run.seed && record.character === run.character) {
     record.beyond = rooms;
-    if (!won) record.killer = run.killedBy?.by ?? null;
+    if (!won) {
+      record.killer = run.killedBy?.by ?? null;
+      Object.assign(record, lossOf(run));
+    }
   }
   return { markers, unlocked, done: run.done.slice(counted.contracts), mastery };
 }

@@ -1,3 +1,4 @@
+import { plain } from '../../codex';
 import { describeOffer } from '../../run/run';
 import { MIN_DECK, unsellable } from '../../run/shop';
 import type { Screen as ScreenState } from '../../game/contracts';
@@ -33,8 +34,9 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
           const told = describeOffer(run, item.offer);
           // With one heart missing, two cannot be healed, and the card must not say they can.
           const info = item.offer.kind === 'heal' && run.hp < run.maxHp
-            ? { ...told, text: `Heal ${Math.min(item.offer.amount, run.maxHp - run.hp)} health.` } : told;
+            ? { ...told, text: `Heal ${Math.min(item.offer.amount, run.maxHp - run.hp)} [health].` } : told;
           const why = item.sold ? null : unsellable(run, item.offer);
+          const read = plain(info.text);
           const short = !item.sold && !why && run.gold < item.price;
           return (
             <li key={i}>
@@ -44,8 +46,8 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
                 data-autofocus={i === 0 || undefined}
                 aria-disabled={item.sold || short || !!why || undefined}
                 aria-label={item.sold ? `${info.title}, sold`
-                  : why ? `${info.title}, ${item.price} gold, not for sale. ${why} ${info.text}`
-                    : `Buy ${info.title} for ${item.price} gold${short ? ', not enough gold' : ''}. ${info.text}`}
+                  : why ? `${info.title}, ${item.price} gold, not for sale. ${why} ${read}`
+                    : `Buy ${info.title} for ${item.price} gold${short ? ', not enough gold' : ''}. ${read}`}
                 onClick={() => { if (!item.sold) game.buy(i); }}
                 onPointerMove={followMouse}
               >

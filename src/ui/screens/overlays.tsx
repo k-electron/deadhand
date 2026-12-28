@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { plain } from '../../codex';
 import { foilName, foilText } from '../../run/rewards';
 import { viceById } from '../../run/vices';
 import type { Card, CardPick, Settings, Suit } from '../../shared/types';
@@ -24,7 +25,7 @@ function aboutCard(card: Card, has: boolean) {
   return (
     <>
       <strong>{cardLabel(card).split(',')[0]}</strong>
-      {card.foil && <><em>{foilName(card.foil)}</em><p>{foilText(card.foil)}.</p></>}
+      {card.foil && <><em>{foilName(card.foil)}</em><p>{plain(foilText(card.foil))}.</p></>}
       {has && <p>Has it already.</p>}
     </>
   );
@@ -131,7 +132,7 @@ export function PauseModal() {
           {run.vices.map((v) => {
             const def = viceById(v.id);
             if (!def) return null;
-            return <li key={v.id}><ViceIcon icon={def.icon} rarity={def.rarity} /><b>{def.name}</b><span>{viceText(v)}</span></li>;
+            return <li key={v.id}><ViceIcon icon={def.icon} rarity={def.rarity} /><b>{def.name}</b><span>{plain(viceText(v))}</span></li>;
           })}
         </ul>
       )}
@@ -177,7 +178,7 @@ export function PickModal({ pick }: { pick: CardPick }) {
   return (
     <Modal title={title} class="deck pick">
       <p class="note">
-        {pick.foil ? `${foilName(pick.foil)}: ${foilText(pick.foil)}. ` : ''}
+        {pick.foil ? `${foilName(pick.foil)}: ${plain(foilText(pick.foil))}. ` : ''}
         {pick.count > 1 ? `${pick.count} left to choose.` : 'Choose one.'}
         {cost && ` Costs ${cost}, paid when you confirm.`}
       </p>

@@ -1,9 +1,9 @@
 // What a player is told, and when. Pure, so the rules about it can be tested.
-import { TUNING } from '../sim/config';
-import type { CharacterId, HandType, MetaState, Suit } from '../shared/types';
+import { WEEKLY_AFTER } from '../run/weekly';
+import { define, HAND_DOES } from '../codex';
+import type { CharacterId, MetaState, Suit } from '../shared/types';
 
-/** Finished runs before the weekly table opens: a House law means nothing to someone who has not seen the House. */
-export const WEEKLY_AFTER = 3;
+export { WEEKLY_AFTER };
 export const weeklyOpen = (meta: MetaState): boolean => meta.runs >= WEEKLY_AFTER || Object.keys(meta.weekly).length > 0;
 
 /** No run has ended yet: show only what can be used. */
@@ -13,18 +13,13 @@ export const newcomer = (meta: MetaState): boolean => meta.runs === 0;
 export const worthShowing = (meta: MetaState, learned: ReadonlySet<string>, id: string, holds: boolean): boolean =>
   holds || !newcomer(meta) || learned.has(id);
 
-/** The words for each thing, said once, the first time it matters. */
-export const INTRO = {
-  blood: `Scoring Hearts fill the Blood bar. At ${TUNING.blood.perHeal} it heals 1 health.`,
-  vices: 'A vice is a power you keep. Slots are few, and shops buy them back.',
-  trick: 'A hit comes from chips × mult. A Trick raises both for one kind of hand, all run.',
-  markers: 'Markers buy lasting perks in the Parlour.',
-  aces: 'A marked door (A) is a far harder fight that pays this act’s Ace. Hold all three when the House falls to go upstairs.',
-  sidegrade: 'A side-grade is a twist you can switch on for one character.',
-  contracts: 'Contracts are standing goals. Meeting one unlocks something.',
-  stake: 'Stakes are extra rules for a harder run. You choose one here.',
-} as const;
-export type Concept = keyof typeof INTRO;
+/** The things a first run is told once. Each is a Codex entry, and the words are that entry's. */
+export type Concept = 'blood' | 'vices' | 'trick' | 'markers' | 'aces' | 'sidegrade' | 'contracts' | 'stake';
+const TERM: Record<Concept, string> = {
+  blood: 'blood', vices: 'vice', trick: 'trick', markers: 'markers', aces: 'marked-door', sidegrade: 'side-grade',
+  contracts: 'contracts', stake: 'stake',
+};
+export const INTRO = Object.fromEntries(Object.entries(TERM).map(([k, id]) => [k, define(id)])) as Record<Concept, string>;
 
 export type Step = 'move' | 'pick' | 'play' | 'deal' | 'dash';
 
@@ -97,17 +92,8 @@ export function hintMode(on: boolean, from: number | null, runs: number): HintMo
   return from !== null && from >= 0 && runs < from + TEACH_RUNS ? 'teach' : 'veteran';
 }
 
-/** The same things for someone being coached, cut to a length that gets read mid-run. */
-export const BRIEF: Record<Concept, string> = {
-  blood: 'Hearts you play fill the Blood bar. When full, it heals 1.',
-  vices: 'A bonus that works all run, unless you sell it.',
-  trick: 'Boosts that kind of hand for the rest of the run.',
-  markers: 'You keep markers after death. Spend them in the Parlour.',
-  aces: 'The marked door (red A) is harder and optional. Prize: an Ace.',
-  sidegrade: 'A side-grade is an optional twist for one character.',
-  contracts: 'Contracts are standing goals. Meeting one unlocks something.',
-  stake: 'Stakes are extra rules for a harder run.',
-};
+/** The same words for someone being coached: they are already short enough to be read mid-run. */
+export const BRIEF = INTRO;
 
 /** One short plain line for `key`, true for the character and whatever is in the player's hands. */
 export function lessonText(key: string, c: HintContext): string {
@@ -172,24 +158,7 @@ export function lessonText(key: string, c: HintContext): string {
   }
 }
 
-// ---------- What poker does not tell a player, shown to someone being coached beside the hand and on the pause sheet ----------
-
-/** What a thrown hand does in this game. */
-export const HAND_DOES: Record<HandType, string> = {
-  high: 'one thrown card',
-  pair: '2 cards that seek enemies',
-  twoPair: '4 cards that bounce between enemies',
-  three: 'a shotgun cone',
-  straight: 'a beam through everything',
-  flush: 'a blast around you, clears shots',
-  fullHouse: 'drops a turret',
-  four: '4 meteors',
-  straightFlush: 'a sweeping beam',
-  royal: 'hits everything on screen',
-  five: 'a black hole that pulls enemies in',
-};
-
-/** What a scoring card's suit does, shown beside its symbol. */
-export const SUIT_WORDS: Record<Suit, string> = { S: 'Spades crit', H: 'Hearts fill Blood', D: 'Diamonds pay gold', C: 'Clubs burn' };
 /** The suits among these cards, each once, in the order the game lists them. */
 export const suitsOf = (cards: readonly { suit: Suit }[]): Suit[] => (['S', 'H', 'D', 'C'] as const).filter((s) => cards.some((c) => c.suit === s));
+
+export { HAND_DOES };

@@ -1,4 +1,5 @@
 import { useSignal } from '@preact/signals';
+import { plain, SUIT_GIVES } from '../../codex';
 import { characterById } from '../../run/characters';
 import { contractFor, posted } from '../../run/contracts';
 import { HISTORY_KEPT } from '../../run/save';
@@ -14,6 +15,7 @@ import { useColumns } from '../columns';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon, SuitIcon, ViceIcon } from '../icons';
+import { runHeadline } from '../cause';
 import { Screen } from '../widgets';
 
 const EXAMPLES: Record<HandType, string> = {
@@ -33,13 +35,6 @@ const FACES: Record<string, Rank> = { T: 10, J: 11, Q: 12, K: 13, A: 14 };
 const example = (hand: HandType): Card[] =>
   EXAMPLES[hand].split(' ').map((s, id) => ({ id, rank: FACES[s[0]!] ?? (Number(s[0]) as Rank), suit: s[1] as Suit, foil: null }));
 
-const SUIT_HELP: [Suit, string][] = [
-  ['S', '+8% crit chance'],
-  ['H', '+1 blood; 12 blood heals 1'],
-  ['D', '+1 gold'],
-  ['C', 'Bigger hits that burn'],
-];
-
 function Hands() {
   const { game } = useUi();
   const run = game.run.value;
@@ -49,7 +44,7 @@ function Hands() {
     <>
       <p class="note">(Hand chips + card chips) × mult, then each hit takes its hand’s share of that: the number is what one enemy loses, or less through armour or a shield. A crit multiplies it by {run ? Math.round(playerStats(run).critMult * 10) / 10 : 2}.</p>
       <ul class="suit-help" aria-label="What each scoring suit does">
-        {SUIT_HELP.map(([suit, text]) => <li key={suit}><SuitIcon suit={suit} />{text}</li>)}
+        {(['S', 'H', 'D', 'C'] as const).map((suit) => <li key={suit}><SuitIcon suit={suit} />{SUIT_GIVES[suit]}</li>)}
       </ul>
       <ol class="hand-list">
         {HAND_ORDER.map((hand) => {
@@ -105,7 +100,7 @@ function Vices() {
             <ViceIcon icon={v.icon} rarity={v.rarity} />
             <h2>{v.name}</h2>
             <em>{v.rarity}</em>
-            <p>{v.desc.replace('{n}', '0')}</p>
+            <p>{plain(v.desc.replace('{n}', '0'))}</p>
           </li>
         ) : lock(v.id) ? (
           <li key={v.id} class="entry unseen locked-vice" tabIndex={0}>
@@ -153,7 +148,7 @@ function Runs() {
     <ol class="run-log" ref={grid}>
       {history.map((r, i) => (
         <li key={i} tabIndex={0}>
-          <b>{r.won ? 'Walked out' : r.killer ? `Killed by ${ENEMY_INFO[r.killer]?.name ?? 'something unrecorded'}` : 'Walked away'}</b>
+          <b>{runHeadline(r)}</b>
           <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}, stake {r.stake}{r.daily ? ', daily' : ''}{r.weekly ? ', weekly' : ''}{r.beyond ? `, ${r.beyond} rooms past the House` : ''}.</span>
           <span>Act {r.act}, {r.rooms} {r.rooms === 1 ? 'room' : 'rooms'}. Best hit {r.bestHit}. Seed {r.seed}</span>
         </li>

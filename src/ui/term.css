@@ -1,0 +1,16 @@
+/* A marked term: a dotted line under the word, in the term's own colour. It adds no width or height. */
+.deadhand [data-term].term { text-decoration: underline dotted currentColor 2px; text-underline-offset: 3px; cursor: help; -webkit-text-decoration-skip: none; text-decoration-skip-ink: none; }
+/* The darker shades are for the bone of tickets and notes, the lighter for the table and the ink panels. */
+.deadhand [data-term].t-chips { text-decoration-color: var(--chips-deep); }
+.deadhand [data-term].t-mult { text-decoration-color: #b3201b; }
+.deadhand [data-term].t-blood { text-decoration-color: #b3201b; }
+.deadhand [data-term].t-gold { text-decoration-color: #9a6b00; }
+.deadhand .preview [data-term].t-chips { text-decoration-color: var(--chips); }
+.deadhand .preview [data-term].t-gold { text-decoration-color: var(--gold); }
+/* A word inside one of the coloured boxes takes the box's own text colour, or it could not be seen. */
+.deadhand .preview .chips [data-term].term { text-decoration-color: var(--ink); }
+.deadhand .preview .mult [data-term].term { text-decoration-color: var(--bone); }
+.deadhand .preview [data-term].t-mult, .deadhand .preview [data-term].t-blood { text-decoration-color: var(--red-hi); }
+.deadhand .tip.live { pointer-events: auto; }
+.deadhand .tip .term-entry + .term-entry, .deadhand .tip p + .term-entry { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--mute); }
+.deadhand .tip .term-more { margin-top: 8px; min-height: 36px; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 3px; background: transparent; color: var(--ink); font-weight: 800; }
