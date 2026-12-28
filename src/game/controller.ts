@@ -1,6 +1,6 @@
 import { batch, signal } from '@preact/signals';
 import { hashSeed } from '../shared/rng';
-import type { CardPick, CharacterId, GameEvent, MetaState, Offer, RunState, Settings, World } from '../shared/types';
+import type { CardPick, CharacterId, GameEvent, MapNode, MetaState, Offer, RunState, Settings, World } from '../shared/types';
 import { createWorld, finishRoom, step } from '../sim/combat';
 import * as runApi from '../run/run';
 import * as save from '../run/save';
@@ -10,9 +10,9 @@ import { InputManager } from './input';
 const MAX_DT = 1 / 20;
 /** Real seconds the room stays on screen after it is decided. */
 const LINGER = { cleared: 1.5, dead: 2 };
-const SCREEN_KEY = 'deadhand.screen';
-/** Screens worth restoring after a reload. Combat restarts from the map instead. */
-const RESTORABLE: readonly Screen['id'][] = ['reward', 'shop', 'rest', 'event'];
+/** Menus, which have no run to lose when another tab takes it over. */
+const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'end'];
+const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
 
 const isCombatNode = (k: string): boolean => k === 'fight' || k === 'elite' || k === 'boss';
 
@@ -24,8 +24,14 @@ export function createController(deps: {
   /** Clock and entropy are injected so the run layer stays pure. */
   randomSeed(): string;
   today(): string;
-}): GameController & { frame(realDt: number): void; readonly world: World | null } {
+}): GameController & {
+  frame(realDt: number): void;
+  /** Another tab wrote to storage (`key` is null when it cleared everything). */
+  sync(key: string | null): void;
+  readonly world: World | null;
+} {
   const { renderer, audio, storage } = deps;
+  const tab = deps.randomSeed();
   const screen = signal<Screen>({ id: 'title' });
   const run = signal<RunState | null>(null);
   const rev = signal(0);
@@ -36,11 +42,14 @@ export function createController(deps: {
   const paused = signal(false);
   const touch = signal(window.matchMedia('(pointer: coarse)').matches);
   const hasSavedRun = signal(save.loadRun(storage) !== null);
+  const notice = signal<string | null>(null);
   const pick = signal<CardPick | null>(null);
 
   let world: World | null = null;
   let linger = 0;
   let tick = 0;
+  /** Set once the room's result is booked: shows it when the linger is over. */
+  let reveal: (() => void) | null = null;
 
   const input = new InputManager(deps.stage, {
     active: () => screen.value.id === 'combat' && !paused.value,
@@ -48,72 +57,121 @@ export function createController(deps: {
     onTouch: (t) => { if (touch.value !== t) touch.value = t; },
   });
 
+  const remember = (s: Screen): void => {
+    const r = run.value;
+    if (r && (s.id === 'combat' || s.id === 'reward' || s.id === 'shop' || s.id === 'rest' || s.id === 'event')) {
+      save.saveSession(storage, r, s, pick.value);
+    }
+  };
   const go = (s: Screen): void => {
     screen.value = s;
-    if (s.id !== 'combat' && world) { world = null; hud.value = null; renderer.setWorld(null); }
+    if (s.id !== 'combat' && world) { world = null; reveal = null; hud.value = null; renderer.setWorld(null); }
     const kind = s.id;
     audio.setScene(kind === 'map' || kind === 'reward' || kind === 'rest' || kind === 'event' ? 'map' : kind === 'shop' ? 'shop' : kind === 'end' ? 'end' : 'menu');
-    if (RESTORABLE.includes(kind)) persistScreen();
-    else if (kind === 'map') forgetScreen();
+    if (kind === 'map') save.clearSession(storage);
+    else remember(s);
   };
-  const persistScreen = (): void => {
-    try { storage.setItem(SCREEN_KEY, JSON.stringify({ screen: screen.value, pick: pick.value })); } catch { /* storage full or blocked */ }
-  };
-  const forgetScreen = (): void => { try { storage.removeItem(SCREEN_KEY); } catch { /* blocked */ } };
 
   const persist = (): void => {
     rev.value++;
     if (run.value) { save.saveRun(storage, run.value); hasSavedRun.value = true; }
-    if (RESTORABLE.includes(screen.value.id)) persistScreen();
+    remember(screen.value);
   };
-  const saveMeta = (): void => { save.saveMeta(storage, meta.value); meta.value = { ...meta.value }; };
+  /** Read before writing, so a second tab's markers and unlocks are not overwritten. */
+  const updateMeta = <T,>(change: (m: MetaState) => T): T => {
+    const fresh = save.loadMeta(storage);
+    const result = change(fresh);
+    save.saveMeta(storage, fresh);
+    meta.value = fresh;
+    return result;
+  };
   const noteVices = (offers: readonly Offer[]): void => {
-    const seen = new Set(meta.value.seenVices);
-    const before = seen.size;
-    for (const o of offers) if (o.kind === 'vice') seen.add(o.viceId);
-    if (seen.size > before) { meta.value.seenVices = [...seen]; saveMeta(); }
+    const ids = offers.flatMap((o) => (o.kind === 'vice' ? [o.viceId] : []));
+    if (ids.length) updateMeta((m) => { m.seenVices = [...new Set([...m.seenVices, ...ids])]; });
   };
 
-  const endRun = (won: boolean): void => {
-    const r = run.value;
-    if (!r) return;
-    const result = runApi.settle(r, meta.value, won);
-    saveMeta();
+  /** Lets go of the run without writing it: another tab is playing it now. */
+  const yieldRun = (): void => {
+    run.value = null;
+    pick.value = null;
+    paused.value = false;
+    meta.value = save.loadMeta(storage);
+    hasSavedRun.value = save.loadRun(storage) !== null;
+    notice.value = TAKEN;
+    go({ id: 'title' });
+  };
+  /** The run, if this tab may still change it. */
+  const held = (): RunState | null => {
+    if (!run.value || save.ownsRun(storage, tab)) return run.value;
+    yieldRun();
+    return null;
+  };
+
+  /** Pays out a finished run and drops its save, at once; returns the end screen. */
+  const bookEnd = (r: RunState, won: boolean): Screen => {
+    const result = updateMeta((m) => runApi.settle(r, m, won));
     save.clearRun(storage);
-    forgetScreen();
+    save.clearSession(storage);
     hasSavedRun.value = false;
     rev.value++;
-    audio.ui(won ? 'victory' : 'defeat');
-    go({ id: 'end', won, ...result });
+    return { id: 'end', won, ...result };
   };
+  const showEnd = (s: Screen, won: boolean): void => { audio.ui(won ? 'victory' : 'defeat'); go(s); };
 
   /** Marks the node done and moves on. */
   const advance = (): void => {
     const r = run.value;
     if (!r) return;
-    if (runApi.completeNode(r) === 'victory') { endRun(true); return; }
+    if (runApi.completeNode(r) === 'victory') { showEnd(bookEnd(r, true), true); return; }
     go({ id: 'map' });
     persist();
   };
 
-  const showReward = (r: RunState): void => {
+  /** Rolls and pays the room's reward and saves it; returns the screen to show. */
+  const bookReward = (r: RunState): Screen => {
     const node = r.map.nodes.find((n) => n.id === r.nodeId)!;
     const { gold, choices } = runApi.rollRewards(r, node);
     r.gold += gold;
     r.stats.goldEarned += gold;
     noteVices(choices);
-    go({ id: 'reward', gold, choices, taken: false });
-    persist();
+    const reward: Screen = { id: 'reward', gold, choices, taken: false };
+    save.saveRun(storage, r);
+    save.saveSession(storage, r, reward, null);
+    rev.value++;
+    return reward;
   };
 
-  const roomOver = (w: World): void => {
-    const r = run.value!;
+  /**
+   * Books a decided room the moment it is decided, so a reload while it is still on screen can
+   * neither undo a death nor replay a reward.
+   */
+  const bookRoom = (w: World): (() => void) => {
+    const r = held();
+    if (!r) return () => {};
     finishRoom(w);
-    if (w.status === 'dead') { endRun(false); return; }
-    if (!meta.value.tutorialDone) { meta.value.tutorialDone = true; saveMeta(); }
-    if (w.kind === 'boss' && r.act === 3) { advance(); return; }
-    audio.ui('reward');
-    showReward(r);
+    // Now part of run.gold, and the HUD adds the two together.
+    w.goldEarned = 0;
+    if (w.status === 'dead') { const end = bookEnd(r, false); return () => showEnd(end, false); }
+    if (!meta.value.tutorialDone) updateMeta((m) => { m.tutorialDone = true; });
+    if (w.kind === 'boss' && r.act === 3) {
+      runApi.completeNode(r);
+      const end = bookEnd(r, true);
+      return () => showEnd(end, true);
+    }
+    const reward = bookReward(r);
+    return () => { audio.ui('reward'); go(reward); };
+  };
+
+  const startFight = (r: RunState, node: MapNode, restored: boolean): void => {
+    world = createWorld(r, node);
+    linger = 0;
+    reveal = null;
+    input.reset();
+    // A restored room waits, so nothing lands before the player has looked.
+    paused.value = restored;
+    renderer.setWorld(world);
+    screen.value = { id: 'combat' };
+    audio.setScene(node.kind as 'fight' | 'elite' | 'boss');
   };
 
   const outcome = (o: { text: string; pick?: CardPick }): void => {
@@ -122,51 +180,75 @@ export function createController(deps: {
     if (s.id === 'rest') screen.value = { ...s, outcome: o };
     if (s.id === 'event') screen.value = { ...s, outcome: o };
     const r = run.value;
-    if (r && r.hp <= 0) { endRun(false); return; }
+    if (r && r.hp <= 0) { showEnd(bookEnd(r, false), false); return; }
     persist();
   };
 
   const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value) f(); };
 
   const api: ReturnType<typeof createController> = {
-    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, pick,
+    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick,
     get world() { return world; },
 
-    goto(id) { pick.value = null; paused.value = false; go({ id }); },
+    goto(id) {
+      pick.value = null;
+      paused.value = false;
+      meta.value = save.loadMeta(storage);
+      hasSavedRun.value = save.loadRun(storage) !== null;
+      go({ id });
+    },
     startRun({ character, stake, seed, daily }: { character: CharacterId; stake: number; seed?: string; daily?: boolean }) {
       const s = daily ? `daily-${deps.today()}` : seed?.trim() || deps.randomSeed();
+      // A run walked away from pays out like an abandoned one.
+      const old = save.loadRun(storage);
+      if (old && old.visited.length + old.act > 1) updateMeta((m) => runApi.settle(old, m, false));
+      save.claimRun(storage, tab);
+      meta.value = save.loadMeta(storage);
+      notice.value = null;
       pick.value = null;
+      paused.value = false;
       run.value = runApi.newRun({ character, stake, seed: s, daily: !!daily, meta: meta.value });
       go({ id: 'map' });
       persist();
     },
     continueRun() {
       const r = save.loadRun(storage);
+      notice.value = null;
       if (!r) { hasSavedRun.value = false; return; }
+      save.claimRun(storage, tab);
+      meta.value = save.loadMeta(storage);
       run.value = r;
       rev.value++;
-      let restored: { screen: Screen; pick: CardPick | null } | null = null;
-      try { restored = JSON.parse(storage.getItem(SCREEN_KEY) ?? 'null'); } catch { /* fall back to the map */ }
-      if (restored && RESTORABLE.includes(restored.screen?.id)) { pick.value = restored.pick; go(restored.screen); }
-      else { pick.value = null; go({ id: 'map' }); }
+      const node = r.map.nodes.find((n) => n.id === r.nodeId);
+      const session = save.loadSession(storage, r);
+      pick.value = session?.pick ?? null;
+      if (session && session.screen.id !== 'combat') go(session.screen);
+      // The room was entered and never decided (or a boss room with nothing to fall back on): play it.
+      else if (node && isCombatNode(node.kind) && (session || node.kind === 'boss')) startFight(r, node, true);
+      else if (node && runApi.reachable(r).length === 0) advance();
+      else go({ id: 'map' });
     },
-    abandonRun() { paused.value = false; pick.value = null; endRun(false); },
+    abandonRun() {
+      const r = held();
+      // A decided room has already been booked.
+      if (!r || reveal) return;
+      paused.value = false;
+      pick.value = null;
+      showEnd(bookEnd(r, false), false);
+    },
 
     chooseNode(id) {
-      const r = run.value;
+      const r = held();
       if (!r || screen.value.id !== 'map' || !runApi.reachable(r).includes(id)) return;
       const node = runApi.enterNode(r, id);
       if (isCombatNode(node.kind)) {
-        // Not saved yet: a reload during the fight returns to the map before this choice.
+        // Saved as entered, so a reload replays this room instead of picking another path.
+        pick.value = null;
+        save.saveRun(storage, r);
+        save.saveSession(storage, r, { id: 'combat' }, null);
         rev.value++;
-        world = createWorld(r, node);
-        linger = 0;
-        input.reset();
-        paused.value = false;
-        renderer.setWorld(world);
-        screen.value = { id: 'combat' };
-        audio.setScene(node.kind as 'fight' | 'elite' | 'boss');
-      } else if (node.kind === 'treasure') showReward(r);
+        startFight(r, node, false);
+      } else if (node.kind === 'treasure') { go(bookReward(r)); }
       else if (node.kind === 'shop') {
         const shop = runApi.rollShop(r);
         noteVices(shop.items.map((i) => i.offer));
@@ -176,21 +258,24 @@ export function createController(deps: {
       else { go({ id: 'event', event: runApi.rollEvent(r) }); persist(); }
     },
     takeReward(i) {
-      const r = run.value; const s = screen.value;
-      if (!r || s.id !== 'reward' || s.taken || !s.choices[i]) return;
+      const s = screen.value;
+      if (s.id !== 'reward' || s.taken || !s.choices[i]) return;
+      const r = held();
+      if (!r) return;
       const res = runApi.applyOffer(r, s.choices[i]);
       if (!res.ok) { audio.ui('deny'); screen.value = { ...s, message: res.reason }; return; }
       audio.ui('reward');
       screen.value = { ...s, taken: true, message: undefined };
-      persist();
       advance();
     },
     leave() {
-      if (!RESTORABLE.includes(screen.value.id) || pick.value) return;
+      const id = screen.value.id;
+      if ((id !== 'reward' && id !== 'shop' && id !== 'rest' && id !== 'event') || pick.value || !held()) return;
       advance();
     },
     buy(i) {
-      const r = run.value; const s = screen.value;
+      const s = screen.value;
+      const r = held();
       if (!r || s.id !== 'shop') return;
       const res = runApi.buy(r, s.shop, i);
       audio.ui(res.ok ? 'buy' : 'deny');
@@ -198,7 +283,8 @@ export function createController(deps: {
       persist();
     },
     reroll() {
-      const r = run.value; const s = screen.value;
+      const s = screen.value;
+      const r = held();
       if (!r || s.id !== 'shop') return;
       const res = runApi.rerollShop(r, s.shop);
       audio.ui(res.ok ? 'card' : 'deny');
@@ -207,7 +293,8 @@ export function createController(deps: {
       persist();
     },
     buyRemoval() {
-      const r = run.value; const s = screen.value;
+      const s = screen.value;
+      const r = held();
       if (!r || s.id !== 'shop') return;
       const res = runApi.buyRemoval(r, s.shop);
       audio.ui(res.ok ? 'buy' : 'deny');
@@ -216,22 +303,28 @@ export function createController(deps: {
       persist();
     },
     sellVice(i) {
-      const r = run.value;
+      const r = held();
       if (!r || world) return;
       runApi.sellVice(r, i);
       audio.ui('buy');
+      // Any "no empty slot" message no longer applies.
+      const s = screen.value;
+      if (s.id === 'reward' || s.id === 'shop') screen.value = { ...s, message: undefined };
       persist();
     },
     restChoice(i) {
-      const r = run.value; const s = screen.value;
+      const s = screen.value;
+      const r = held();
       if (r && s.id === 'rest' && !s.outcome) outcome(runApi.rest(r, i));
     },
     eventChoice(i) {
-      const r = run.value; const s = screen.value;
+      const s = screen.value;
+      const r = held();
       if (r && s.id === 'event' && !s.outcome) outcome(runApi.chooseEvent(r, s.event, i));
     },
     pickCard(cardId) {
-      const r = run.value; const p = pick.value;
+      const p = pick.value;
+      const r = held();
       if (!r || !p) return;
       runApi.resolvePick(r, p, cardId);
       audio.ui('card');
@@ -239,10 +332,14 @@ export function createController(deps: {
       persist();
     },
     buyPerk(id) {
-      audio.ui(runApi.buyPerk(meta.value, id) ? 'buy' : 'deny');
-      saveMeta();
+      audio.ui(updateMeta((m) => runApi.buyPerk(m, id)) ? 'buy' : 'deny');
     },
-    setPaused(p) { if (screen.value.id === 'combat') { paused.value = p; input.reset(); } },
+    setPaused(p) {
+      // Once a room is decided there is nothing left to pause, and nothing to abandon.
+      if (screen.value.id !== 'combat' || (p && world?.status !== 'fighting')) return;
+      paused.value = p;
+      input.reset();
+    },
     setSettings(patch) {
       settings.value = { ...settings.value, ...patch };
       save.saveSettings(storage, settings.value);
@@ -250,6 +347,17 @@ export function createController(deps: {
       audio.applySettings(settings.value);
     },
     uiSound: (s) => audio.ui(s),
+
+    sync(key) {
+      if (run.value && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
+      meta.value = save.loadMeta(storage);
+      if (MENUS.includes(screen.value.id)) hasSavedRun.value = save.loadRun(storage) !== null;
+      if (key === 'deadhand.settings') {
+        settings.value = save.loadSettings(storage);
+        renderer.applySettings(settings.value);
+        audio.applySettings(settings.value);
+      }
+    },
 
     toggleCard: (i) => inFight(() => input.queueToggle(i))(),
     playHand: inFight(() => input.queue('play')),
@@ -277,7 +385,9 @@ export function createController(deps: {
       });
       if (w.status !== 'fighting' && !paused.value) {
         linger += dt;
-        if (linger >= LINGER[w.status]) roomOver(w);
+        // A death is booked at once; a win waits for the coins to finish flying in.
+        if (!reveal && (w.status === 'dead' || linger >= LINGER.cleared || !w.pickups.some((k) => !k.dead))) reveal = bookRoom(w);
+        if (reveal && linger >= LINGER[w.status]) reveal();
       }
     },
   };

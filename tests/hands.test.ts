@@ -68,7 +68,8 @@ describe('scoreHand', () => {
   it('counts an ace as 11 and applies Trick levels', () => {
     const r = run();
     r.handLevels.high = 3;
-    expect(score('AS', r)).toMatchObject({ chips: 8 + 16 + 11, mult: 3 });
+    const { chips, mult, levelChips, levelMult } = HAND_SPECS.high;
+    expect(score('AS', r)).toMatchObject({ chips: chips + 2 * levelChips + 11, mult: mult + 2 * levelMult });
   });
 
   it('applies suits and foils of scoring cards', () => {

@@ -71,6 +71,8 @@ export interface RunState {
   mods: Partial<PlayerStats>;
   removalsBought: number;
   stats: RunStats;
+  /** What landed the killing blow, for the end screen. `by` is the enemy, or the boss in the room. */
+  killedBy?: { how: 'touch' | 'blast' | Bullet['kind']; by: Enemy['kind'] | null };
 }
 
 /** Everything a room needs that is derived from the run. Base values in sim/config.ts. */

@@ -1,6 +1,8 @@
 // Persistence. Whatever is in storage, loading yields a usable value or null and never throws.
+import type { Screen } from '../game/contracts';
 import type {
-  ActMap, Card, CharacterId, HandType, MapNode, MetaState, NodeKind, PlayerStats, RunState, RunStats, Settings, Suit,
+  ActMap, Card, CardPick, CharacterId, EventChoice, EventOutcome, HandType, MapNode, MetaState, NodeKind, Offer,
+  PlayerStats, RunState, RunStats, Settings, ShopItem, Suit,
 } from '../shared/types';
 import { BASE_STATS } from '../sim/config';
 import { HAND_ORDER } from '../sim/hands';
@@ -13,7 +15,13 @@ import { viceById } from './vices';
 /** The three calls used; a whole `Storage` fits too. */
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & Partial<Storage>;
 
-const KEY = { meta: 'deadhand.meta', run: 'deadhand.run', settings: 'deadhand.settings' };
+const KEY = {
+  meta: 'deadhand.meta', run: 'deadhand.run', settings: 'deadhand.settings',
+  /** The room or reward the run is in the middle of. */
+  screen: 'deadhand.screen',
+  /** Which tab last started or continued the run; only that one may write it. */
+  owner: 'deadhand.tab',
+};
 
 // ---------- Untrusted values ----------
 
@@ -197,4 +205,115 @@ export function loadRun(storage: StorageLike): RunState | null {
 export const saveRun = (storage: StorageLike, run: RunState): void => write(storage, KEY.run, run);
 export function clearRun(storage: StorageLike): void {
   try { storage.removeItem(KEY.run); } catch { /* blocked storage */ }
+}
+
+// ---------- The screen in progress ----------
+
+/** Screens a reload returns to. `combat` means the room was entered but not yet decided. */
+export type SavedScreen = Extract<Screen, { id: 'combat' | 'reward' | 'shop' | 'rest' | 'event' }>;
+export interface SavedSession { screen: SavedScreen; pick: CardPick | null }
+
+const where = (run: RunState): string => `${run.seed}|${run.act}|${run.nodeId}`;
+
+const str = (v: unknown): v is string => typeof v === 'string';
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function readOffer(v: unknown): Offer | null {
+  const o = obj(v);
+  switch (o.kind) {
+    case 'vice': return str(o.viceId) && viceById(o.viceId) ? { kind: 'vice', viceId: o.viceId } : null;
+    case 'trick': { const hand = oneOf(o.hand, HAND_ORDER); return hand ? { kind: 'trick', hand } : null; }
+    case 'card': {
+      const card = readCard({ ...obj(o.card), id: 1 });
+      return card ? { kind: 'card', card: { ...card, id: 0 } } : null;
+    }
+    case 'gold': case 'heal': case 'maxHp': return finite(o.amount) ? { kind: o.kind, amount: o.amount } : null;
+    default: return null;
+  }
+}
+
+function readPick(v: unknown): CardPick | null {
+  const p = obj(v);
+  const action = oneOf(p.action, ['remove', 'duplicate', 'foil'] as const);
+  const count = whole(p.count, 0, 0, 5);
+  if (!action || count < 1) return null;
+  const foil = oneOf(p.foil, FOILS);
+  return foil ? { action, count, foil } : { action, count };
+}
+
+const readOutcome = (v: unknown): EventOutcome | undefined => {
+  const text = obj(v).text;
+  return str(text) ? { text } : undefined;
+};
+
+function readChoices(v: unknown): EventChoice[] | null {
+  const out: EventChoice[] = [];
+  for (const raw of list(v)) {
+    const { label, detail, disabled } = obj(raw);
+    if (!str(label) || !str(detail)) return null;
+    out.push(str(disabled) ? { label, detail, disabled } : { label, detail });
+  }
+  return out.length ? out : null;
+}
+
+function readScreen(v: unknown): SavedScreen | null {
+  const s = obj(v);
+  switch (s.id) {
+    case 'combat': return { id: 'combat' };
+    case 'rest': {
+      const outcome = readOutcome(s.outcome);
+      return outcome ? { id: 'rest', outcome } : { id: 'rest' };
+    }
+    case 'reward': {
+      const choices = list(s.choices).map(readOffer);
+      if (!choices.length || choices.some((c) => !c) || s.taken === true) return null;
+      return { id: 'reward', gold: whole(s.gold, 0), choices: choices as Offer[], taken: false };
+    }
+    case 'shop': {
+      const shop = obj(s.shop);
+      const items: ShopItem[] = [];
+      for (const raw of list(shop.items)) {
+        const it = obj(raw);
+        const offer = readOffer(it.offer);
+        if (!offer || !finite(it.price)) return null;
+        items.push({ offer, price: it.price, sold: it.sold === true });
+      }
+      if (!items.length || !finite(shop.removalPrice) || !finite(shop.rerollPrice)) return null;
+      return {
+        id: 'shop',
+        shop: { items, removalPrice: shop.removalPrice, rerollPrice: shop.rerollPrice, removalUsed: shop.removalUsed === true },
+      };
+    }
+    case 'event': {
+      const e = obj(s.event);
+      const choices = readChoices(e.choices);
+      if (!str(e.id) || !str(e.title) || !str(e.text) || !choices) return null;
+      const event = { id: e.id, title: e.title, text: e.text, choices };
+      const outcome = readOutcome(s.outcome);
+      return outcome ? { id: 'event', event, outcome } : { id: 'event', event };
+    }
+    default: return null;
+  }
+}
+
+export function saveSession(storage: StorageLike, run: RunState, screen: SavedScreen, pick: CardPick | null): void {
+  write(storage, KEY.screen, { at: where(run), screen, pick });
+}
+/** The saved screen, or null if there is none that belongs to this run's current room. */
+export function loadSession(storage: StorageLike, run: RunState): SavedSession | null {
+  const s = obj(read(storage, KEY.screen));
+  if (s.at !== undefined && s.at !== where(run)) return null;
+  const screen = readScreen(s.screen);
+  return screen ? { screen, pick: readPick(s.pick) } : null;
+}
+export function clearSession(storage: StorageLike): void {
+  try { storage.removeItem(KEY.screen); } catch { /* blocked storage */ }
+}
+
+// ---------- Two tabs ----------
+
+export const claimRun = (storage: StorageLike, tab: string): void => write(storage, KEY.owner, tab);
+export function ownsRun(storage: StorageLike, tab: string): boolean {
+  const owner = read(storage, KEY.owner);
+  return owner === null || owner === tab;
 }

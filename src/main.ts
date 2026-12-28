@@ -48,6 +48,10 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', () => audio.unlock());
   window.addEventListener('resize', () => renderer.resize());
   document.addEventListener('visibilitychange', () => { if (document.hidden) game.setPaused(true); });
+  window.addEventListener('blur', () => game.setPaused(true));
+  window.addEventListener('storage', (e) => game.sync(e.key));
+  // iOS ignores the viewport's user-scalable=no.
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
 
   let last = performance.now();
   const loop = (now: number): void => {
@@ -57,8 +61,8 @@ async function boot(): Promise<void> {
     game.frame(dt);
   };
   requestAnimationFrame(loop);
-  // Playtest scripts read state through this in dev builds.
-  if (import.meta.env.DEV) Object.assign(window, { deadhand: game });
+  // Playtest scripts read state through this: always in dev, and in a build only when asked with ?debug.
+  if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { deadhand: game });
 }
 
 boot().catch((err: unknown) => {

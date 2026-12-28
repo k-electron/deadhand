@@ -1,4 +1,5 @@
 import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
+import { ENEMY_INFO } from '../../sim/enemies';
 import type { Screen as ScreenState } from '../../game/contracts';
 import type { RunState } from '../../shared/types';
 import { useUi } from '../context';
@@ -17,22 +18,49 @@ function favourite(run: RunState): string {
   return best || 'None';
 }
 
+/** The strongest hand type played this run; HAND_ORDER runs weakest first. */
+function bestHandPlayed(run: RunState): string {
+  const best = [...HAND_ORDER].reverse().find((h) => (run.stats.handCounts[h] ?? 0) > 0);
+  return best ? HAND_SPECS[best].name : 'None';
+}
+
+const SHOT = { pellet: 'a stray shot', card: 'a thrown card', shard: 'a flying shard', slug: 'a sniper’s slug', blast: 'an explosion' } as const;
+
+function causeOfDeath({ killedBy }: RunState): string | null {
+  if (!killedBy) return null;
+  const name = killedBy.by ? ENEMY_INFO[killedBy.by].name : null;
+  const article = name && !name.startsWith('The ') && name !== 'Snake Eyes' ? (/^[AEIOU]/.test(name) ? 'an ' : 'a ') : '';
+  if (killedBy.how === 'touch') return name ? `${article}${name}` : 'the staff';
+  return name ? `${SHOT[killedBy.how]} from ${name}` : SHOT[killedBy.how];
+}
+
+/** How far up the tower the run got, in words. */
+function reached(run: RunState): string {
+  const room = run.visited.length;
+  if (room === 0) return `Act ${run.act} of 3, before the first room`;
+  return room >= run.map.rows ? `Act ${run.act} of 3, the boss` : `Act ${run.act} of 3, room ${room} of ${run.map.rows}`;
+}
+
 export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> }) {
   const { game } = useUi();
   const run = game.run.value;
   const s = run?.stats;
+  const killer = !screen.won && run ? causeOfDeath(run) : null;
   const rows: [string, string | number][] = run && s ? [
-    ['Act reached', run.act],
+    ['Reached', screen.won ? 'All three acts' : reached(run)],
+    ...(screen.won ? [] : [['Killed by', killer ?? 'You walked away']] as [string, string][]),
+    ['Best hand', bestHandPlayed(run)],
+    ['Favourite hand', favourite(run)],
     ['Rooms cleared', s.roomsCleared],
     ['Kills', s.kills],
     ['Hands played', s.handsPlayed],
-    ['Favourite hand', favourite(run)],
     ['Gold earned', s.goldEarned],
     ['Damage taken', s.damageTaken],
     ['World time', clock(s.worldTime)],
     ['Your time', clock(s.realTime)],
     ['Seed', run.seed],
   ] : [];
+  const again = (): void => { if (run) game.startRun({ character: run.character, stake: run.stake }); };
 
   return (
     <Screen name={screen.won ? 'end won' : 'end lost'}>
@@ -56,7 +84,8 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
           </div>
         </div>
         <div class="end-actions">
-          <Button kind="primary" class="big" autofocus onClick={() => game.goto('setup')}><Cut text="New run" /></Button>
+          <Button kind="primary" class="big" autofocus onClick={again}><Cut text="Play again" /></Button>
+          <Button onClick={() => game.goto('setup')}>Change character</Button>
           <Button onClick={() => game.goto('perks')}>Spend markers</Button>
           <Button onClick={() => game.goto('title')}>Title</Button>
         </div>

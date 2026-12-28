@@ -167,8 +167,8 @@ export function Actions({ touch }: { touch: boolean }) {
       <button type="button" class="act best" aria-label="Pick best hand (E)" {...press(() => game.bestHand())}>
         <Cut text={touch ? 'Best' : 'Best hand'} /><kbd>E</kbd>
       </button>
-      <button type="button" class={`act play${picked ? ' ready' : ''}`} aria-label={picked ? 'Play hand (F)' : 'Play: picks your best hand first (F)'} {...press(() => game.playHand())}>
-        <Cut text="Play" /><kbd>Click / F</kbd>
+      <button type="button" class={`act play${picked ? ' ready' : ' idle'}`} aria-label={picked ? 'Play hand (F)' : 'Pick your best hand (F). Press again to play it.'} {...press(() => game.playHand())}>
+        <Cut text={picked ? 'Play' : 'Pick best'} /><kbd>Click / F</kbd>
       </button>
       <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (Q)`} {...press(() => game.discardHand())}>
         <Cut text="Discard" /><b>{discards}</b><kbd>Q</kbd>

@@ -39,6 +39,7 @@ export function Title() {
           </div>
         </div>
         <nav class="sheet menu" aria-label="Main menu">
+          {game.notice.value && <p class="notice" role="alert">{game.notice.value}</p>}
           {saved && (
             <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text="Continue" /></Button>
           )}

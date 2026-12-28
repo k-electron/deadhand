@@ -21,6 +21,7 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
   }, [game]);
 
   if (!run) return null;
+  const full = run.vices.length >= run.viceSlots && screen.choices.some((c) => c.kind === 'vice');
   return (
     <Screen name="reward" title="Take one" sub={screen.gold > 0 ? `The room paid ${screen.gold} gold.` : 'No charge.'}>
       <div class="offers">
@@ -42,11 +43,11 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
           );
         })}
       </div>
-      <p class="message" role="status">{screen.message}</p>
+      <p class="message" role="status">{screen.message ?? (full ? 'Your vice slots are full. Sell one below to take a vice.' : '')}</p>
       <div class="foot">
         <div class="foot-vices">
           <span>Vices {run.vices.length}/{run.viceSlots}</span>
-          <ViceBar run={run} />
+          <ViceBar run={run} onSell={full ? (i) => game.sellVice(i) : undefined} />
         </div>
         <Button class="big" onClick={() => game.leave()}><Cut text={screen.taken ? 'Continue' : 'Skip reward'} /></Button>
       </div>

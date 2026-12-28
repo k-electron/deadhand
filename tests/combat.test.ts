@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, createWorld, finishRoom, step } from '../src/sim/combat';
-import { TUNING } from '../src/sim/config';
+import { BASE_STATS, TUNING } from '../src/sim/config';
 import { director } from '../src/sim/director';
 import { HAND_ORDER } from '../src/sim/hands';
 import { int, random, type HasRng } from '../src/shared/rng';
@@ -80,11 +80,12 @@ describe('time', () => {
     const w = emptyRoom();
     step(w, { ...idle, toggle: [0, 1, 2] }, F);
     step(w, { ...idle, discard: true }, F);
-    expect(w.hand.cards).toHaveLength(4);
+    const left = BASE_STATS.handSize - 3;
+    expect(w.hand.cards).toHaveLength(left);
     play(w, 3);
-    expect(w.hand.cards).toHaveLength(4);
+    expect(w.hand.cards).toHaveLength(left);
     wander(w, 1.2);
-    expect(w.hand.cards).toHaveLength(6);
+    expect(w.hand.cards).toHaveLength(left + Math.floor(1.2 / BASE_STATS.drawInterval));
   });
 });
 
@@ -130,7 +131,7 @@ describe('damage', () => {
     api.explode(w, 350, 300, 300, 1e6);
     expect(w.events.filter((e) => e.t === 'kill')).toHaveLength(20);
     expect(w.kills).toBe(20);
-    expect(w.hand.discardsLeft).toBe(w.player.stats.discards + 1);
+    expect(w.hand.discardsLeft).toBe(w.player.stats.discards + Math.floor(20 / TUNING.hand.killsPerDiscard));
   });
 
   it('refuses a hand the House has banned', () => {
@@ -139,7 +140,7 @@ describe('damage', () => {
     step(w, { ...idle, toggle: [0] }, F);
     step(w, { ...idle, play: true }, F);
     expect(w.events.some((e) => e.t === 'handDenied')).toBe(true);
-    expect(w.hand.cards).toHaveLength(7);
+    expect(w.hand.cards).toHaveLength(BASE_STATS.handSize);
   });
 });
 

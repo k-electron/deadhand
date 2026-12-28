@@ -35,6 +35,8 @@
 .deadhand :where(button) { cursor: pointer; background: none; border: 0; padding: 0; touch-action: manipulation; }
 .deadhand :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 .deadhand .layer { position: absolute; inset: 0; pointer-events: none; }
+/* A screen that has only just appeared does not take the pointer yet. */
+.deadhand.guarding .layer * { pointer-events: none !important; }
 
 /* Cut lettering: font-size is the cap height. */
 .deadhand .cut { display: inline-flex; flex-wrap: wrap; gap: .3em .42em; vertical-align: -.02em; line-height: 1; max-width: 100%; }

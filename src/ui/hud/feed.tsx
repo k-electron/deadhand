@@ -66,6 +66,7 @@ export function Tutorial() {
   const { game } = useUi();
   const done = useSignal<Record<Step, boolean>>({ move: false, pick: false, play: false, dash: false });
   const movedAt = useRef<number | null>(null);
+  const dashShownAt = useRef<number | null>(null);
   const handSize = useSignal(7);
   const mark = (step: Step): void => { if (!done.peek()[step]) done.value = { ...done.peek(), [step]: true }; };
 
@@ -76,6 +77,11 @@ export function Tutorial() {
       if (w.time - movedAt.current > 0.6) mark('move');
     }
     if (w.hand.selected.length > 0) mark('pick');
+    // The last hint is advice, not a task: it leaves on its own.
+    if (done.peek().play) {
+      dashShownAt.current ??= w.realTime;
+      if (w.realTime - dashShownAt.current > 6) mark('dash');
+    }
   });
   useSignalEffect(() => {
     for (const e of game.events.value) {
@@ -90,10 +96,14 @@ export function Tutorial() {
   if (!step) return null;
   const touch = game.touch.value;
   const text: Record<Step, string> = {
-    move: touch ? 'Drag on the left to move. Time moves with you.' : 'Move with WASD to make time flow',
-    pick: touch ? 'Tap cards to pick them' : `Pick cards with 1-${handSize.value} or click`,
-    play: touch ? 'Tap Play to throw the hand' : 'Click the table to play the hand',
-    dash: touch ? 'Tap Dash to slip through' : 'Space to dash',
+    move: touch
+      ? 'Time only moves when you do. Drag on the left to move, and moving deals you cards.'
+      : 'Time only moves when you do. Move with WASD, and moving deals you cards.',
+    pick: touch
+      ? 'Stand still to think. Tap matching cards, or tap Best.'
+      : `Stand still to think. Pick matching cards (1-${handSize.value} or click), or press E for the best.`,
+    play: touch ? 'Now tap Play to throw the hand at the nearest enemy.' : 'Now aim with the mouse and click the table (or press F) to throw it.',
+    dash: touch ? 'Cornered? Dash goes straight through bullets.' : 'Cornered? Space dashes straight through bullets.',
   };
   return <p key={step} class="hint" role="status">{text[step]}</p>;
 }

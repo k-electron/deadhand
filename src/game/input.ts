@@ -5,7 +5,8 @@ import type { GameRenderer } from './contracts';
 /** Turns keyboard, mouse and touch into one FrameInput per frame. */
 export class InputManager {
   readonly keys = new Set<string>();
-  private mouse: Vec = { x: 0, y: 0 };
+  /** Null until a mouse has been seen, so keyboard-only play aims at the nearest enemy. */
+  private mouse: Vec | null = null;
   private stick: Vec = { x: 0, y: 0 };
   /** Keys pressed since the last frame, so a tap shorter than a frame still steps. */
   private readonly tapped = new Set<string>();
@@ -22,9 +23,13 @@ export class InputManager {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'touch') { this.mouse.x = e.clientX; this.mouse.y = e.clientY; }
+      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
     });
-    window.addEventListener('pointerdown', (e) => hooks.onTouch(e.pointerType === 'touch'), true);
+    window.addEventListener('pointerdown', (e) => {
+      hooks.onTouch(e.pointerType === 'touch');
+      // A click can arrive without any movement before it.
+      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
+    }, true);
     stage.addEventListener('pointerdown', (e) => {
       if (!hooks.active() || e.pointerType === 'touch') return;
       if (e.button === 0) this.queued.play = true;
@@ -71,7 +76,7 @@ export class InputManager {
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
 
-    const aim = touch ? this.autoAim(w, mx, my) : renderer.screenToWorld(this.mouse.x, this.mouse.y);
+    const aim = touch || !this.mouse ? this.autoAim(w, mx, my) : renderer.screenToWorld(this.mouse.x, this.mouse.y);
     this.tapped.clear();
     const q = this.queued;
     const waiting = this.cardNotYetDealt(w);

@@ -25,11 +25,16 @@ function link(rng: HasRng, from: MapNode[], to: MapNode[]): void {
   }
 }
 
+/** Every room in these rows is a fight, so no route through an act has fewer than three. */
+const COMBAT_ROWS: readonly number[] = [0, 2, 4];
+
 function roomKind(rng: HasRng, row: number, stake: number): NodeKind {
-  const weights: [NodeKind, number][] = [['fight', 46], ['event', 24]];
+  const elite: [NodeKind, number] = ['elite', stake >= 5 ? 28 : 14];
+  if (row === 0) return 'fight';
+  if (COMBAT_ROWS.includes(row)) return weighted(rng, [['fight', 80], elite]);
+  const weights: [NodeKind, number][] = [['fight', 62], ['event', 24]];
   if (row === 1 || row === LAST_ROW) weights.push(['shop', 7]);
-  if (row >= 2 && row < LAST_ROW) weights.push(['elite', stake >= 5 ? 28 : 14], ['treasure', 7]);
-  if (row === 2) weights.push(['rest', 9]);
+  if (row === SHOP_ROW) weights.push(elite, ['treasure', 9], ['rest', 7]);
   return weighted(rng, weights);
 }
 
@@ -48,7 +53,7 @@ export function generateMap(rng: HasRng, act: 1 | 2 | 3, stake: number): ActMap 
   for (let row = 0; row < ROOM_ROWS; row++) {
     const width = int(rng, 3, 4);
     rows.push(Array.from({ length: width }, (_, col) => {
-      const node: MapNode = { id: nodes.length, row, col, kind: row === 0 ? 'fight' : roomKind(rng, row, stake), next: [] };
+      const node: MapNode = { id: nodes.length, row, col, kind: roomKind(rng, row, stake), next: [] };
       nodes.push(node);
       return node;
     }));
