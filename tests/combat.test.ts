@@ -209,9 +209,8 @@ describe('a long fight', () => {
 
   it.each(['elite', 'boss'] as const)('keeps every position finite in a %s room', (kind) => {
     fight(60, (w) => {
-      for (const o of [w.player, ...w.enemies, ...w.bullets, ...w.shots, ...w.effects, ...w.pickups]) {
-        expect(Number.isFinite(o.x + o.y)).toBe(true);
-      }
+      const lost = [w.player, ...w.enemies, ...w.bullets, ...w.shots, ...w.effects, ...w.pickups].filter((o) => !Number.isFinite(o.x + o.y));
+      expect(lost).toEqual([]);
     }, kind);
   });
 });
