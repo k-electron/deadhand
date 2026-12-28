@@ -1,0 +1,167 @@
+import { C } from '../palette';
+import type { ArtDef } from './atlas';
+import { pips } from './enemies';
+
+const BOTH = ['flash', 'rim'] as const;
+
+const dealer: ArtDef = {
+  key: 'b.dealer', hw: 68, hh: 80, variants: BOTH,
+  draw(c) {
+    // tailcoat
+    c.poly([-30, -8, 30, -8, 47, 58, 30, 50, 22, 68, 8, 52, 0, 62, -8, 52, -22, 68, -30, 50, -47, 58], C.redDark);
+    c.poly([-16, -8, 16, -8, 8, 40, -8, 40], C.bone, { line: 2.5 });
+    c.poly([0, 1, -15, -5, -15, 9], C.ink, { line: 0, detail: true });
+    c.poly([0, 1, 15, -5, 15, 9], C.ink, { line: 0, detail: true });
+    c.circle(0, 2, 4, C.red, { line: 1.5 });
+    for (const y of [16, 27]) c.circle(0, y, 2.6, C.ink, { line: 0, detail: true });
+    c.poly([-30, -8, -13, -8, -8, 30, -22, 12], C.red);
+    c.poly([30, -8, 13, -8, 8, 30, 22, 12], C.red);
+    c.gouge(-40, 52, 14, -40, 5, 5.5, C.red, 3.4);
+    c.gouge(40, 52, -14, -40, 5, 5.5, C.red, 3.4);
+    // high collar
+    c.poly([-27, -6, -30, -30, -9, -8], C.bone);
+    c.poly([27, -6, 30, -30, 9, -8], C.bone);
+    // head
+    c.poly([-20, -40, 20, -40, 23, -24, 12, -6, 0, -2, -12, -6, -23, -24], C.flesh);
+    c.gouge(19, -22, -9, 12, 3, 4, C.redDark);
+    for (const s of [-1, 1]) {
+      c.poly([s * 4, -26, s * 17, -30, s * 14, -21, s * 6, -21], C.white, { line: 2, detail: true });
+      c.circle(s * 9.5, -24.5, 2.6, C.ink, { line: 0, detail: true });
+      c.stroke([s * 2, -28, s * 19, -34], C.ink, 3.6);
+    }
+    c.poly([-15, -16, -5, -13, 5, -13, 15, -16, 9, -7, -9, -7], C.white, { line: 2.4, detail: true });
+    for (const x of [-7, -1.5, 4]) c.stroke([x, -13, x + 1, -8], C.ink, 1.4);
+    c.stroke([0, -23, -3, -18, 1, -17], C.ink, 2);
+    // the visor
+    c.poly([-25, -38, -21, -58, -9, -66, 9, -66, 21, -58, 25, -38], C.redDeep);
+    c.poly([-48, -34, -38, -47, -20, -44, 20, -44, 38, -47, 48, -34, 24, -31, -24, -31], C.red);
+    c.stroke([-38, -38, -20, -37, 20, -37, 38, -38], C.bone, 2.4);
+    c.box(0, -46, 50, 8, 0, C.gold, { line: 2 });
+    c.suit('D', 0, -46, 6, C.redDeep);
+    c.suit('S', 0, -57, 6, C.bone);
+  },
+};
+
+/** A hand of cards held up by a sleeve; mirrored for the other side. */
+const dealerFan: ArtDef = {
+  key: 'b.dealer.fan', hw: 54, hh: 54, variants: ['flash'],
+  draw(c) {
+    for (let i = 0; i < 5; i++) {
+      const a = -1 + i * 0.5;
+      const x = Math.sin(a) * 27, y = 12 - Math.cos(a) * 27;
+      c.box(x, y, 21, 33, a, C.bone, { line: 2.5 }, 3);
+      c.suit((['S', 'H', 'C', 'D', 'S'] as const)[i], x + Math.sin(a) * 4, y - Math.cos(a) * 4, 6.5, i % 2 ? C.red : C.ink);
+    }
+    c.circle(0, 16, 10, C.flesh);
+    c.poly([-9, 22, 9, 22, 13, 38, -13, 38], C.bone);
+    c.box(0, 42, 24, 9, 0, C.redDark, {}, 2);
+    c.stroke([-6, 13, -3, 21], C.ink, 1.6);
+    c.stroke([1, 12, 3, 20], C.ink, 1.6);
+  },
+};
+
+const snake: ArtDef = {
+  key: 'b.snake', hw: 60, hh: 62, variants: BOTH,
+  draw(c) {
+    c.poly([-38, -34, -28, -47, 46, -45, 48, 31, 36, 44, -36, 44], C.redDeep);
+    c.box(-3, 3, 74, 74, 0, C.red, { line: 3.5 }, 11);
+    c.stroke([-32, -24, -32, 26], C.redLight, 3.5);
+    c.stroke([-24, -28, 18, -28], C.redLight, 3.5);
+    c.gouge(31, 36, -22, -8, 4, 6, C.redDark, 4);
+  },
+};
+
+/** Coils drawn over the die and its pips. */
+const snakeCoil: ArtDef = {
+  key: 'b.snake.coil', hw: 68, hh: 76, variants: BOTH,
+  draw(c) {
+    const body = [-52, 36, -40, 52, -12, 46, 12, 38, 34, 46, 50, 32, 47, 6, 42, -16, 50, -34, 38, -48];
+    c.limb(body, C.bone, 11);
+    for (let i = 0; i < body.length - 2; i += 2) {
+      const x = (body[i] + body[i + 2]) / 2, y = (body[i + 1] + body[i + 3]) / 2;
+      c.suit('D', x, y, 4.2, C.redDark);
+    }
+    c.poly([-52, 36, -61, 22, -55, 10, -50, 28], C.bone);
+    // head rearing well clear of the die, jaws open
+    c.poly([42, -44, 40, -58, 24, -68, 4, -66, -22, -57, -20, -52, 2, -52, -14, -40, -10, -36, 14, -40, 30, -38, 44, -36], C.bone, { line: 3 });
+    c.poly([2, -52, -14, -40, 10, -46], C.redDeep, { line: 2, detail: true });
+    c.poly([-14, -55, -11, -47, -7, -54], C.white, { line: 1.4, detail: true });
+    c.poly([10, -61, 26, -65, 27, -55, 16, -52], C.gold, { line: 2.2, detail: true });
+    c.circle(20, -58, 2.4, C.ink, { line: 0, detail: true });
+    c.stroke([7, -67, 30, -58], C.ink, 4);
+    c.stroke([0, -47, -18, -46, -29, -52], C.red, 3, { solid: true });
+    c.stroke([-18, -46, -28, -41], C.red, 3, { solid: true });
+  },
+};
+
+const bossPips: readonly ArtDef[] = [1, 2, 3, 4, 5, 6].map((face) => ({
+  key: `b.pips${face}`, hw: 34, hh: 34,
+  draw(c) {
+    if (face > 1) {
+      pips(c, face, 0, 0, 19, 7.5, C.bone);
+      return;
+    }
+    // Snake eyes: one slit-pupil eye instead of a plain pip.
+    c.poly([-24, 0, -12, -13, 0, -16, 12, -13, 24, 0, 12, 13, 0, 16, -12, 13], C.gold, { line: 4, detail: true });
+    c.poly([0, -13, 5, 0, 0, 13, -5, 0], C.ink, { line: 0, detail: true, jitter: 0 });
+    c.circle(-6, -5, 2.6, C.white, { line: 0, detail: true });
+    c.stroke([-28, -16, 24, -24], C.ink, 5.5);
+  },
+}));
+
+const house: ArtDef = {
+  key: 'b.house', hw: 86, hh: 92, variants: BOTH,
+  draw(c) {
+    c.box(38, -54, 18, 36, 0, C.redDeep);
+    c.box(38, -74, 24, 8, 0, C.bone);
+    c.poly([-60, -20, 60, -20, 60, 68, -60, 68], C.redDark);
+    for (let y = -10; y < 64; y += 13) {
+      c.stroke([-58, y, -46, y], C.redDeep, 2.4);
+      c.stroke([46, y + 6, 58, y + 6], C.redDeep, 2.4);
+    }
+    // columns
+    for (const x of [-62, 62]) {
+      c.box(x, 26, 16, 86, 0, C.bone, {}, 2);
+      c.stroke([x - 2, -10, x - 2, 62], C.boneShade, 2.4);
+      c.box(x, -17, 22, 9, 0, C.gold);
+      c.box(x, 72, 24, 11, 0, C.boneDim);
+    }
+    // roof and pediment
+    c.poly([-80, -18, 0, -82, 80, -18], C.red, { line: 3.5 });
+    c.poly([-56, -25, 0, -69, 56, -25], C.redDeep, { line: 2, detail: true });
+    c.suit('S', 0, -44, 15, C.bone);
+    c.gouge(-70, -24, 34, -27, 4, 5, C.redDark, 3);
+    c.gouge(70, -24, -34, -27, 4, 5, C.redDark, 3);
+    c.circle(0, -83, 7, C.gold);
+    // eyes: lit windows
+    for (const s of [-1, 1]) {
+      c.poly([s * 10, -8, s * 46, -16, s * 45, 16, s * 12, 16], C.ink, { line: 3 });
+      c.poly([s * 15, -3, s * 41, -9, s * 40, 11, s * 16, 11], C.white, { line: 0, detail: true });
+      c.circle(s * 26, 4, 6, C.red, { line: 2.4, detail: true });
+      c.circle(s * 26, 4, 2.4, C.ink, { line: 0, detail: true });
+      c.stroke([s * 7, -12, s * 50, -23], C.ink, 6);
+    }
+    // the door is a mouth full of card teeth
+    c.poly([-38, 68, -38, 40, -24, 27, 0, 23, 24, 27, 38, 40, 38, 68], C.ink, { line: 4 });
+    for (let i = 0; i < 6; i++) {
+      const x = -30 + i * 12;
+      const top = 30 + Math.abs(i - 2.5) * 3.4;
+      c.poly([x - 5, top, x + 5, top, x + 4, top + 11, x, top + 16, x - 4, top + 11], C.bone, { line: 1.6, detail: true, jitter: 0.4 });
+      c.poly([x - 5, 67, x + 5, 67, x + 3, 57, x, 53, x - 3, 57], C.bone, { line: 1.6, detail: true, jitter: 0.4 });
+    }
+    c.box(0, 74, 92, 10, 0, C.boneDim, {}, 2);
+  },
+};
+
+const houseCracks: ArtDef = {
+  key: 'b.house.cracks', hw: 70, hh: 80,
+  draw(c) {
+    c.stroke([-40, -40, -28, -22, -38, -6, -30, 12, -44, 34], C.ink, 3.4);
+    c.stroke([-28, -22, -14, -14], C.ink, 2.6);
+    c.stroke([48, -30, 36, -16, 52, 2, 42, 24, 50, 48, 40, 64], C.ink, 3.4);
+    c.stroke([52, 2, 60, 10], C.ink, 2.4);
+    c.stroke([8, -66, 2, -54, 12, -46, 6, -30, 14, -18], C.gold, 3);
+  },
+};
+
+export const BOSS_ART: readonly ArtDef[] = [dealer, dealerFan, snake, snakeCoil, ...bossPips, house, houseCracks];

@@ -1,0 +1,241 @@
+import type { GameEvent, Enemy, World } from '../shared/types';
+import { AI } from '../sim/enemyConfig';
+import type { Atlas } from './art/atlas';
+import { C } from './palette';
+import { Stamps } from './views';
+
+interface Mark { x: number; y: number; r: number; at: number; dur: number; kind: 'blast' | 'collect' }
+
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+/**
+ * Everything that warns: lanes, lasers, blast circles, auras and links.
+ * `ground` sits under the actors, `status` over them but under bullets, and `top` carries
+ * only the thin aim lines that must never be covered.
+ */
+export class Telegraphs {
+  readonly ground: Stamps;
+  readonly status: Stamps;
+  readonly top: Stamps;
+  private marks: Mark[] = [];
+  private readonly patterns = new Map<number, string>();
+
+  constructor(tex: Atlas) {
+    this.ground = new Stamps(tex);
+    this.status = new Stamps(tex);
+    this.top = new Stamps(tex);
+  }
+
+  clear(): void {
+    this.marks = [];
+    this.patterns.clear();
+    for (const s of [this.ground, this.status, this.top]) { s.begin(); s.end(); }
+  }
+
+  event(ev: Extract<GameEvent, { t: 'telegraph' }>, w: World): void {
+    if (ev.kind === 'volatile') {
+      this.marks.push({ x: ev.x, y: ev.y, r: AI.volatile.radius, at: w.time, dur: AI.volatile.delay, kind: 'blast' });
+    } else if (ev.kind === 'dealer:collect') {
+      this.marks.push({ x: ev.x, y: ev.y, r: 90, at: w.time, dur: 0.6, kind: 'collect' });
+    } else if (ev.kind.includes(':')) {
+      let best: Enemy | null = null;
+      let bestD = Infinity;
+      for (const e of w.enemies) {
+        const d = (e.x - ev.x) ** 2 + (e.y - ev.y) ** 2;
+        if (e.boss && d < bestD) { best = e; bestD = d; }
+      }
+      if (best) this.patterns.set(best.id, ev.kind);
+    }
+  }
+
+  private lane(x: number, y: number, angle: number, len: number, half: number, p: number): void {
+    const g = this.ground;
+    const nx = -Math.sin(angle), ny = Math.cos(angle);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    g.line(x, y, angle, len, half * 2, C.red, 0.2);
+    g.line(x, y, angle, len * p, half * 2, C.red, 0.34);
+    for (const side of [-1, 1]) g.line(x + nx * half * side, y + ny * half * side, angle, len, 2.5, C.redLight, 0.95);
+    for (let d = 34; d < len - 10; d += 38) {
+      g.put('px.chevron', x + cos * d, y + sin * d, d / len < p ? C.white : C.redLight, d / len < p ? 0.85 : 0.5, angle, half / 26);
+    }
+    g.put('px.chevron', x + cos * len, y + sin * len, C.redLight, 1, angle, half / 13);
+  }
+
+  private blast(x: number, y: number, r: number, p: number): void {
+    const g = this.ground;
+    g.put('px.disc', x, y, C.red, 0.13, 0, r / 64);
+    g.put('px.disc', x, y, C.red, 0.3, 0, (r * p) / 64);
+    g.put('px.ringThin', x, y, C.redLight, 0.95, 0, r / 64);
+    g.put('px.ringThin', x, y, C.white, 0.7 * p, 0, (r * p) / 64);
+  }
+
+  private ray(x: number, y: number, angle: number, from: number, len: number, p: number): void {
+    const g = this.ground;
+    const ax = x + Math.cos(angle) * from, ay = y + Math.sin(angle) * from;
+    g.line(ax, ay, angle, len, 4 + p * 5, C.red, 0.3 + p * 0.3);
+    g.line(ax, ay, angle, len * p, 2, C.redLight, 0.95);
+  }
+
+  private fan(e: Enemy, spread: number, n: number, len: number, p: number): void {
+    for (let i = 0; i < n; i++) this.ray(e.x, e.y, e.angle + (i - (n - 1) / 2) * spread, e.r, len, p);
+  }
+
+  private spokes(e: Enemy, n: number, len: number, p: number): void {
+    for (let i = 0; i < n; i++) this.ray(e.x, e.y, e.angle + (i / n) * Math.PI * 2, e.r, len, p);
+  }
+
+  private chain(x1: number, y1: number, x2: number, y2: number, tint: number, alpha: number, drift: number): void {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+    const n = Math.min(40, Math.floor(len / 14));
+    for (let i = 0; i < n; i++) {
+      const t = (i + drift) / n;
+      this.ground.put('px.link', x1 + dx * t, y1 + dy * t, tint, alpha, angle);
+    }
+  }
+
+  private windup(e: Enemy, w: World, p: number): void {
+    const swift = e.affixes.includes('swift') ? AI.swift : 1;
+    switch (e.kind) {
+      case 'die':
+        this.lane(e.x, e.y, e.angle, AI.die.dashSpeed * AI.die.dash * swift + e.r, e.r, p);
+        break;
+      case 'bouncer':
+        this.lane(e.x, e.y, e.angle, AI.bouncer.chargeSpeed * AI.bouncer.charge * swift + e.r, e.r, p);
+        break;
+      case 'shark':
+        this.lane(e.x, e.y, e.angle, AI.shark.lungeSpeed * AI.shark.lunge * swift + e.r, e.r, p);
+        break;
+      case 'croupier':
+        this.fan(e, AI.croupier.spread, AI.croupier.cards + (e.elite ? 2 : 0), 150, p);
+        break;
+      case 'cherry':
+        this.blast(e.x, e.y, AI.cherry.trigger + 15, p);
+        break;
+      case 'roulette':
+        this.spokes(e, AI.roulette.arms + (e.elite ? 1 : 0), 150, p);
+        break;
+      case 'ante':
+        this.spokes(e, AI.ante.ring, 70, p);
+        break;
+      default:
+        if (e.boss) this.bossWindup(e, w, p);
+    }
+  }
+
+  private bossWindup(e: Enemy, w: World, p: number): void {
+    const name = this.patterns.get(e.id) ?? '';
+    const g = this.ground;
+    const ringR = e.r + 46;
+    g.put('px.ringThin', e.x, e.y, C.redLight, 0.9, 0, (ringR * (1.6 - 0.6 * p)) / 64);
+    g.put('px.disc', e.x, e.y, C.red, 0.12 + 0.18 * p, 0, (ringR * p) / 64);
+    switch (name) {
+      case 'snakeEyes:dash':
+        this.lane(e.x, e.y, e.angle, 234 + e.r, e.r, p);
+        break;
+      case 'dealer:fan': case 'house:shuffle': case 'snakeEyes:bite': case 'snakeEyes:trips':
+        this.fan(e, 0.27, 7, 240, p);
+        break;
+      case 'dealer:riffle':
+        for (const a of [-1.5, -0.45, 0.45, 1.5]) this.ray(e.x, e.y, e.angle + a, e.r, 260, p);
+        break;
+      case 'snakeEyes:cross':
+        this.spokes(e, 4, 260, p);
+        break;
+      case 'snakeEyes:boxcars':
+        this.spokes(e, 6, 240, p);
+        break;
+      case 'house:roulette':
+        this.spokes(e, 5, 280, p);
+        break;
+      case 'dealer:dealt': {
+        const a = Math.atan2(w.player.y - e.y, w.player.x - e.x);
+        for (const d of [90, 160]) {
+          g.line(e.x + Math.cos(a) * d + Math.sin(a) * 270, e.y + Math.sin(a) * d - Math.cos(a) * 270, a + Math.PI / 2, 540, 8, C.red, 0.2 + p * 0.4);
+        }
+        break;
+      }
+      case 'house:edict': case 'house:summon': case 'dealer:summon':
+        g.put('px.rays', e.x, e.y, C.gold, 0.35 * p, w.time, (ringR * 1.4) / 110);
+        break;
+      default:
+        g.put('px.dashRing', e.x, e.y, C.white, p, w.time * 2, ringR / 64);
+    }
+  }
+
+  update(w: World): void {
+    const g = this.ground;
+    g.begin();
+    this.status.begin();
+    this.top.begin();
+    const t = w.time;
+    const p0 = w.player;
+    for (const e of w.enemies) {
+      if (e.dead) continue;
+      if (e.spawnT > 0) {
+        const k = 1 + Math.min(1, e.spawnT) * 1.6;
+        g.put('px.disc', e.x, e.y, C.red, 0.14, 0, (e.r * 1.3) / 64);
+        g.put('px.dashRing', e.x, e.y, C.redLight, 0.9, e.spawnT * 5, (e.r * 1.35 * k) / 64);
+        continue;
+      }
+      if (e.kind === 'cooler') {
+        const r = e.data.aura ?? AI.cooler.aura;
+        const inside = Math.hypot(p0.x - e.x, p0.y - e.y) < r;
+        g.put('px.disc', e.x, e.y, C.frost, inside ? 0.1 : 0.035, 0, r / 64);
+        g.put('px.aura', e.x, e.y, C.frost, inside ? 0.7 : 0.4, t * 0.25, r / 128);
+        g.put('px.aura', e.x, e.y, C.frost, 0.18, -t * 0.4, (r - 10) / 128);
+        for (let i = 0; i < 10; i++) {
+          const a = i * 0.628 + t * 0.3;
+          const d = r * (0.35 + 0.6 * ((i * 0.37 + t * 0.05) % 1));
+          g.put('px.spark', e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, C.frost, 0.55, a, 0.55);
+        }
+      }
+      if (e.kind === 'shill') g.put('px.aura', e.x, e.y, C.gold, 0.32, -t * 0.3, (e.data.aura ?? AI.shill.aura) / 128);
+      if (e.shielded) {
+        g.put('px.disc', e.x, e.y, C.gold, 0.14, 0, (e.r + 11) / 64);
+        this.status.put('px.dashRing', e.x, e.y, C.gold, 0.9, t * 1.4, (e.r + 11) / 64);
+        for (const s of w.enemies) {
+          if (s.id === e.data.shieldBy && !s.dead) { this.chain(s.x, s.y, e.x, e.y, C.gold, 0.75, (t * 1.5) % 1); break; }
+        }
+      }
+      if (e.kind === 'snakeEyes' && e.data.partner !== undefined) {
+        for (const o of w.enemies) {
+          if (o.id === e.data.partner && !o.dead && o.id > e.id) this.chain(e.x, e.y, o.x, o.y, C.boneDim, 0.8, 0);
+        }
+      }
+      if (e.data.drain) this.chain(e.x, e.y, p0.x, p0.y, C.redDark, 0.8, 1 - ((t * 2) % 1));
+      if (e.burn > 0) {
+        for (let i = 0; i < 3; i++) {
+          const s = 0.55 + 0.25 * Math.sin(t * 13 + i * 2.1 + e.id);
+          this.status.put('px.flame', e.x + (i - 1) * e.r * 0.62, e.y - e.r * (0.7 + (i === 1 ? 0.35 : 0)), 0x6fbf73, 0.95, 0, s);
+        }
+      }
+      const prog = clamp01(1 - e.stateT / (e.stateLen || 1));
+      if (e.state === 'windup') this.windup(e, w, prog);
+      else if (e.state === 'aim') {
+        const locked = e.stateT <= AI.collector.lock;
+        const len = 1100;
+        this.top.line(e.x, e.y, e.angle, len, locked ? 9 : 2 + prog * 3, C.red, locked ? 0.75 : 0.35 + prog * 0.35);
+        this.top.line(e.x, e.y, e.angle, len, locked ? 2.5 : 1, locked ? C.white : C.redLight, 0.95);
+        this.top.put('px.spark', e.x + Math.cos(e.angle) * e.r * 2, e.y + Math.sin(e.angle) * e.r * 2, C.white, prog, t * 8, 0.7 + prog);
+      }
+    }
+
+    let kept = 0;
+    for (const m of this.marks) {
+      const p = (w.time - m.at) / m.dur;
+      if (p >= 1 || p < 0) continue;
+      this.marks[kept++] = m;
+      if (m.kind === 'blast') this.blast(m.x, m.y, m.r, p);
+      else {
+        g.put('px.ringThin', m.x, m.y, C.redLight, 0.9, 0, (m.r * (1 - p * 0.8)) / 64);
+        g.put('px.spark', m.x, m.y, C.redLight, 0.9, p * 4, 2);
+      }
+    }
+    this.marks.length = kept;
+    g.end();
+    this.status.end();
+    this.top.end();
+  }
+}
