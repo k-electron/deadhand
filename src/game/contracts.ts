@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { MasteryGain } from '../run/mastery';
 import type {
-  CardPick, CharacterId, EventOutcome, EventView, GameEvent, MetaState, Offer, RunState, Settings, ShopState, SidearmId, Vec, World,
+  CardPick, CharacterId, EventOutcome, EventView, GameEvent, LawId, MetaState, Offer, RunState, Settings, ShopState, SidearmId, Vec, World,
 } from '../shared/types';
 
 export interface GameRenderer {
@@ -40,7 +40,7 @@ export type Screen =
   | { id: 'shop'; shop: ShopState; message?: string }
   | { id: 'rest'; outcome?: EventOutcome }
   | { id: 'event'; event: EventView; outcome?: EventOutcome }
-  | { id: 'end'; won: boolean; markers: number; unlocked: string[]; done: string[]; mastery?: MasteryGain | null };
+  | { id: 'end'; won: boolean; markers: number; unlocked: string[]; done: string[]; mastery?: MasteryGain | null; stairs?: boolean };
 
 /** A contract just completed, for the toast. */
 export interface Unlock { id: string; name: string; prize: string; markers: number }
@@ -77,10 +77,15 @@ export interface GameController {
   fitGrip(grip: string | null): void;
   /** Marks a line of the Parlour's talk as said. */
   hear(line: string): void;
-  startRun(o: { character: CharacterId; stake: number; seed?: string; daily?: boolean; sidearm?: SidearmId; deckId?: string; sidegrade?: boolean }): void;
+  startRun(o: { character: CharacterId; stake: number; seed?: string; daily?: boolean; /** The weekly table of the player's own calendar week. */ weekly?: boolean; sidearm?: SidearmId; deckId?: string; sidegrade?: boolean }): void;
   continueRun(): void;
   abandonRun(): void;
-  chooseNode(id: number): void;
+  /** Goes on after the House falls: up to the fourth floor, or on at the table. */
+  climb(way: 'upstairs' | 'endless'): void;
+  /** Picks the House law an endless floor is played under. */
+  chooseLaw(id: LawId): void;
+  /** `door` opens a marked room's harder way in. */
+  chooseNode(id: number, door?: boolean): void;
   takeReward(index: number): void;
   /** Leaves reward, shop, rest or event for the map (or the next act, or the end screen). */
   leave(): void;

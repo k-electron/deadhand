@@ -11,6 +11,8 @@ export interface Character {
   deck(): Card[];
   mods: Partial<PlayerStats>;
   vices: string[];
+  /** Gold in pocket at the start. */
+  gold?: number;
 }
 
 const ALL_SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
@@ -62,6 +64,25 @@ export const CHARACTERS: readonly Character[] = [
     deck: () => buildDeck(ALL_SUITS, 2, (rank) => (rank === 7 ? 'wild' : null)),
     mods: { discards: -1 },
     vices: [],
+  },
+  {
+    id: 'undertaker', name: 'The Undertaker',
+    blurb: 'Dug his own on credit. The House holds the note on the plot.',
+    passive: 'The deck barely deals: every kill draws a card, and elites and bosses pay as you carve them up. Discards are replaced at once. Sidearm deals 60% more.',
+    hp: 6,
+    deck: () => buildDeck(ALL_SUITS, 2),
+    mods: { drawInterval: 1.05, gunDamage: BASE_STATS.gunDamage * 0.6 },
+    vices: [],
+  },
+  {
+    id: 'heiress', name: 'The Dealer’s Daughter',
+    blurb: 'Her father runs the first table. He did not wave her through.',
+    passive: 'Gold is skin: a hit costs gold instead of health while she can pay. Only 3 health. Starts with 90 gold, every Diamond Gilded.',
+    hp: 3,
+    deck: () => buildDeck(ALL_SUITS, 2, (_, suit) => (suit === 'D' ? 'gilded' : null)),
+    mods: {},
+    vices: [],
+    gold: 90,
   },
 ];
 

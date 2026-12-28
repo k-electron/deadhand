@@ -259,8 +259,27 @@ function assert(ok, what) {
   assert(await ev(() => window.deadhand.screen.value.won), 'the run is won');
   assert(actsSeen.size === 3, `all three acts were played (${[...actsSeen]})`);
   for (const k of ['fight', 'elite', 'shop', 'rest', 'event', 'boss']) assert(seen.has(k), `visited a ${k} room (saw ${[...seen]})`);
-  assert((await saved()) === null, 'a finished run is not left saved');
+  // The House is paid at once, and the run waits to see whether it goes on.
+  assert(JSON.parse(await saved()).beyond?.mode === 'stairs', 'a won run waits at the stairs');
+  assert(await ev(() => window.deadhand.meta.value.wins === 1), 'the win is booked before anything else is chosen');
   step(`victory, rooms: ${[...seen].join(' ')}`);
+
+  // ---- Past the House: stay at the table, take a law, walk a floor's map, then get up.
+  await button('Keep playing').click();
+  await expectScreen('map');
+  await page.getByRole('button', { name: /Stay at the table/i }).click();
+  await page.locator('button[data-law]').first().click();
+  await page.locator('button.node.open').first().waitFor();
+  assert(await ev(() => window.deadhand.run.value.laws.length === 1), 'one law is in force');
+  await reload('map');
+  await shot('endless');
+  await button('Menu').click();
+  await button('Abandon run').click();
+  await page.getByRole('dialog', { name: 'Abandon run' }).getByRole('button', { name: 'Abandon run' }).click();
+  await expectScreen('end');
+  assert((await saved()) === null, 'a finished run is not left saved');
+  assert(await ev(() => window.deadhand.meta.value.wins === 1 && window.deadhand.meta.value.runs === 1), 'going on did not count a second run');
+  step('endless floor, then got up');
 
   // ---- Loss: one press to play again, then die for real.
   await button('Play again').click();

@@ -33,6 +33,7 @@ const SPECS: Record<Enemy['kind'], Spec> = {
   snakeEyes: { r: 40, s: 1.06, body: 'b.snake', top: 60 },
   bookmaker: { r: 44, s: 1, body: 'b.bookmaker.board', top: 92 },
   house: { r: 64, s: 1.06, body: 'b.house', top: 92 },
+  founder: { r: 52, s: 1.04, body: 'b.founder', top: 84 },
 };
 
 interface EnemyView extends View {
@@ -245,6 +246,15 @@ export class Enemies {
         this.part(e.kind, b, 'b.snake.coil', Math.sin(t * 2 + phase) * 1.5, body.y);
         break;
       }
+      case 'founder': {
+        const wind = e.state === 'windup' ? 1 - e.stateT / (e.stateLen || 1) : 0;
+        body.position.y = Math.sin(t * 1.6 + phase) * 2 - wind * 6;
+        // The watch swings on its chain, and its hand runs faster while he is about to use it.
+        const swing = Math.sin(t * 2.4 + phase) * (0.18 + wind * 0.3);
+        this.part(e.kind, a, 'b.founder.watch', 46 + Math.sin(swing) * 26, 6 + body.position.y + Math.cos(swing) * 8, swing * 0.5);
+        this.part(e.kind, b, 'b.founder.hand', a.x, a.y, t * (1 + wind * 9));
+        break;
+      }
       case 'house': {
         body.position.y = 0;
         const hurt = 1 - e.hp / e.maxHp;
@@ -268,6 +278,8 @@ export class Enemies {
       b.texture = this.bossTex('b.snake.coil:flash');
     } else if (flash && (e.kind === 'pilot' || e.kind === 'bookmaker')) {
       a.texture = this.bossTex(`b.${e.kind}:flash`);
+    } else if (flash && e.kind === 'founder') {
+      a.texture = this.bossTex('b.founder.watch:flash');
     }
 
     rim.visible = e.elite && !e.boss;

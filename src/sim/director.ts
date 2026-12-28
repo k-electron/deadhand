@@ -1,8 +1,8 @@
 import type { Affix, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
 import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
-import { AFFIXES, AI, BOSS, BOSS_STATS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
-import { bossFor, clearRule, living, spawnAdd, spawnPoint, stepBlasts } from './bosses';
+import { AFFIXES, AI, BOSS, BOSS_STATS, DOOR, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
+import { bossFor, clearRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
 /** A circle [x, y, r] in px from the middle of the arena. */
 type Stack = readonly [number, number, number];
@@ -60,6 +60,9 @@ const CAP: Partial<Record<EnemyKind, number>> = {
 const ELITES: readonly EnemyKind[] = ['die', 'croupier', 'bouncer', 'shark', 'roulette', 'collector', 'ante'];
 const KINDS = Object.keys(ENEMY_STATS) as EnemyKind[];
 
+/** The depth of the room itself, whatever a marked door has let in. */
+export const plainDepth = (w: World): number => w.depth - (w.marked ? DOOR.shift[w.run.act - 1]! : 0);
+
 const unlocked = (w: World): EnemyKind[] => KINDS.filter((k) => ENEMY_STATS[k].depth <= w.depth);
 
 /** Dice are held back in the very first room, then let in a few at a time. */
@@ -97,14 +100,15 @@ function affixesFor(w: World): Affix[] {
 function spawnWave(w: World, api: CombatApi): void {
   w.wave++;
   const elite = w.kind === 'elite';
-  const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * w.depth) * WAVES.actBudget[w.run.act - 1]!;
-  let budget = (WAVES.opening[w.depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
+  const depth = plainDepth(w) + (w.marked ? DOOR.budgetShift : 0);
+  const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * depth) * WAVES.actBudget[w.run.act - 1]!;
+  let budget = (WAVES.opening[depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
   if (elite) budget *= WAVES.eliteBudget;
   const objective = objectiveOf(w);
   if (objective) budget *= OBJECTIVES[objective].budget;
   const before = living(w);
-  // The second elite arrives with the second wave, deep enough into the run.
-  if (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8))) {
+  // The second elite arrives with the second wave, deep enough into the run. A marked door sends one every time.
+  if (w.marked || w.run.laws.includes('company') || (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8)))) {
     const kind = pick(w, ELITES.filter((k) => ENEMY_STATS[k].depth <= w.depth));
     spawnAdd(w, api, kind, ENEMY_STATS[kind].r * AI.elite.r, undefined, affixesFor(w));
   }
@@ -122,6 +126,37 @@ function spawnWave(w: World, api: CombatApi): void {
   w.director.last = living(w) - before;
   w.director.t = 0;
   w.events.push({ t: 'wave', wave: w.wave, waves: w.waves });
+}
+
+// ---------- Marked doors and last orders ----------
+
+/**
+ * The marked doors of this act: one fight on each of `DOOR.rows`, fixed by the seed and the map, so the map can show
+ * them beforehand. A plain fight is preferred to one with an objective.
+ */
+export function markedDoors(run: Pick<RunState, 'seed' | 'act' | 'map' | 'beyond'>): number[] {
+  if (run.beyond) return [];
+  return DOOR.rows.flatMap((row) => {
+    const fights = run.map.nodes.filter((n) => n.row === row && n.kind === 'fight');
+    const plain = fights.filter((n) => !objectiveFor(run, n));
+    const from = plain.length ? plain : fights;
+    return from.length ? [from[int({ rng: hashSeed(`${run.seed}:${run.act}:${row}:door`) }, 0, from.length - 1)]!.id] : [];
+  });
+}
+
+/** How much harder hands and vices hit by now: 1 until last orders are called, long after any room should be over. */
+export const overtime = (w: World): number =>
+  (w.run.beyond?.mode === 'endless' ? 1 : 1 + BOSS.overtime.perSecond * Math.max(0, w.time - BOSS.overtime.from));
+
+/** Says so on the table, unless a House Rule has the floor. */
+function lastOrders(w: World): void {
+  const bonus = Math.floor((overtime(w) - 1) * 10) * 10;
+  if (bonus <= 0 || w.rule?.bannedSuit || w.rule?.bannedHand) return;
+  const text = `Your hands now hit ${w.kind === 'boss' ? 'the boss for ' : ''}${bonus}% ${w.kind === 'boss' ? 'more' : 'harder'}.`;
+  if (w.rule?.text === text) return;
+  const first = w.rule?.id !== 'obj:lastorders';
+  w.rule = { id: 'obj:lastorders', name: 'Last orders', text, t: 0 };
+  if (first) w.events.push({ t: 'rule', rule: w.rule });
 }
 
 // ---------- Objectives ----------
@@ -242,6 +277,7 @@ function bossRoom(w: World, api: CombatApi, dt: number): boolean {
     clearRule(w);
     return true;
   }
+  lastOrders(w);
   w.director.t = (w.director.t ?? 0) + dt;
   const late = Math.max(0, Math.ceil((w.time - BOSS.patience) / BOSS.addEvery[w.run.act - 1]!));
   const count = BOSS.addCount[w.run.act - 1]! + late;
@@ -263,8 +299,9 @@ export const director: DirectorModule = {
       spawnBoss(w, api);
       return;
     }
-    w.waves = WAVES.opening[w.depth - 1]?.[0] ?? (w.kind === 'elite' ? WAVES.eliteCount : WAVES.count);
-    const kind = objectiveFor(w.run, { id: w.run.nodeId ?? -1, row: (w.depth - 1) % SCALE.rowsPerAct, kind: w.kind });
+    w.waves = w.marked ? DOOR.waves : WAVES.opening[w.depth - 1]?.[0] ?? (w.kind === 'elite' ? WAVES.eliteCount : WAVES.count);
+    // A marked door asks only that the room be cleared.
+    const kind = w.marked ? null : objectiveFor(w.run, { id: w.run.nodeId ?? -1, row: (w.depth - 1) % SCALE.rowsPerAct, kind: w.kind });
     if (!kind) return;
     w.waves = 1;
     Object.assign(w.director, {
@@ -281,6 +318,9 @@ export const director: DirectorModule = {
     const pending = stepBlasts(w, api, dt);
     if (w.kind === 'boss') return bossRoom(w, api, dt);
     if (w.director.objective) return objectiveRoom(w, api, dt);
+    if (w.marked && !w.rule) setRule(w, { id: 'obj:door', name: 'Marked door', text: 'Clear the room and the Ace is yours.', t: 0 });
+    // Elites that mend faster than a thin hand can cut would otherwise hold a player here for good.
+    lastOrders(w);
     const alive = living(w);
     w.director.t! += dt;
     if (w.wave >= w.waves) return alive === 0 && !pending;

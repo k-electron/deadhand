@@ -2,6 +2,7 @@ import { useRef } from 'preact/hooks';
 import { sidearmById } from '../../run/sidearms';
 import { viceById } from '../../run/vices';
 import { TUNING } from '../../sim/config';
+import { hitPrice } from '../../sim/enemyConfig';
 import { ENEMY_INFO } from '../../sim/enemies';
 import { gunStatus } from '../../sim/player';
 import type { Rank, Suit } from '../../shared/types';
@@ -20,6 +21,22 @@ function Health() {
   const key = useHud((w) => `${w.player.hp}/${w.player.maxHp}`, '0/0');
   const [hp, max] = key.value.split('/').map(Number) as [number, number];
   return <HpPips hp={hp} max={max} />;
+}
+
+/** The Dealer's Daughter: how many more hits her gold will cover before her hearts are next. */
+function GoldSkin() {
+  const covers = useHud((w) => {
+    const price = hitPrice(w.run) * (w.run.laws.includes('double') ? 2 : 1);
+    return price ? Math.floor(Math.max(0, w.run.gold + w.goldEarned) / price) : -1;
+  }, -1);
+  const n = covers.value;
+  if (n < 0) return null;
+  return (
+    <div class={`gold-skin${n ? '' : ' bare'}`}>
+      <Icon name="coin" />
+      <span>{n === 0 ? 'Next hit costs health' : `Gold covers ${n} hit${n === 1 ? '' : 's'}`}</span>
+    </div>
+  );
 }
 
 function Blood() {
@@ -135,6 +152,7 @@ export function Vitals() {
   return (
     <div class="vitals-hud">
       <Health />
+      <GoldSkin />
       <Blood />
       <Dashes />
       <Sidearm />

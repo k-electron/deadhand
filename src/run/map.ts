@@ -47,6 +47,23 @@ function cover(nodes: MapNode[], from: MapNode[], kind: NodeKind): void {
   }
 }
 
+/** A short floor past the House: every step offers a choice, and there is room to breathe before the boss. */
+const CLIMB: readonly (readonly NodeKind[])[] = [['fight', 'elite'], ['shop', 'rest'], ['elite', 'fight', 'event'], ['rest', 'shop']];
+
+export function generateClimb(rng: HasRng): ActMap {
+  const nodes: MapNode[] = [];
+  const rows = CLIMB.map((kinds, row) => shuffle(rng, [...kinds]).map((kind, col) => {
+    const node: MapNode = { id: nodes.length, row, col, kind, next: [] };
+    nodes.push(node);
+    return node;
+  }));
+  const boss: MapNode = { id: nodes.length, row: rows.length, col: 0, kind: 'boss', next: [] };
+  nodes.push(boss);
+  for (let row = 0; row < rows.length - 1; row++) link(rng, rows[row]!, rows[row + 1]!);
+  for (const n of rows[rows.length - 1]!) n.next.push(boss.id);
+  return { act: 3, rows: rows.length + 1, nodes };
+}
+
 export function generateMap(rng: HasRng, act: 1 | 2 | 3, stake: number): ActMap {
   const nodes: MapNode[] = [];
   const rows: MapNode[][] = [];

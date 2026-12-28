@@ -5,7 +5,9 @@
  *   pnpm exec vite-node scripts/loadouts.ts --mode peaks [--seeds 40]
  *   pnpm exec vite-node scripts/loadouts.ts --mode gun --axis grip [--seeds 60]
  * gun plays no cards and cannot be hurt, and reports what the sidearm alone does in 30 world seconds (--axis as above).
- * --only <text> keeps the options whose name holds it, such as --axis deck --only gunslinger.
+ * --only <text,text> keeps the options whose name holds any of them, such as --axis deck --only gunslinger.
+ * --axis vice fights the same rooms with no vice and with each vice alone, to see which never matter and which always win.
+ * --from and --to slice the seeds of a long measurement, and --out writes the raw results to be put together.
  * check fights one room with every combination and fails on a crash, a NaN, a stuck room or a card lost or doubled.
  * balance changes one choice at a time over the same seeded rooms and loadouts, so the rows of a table are paired.
  * peaks reports what the pilot reaches in a room, to hold contract targets against.
@@ -14,6 +16,7 @@
  * Its figures compare choices with each other; they say nothing about how hard the game is for a person.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { DRINKS, GRIPS } from '../src/run/bar';
 import { CHARACTERS } from '../src/run/characters';
 import { EXTRA_DECKS, standardDeck } from '../src/run/decks';
@@ -22,6 +25,7 @@ import { newRun } from '../src/run/run';
 import { loadMeta } from '../src/run/save';
 import { SIDEARMS } from '../src/run/sidearms';
 import { newRoom, trackRoom } from '../src/run/tracker';
+import { VICES } from '../src/run/vices';
 import { createWorld, finishRoom, step } from '../src/sim/combat';
 import { objectiveOf } from '../src/sim/director';
 import { bestHand, scoreHand } from '../src/sim/hands';
@@ -29,7 +33,7 @@ import type { CharacterId, FrameInput, MapNode, MetaState, RunState, SidearmId, 
 
 // ---------- Loadouts ----------
 
-interface Loadout { sidearm: SidearmId; character: CharacterId; deckId: string; sidegrade: boolean; drink: string | null; grip: string | null }
+interface Loadout { sidearm: SidearmId; character: CharacterId; deckId: string; sidegrade: boolean; drink: string | null; grip: string | null; vice?: string | null }
 
 const SIDES = SIDEARMS.map((g) => g.id);
 const DECKS: readonly (readonly [CharacterId, string])[] = CHARACTERS.flatMap((c) =>
@@ -64,18 +68,25 @@ function owner(drink: string | null, grip: string | null): MetaState {
 // ---------- Rooms ----------
 
 /** A spread of what a run asks for. Later rooms get the modest build a player would have by then. */
-const ROOMS: readonly { name: string; act: 1 | 2; row: number; kind: MapNode['kind']; vices: string[]; level: number }[] = [
+const ROOMS: readonly { name: string; act: 1 | 2 | 3; row: number; kind: MapNode['kind']; vices: string[]; level: number }[] = [
   { name: 'a1 fight', act: 1, row: 2, kind: 'fight', vices: [], level: 1 },
   { name: 'a1 elite', act: 1, row: 3, kind: 'elite', vices: ['rotgut'], level: 1 },
   { name: 'a1 boss', act: 1, row: 6, kind: 'boss', vices: ['rotgut', 'knuckles'], level: 2 },
   { name: 'a2 fight', act: 2, row: 2, kind: 'fight', vices: ['rotgut', 'knuckles', 'razor'], level: 2 },
+  // Past LOADOUT_ROOMS: only the vice axis fights these, where later vices show.
+  { name: 'a2 elite', act: 2, row: 3, kind: 'elite', vices: [], level: 2 },
+  { name: 'a2 boss', act: 2, row: 6, kind: 'boss', vices: [], level: 3 },
+  { name: 'a3 fight', act: 3, row: 3, kind: 'fight', vices: [], level: 3 },
 ];
+const LOADOUT_ROOMS = 4;
 
 function setUp(l: Loadout, room: number, seed: string): { run: RunState; node: MapNode } {
   const spec = ROOMS[room]!;
   const run = newRun({ ...l, stake: 0, seed, daily: false, meta: owner(l.drink, l.grip) });
   run.act = spec.act;
-  for (const id of spec.vices) if (!run.vices.some((v) => v.id === id)) run.vices.push({ id, n: 0 });
+  // Measuring a vice, it is the only one there: not the room's usual build, nor the character's own.
+  if (l.vice !== undefined) run.vices = l.vice ? [{ id: l.vice, n: 0 }] : [];
+  else for (const id of spec.vices) if (!run.vices.some((v) => v.id === id)) run.vices.push({ id, n: 0 });
   for (const h of Object.keys(run.handLevels) as (keyof typeof run.handLevels)[]) run.handLevels[h] = spec.level;
   // Not on the map, so nothing else reads it; some seeds still draw a room objective, which the pilot plays.
   const node: MapNode = { id: 900 + room, row: spec.row, col: 0, kind: spec.kind, next: [] };
@@ -276,7 +287,7 @@ function fight(l: Loadout, room: number, seed: string, trace?: (w: World) => voi
 interface Task { tag: string; l: Loadout; room: number; seed: string; gunOnly?: boolean }
 type Result = Fight & { tag: string; room: number; l: Loadout; seed: string };
 
-const AXES = ['sidearm', 'deck', 'side', 'drink', 'grip'] as const;
+const AXES = ['sidearm', 'deck', 'side', 'drink', 'grip', 'vice'] as const;
 type Axis = (typeof AXES)[number];
 
 /** The options of one axis, each as a change to a base loadout; `undefined` where it does not apply. */
@@ -288,6 +299,7 @@ function options(axis: Axis, base: Loadout): [string, Loadout | undefined][] {
       [`${c.id} ${sidegrade ? 'on' : 'off'}`, base.character === c.id ? { ...base, sidegrade } : undefined]));
     case 'drink': return POURS.map((drink) => [drink ?? 'none', { ...base, drink }]);
     case 'grip': return FITS.map((grip) => [grip ?? 'none', { ...base, grip }]);
+    case 'vice': return [null, ...VICES.map((v) => v.id)].map((vice) => [vice ?? 'none', { ...base, vice }]);
   }
 }
 
@@ -303,16 +315,16 @@ function tasks(mode: string, axis: Axis, seeds: number, from: number, to: number
   if (mode === 'check') {
     return Array.from({ length: Math.min(to, COUNT) - from }, (_, k) => {
       const i = from + k;
-      return { tag: 'check', l: loadoutAt(i), room: i % ROOMS.length, seed: `check${i}` };
+      return { tag: 'check', l: loadoutAt(i), room: i % LOADOUT_ROOMS, seed: `check${i}` };
     });
   }
   const out: Task[] = [];
-  for (let i = 0; i < seeds; i++) {
+  for (let i = from; i < Math.min(seeds, to); i++) {
     const base = baseAt(i);
     const rows: [string, Loadout | undefined][] = mode === 'peaks' ? [['peaks', base]] : options(axis, base);
     for (const [tag, l] of rows) {
-      if (!l || !tag.includes(only)) continue;
-      for (let room = 0; room < ROOMS.length; room++) out.push({ tag, l, room, seed: `bal${i}`, gunOnly: mode === 'gun' });
+      if (!l || !only.split(',').some((o) => tag.includes(o))) continue;
+      for (let room = 0; room < (axis === 'vice' && mode === 'balance' ? ROOMS.length : LOADOUT_ROOMS); room++) out.push({ tag, l, room, seed: `bal${i}`, gunOnly: mode === 'gun' });
     }
   }
   return out;
@@ -391,7 +403,7 @@ function inWorker(bundle: string, job: object): Promise<Result[]> {
 interface Job { mode: string; axis: Axis; seeds: number; from: number; to: number; only: string; part: number; of: number }
 
 function replay(i: number): void {
-  const r = fight(loadoutAt(i), i % ROOMS.length, `check${i}`, (w) => {
+  const r = fight(loadoutAt(i), i % LOADOUT_ROOMS, `check${i}`, (w) => {
     const foes = w.enemies.map((e) => `${e.kind} ${e.hp | 0} ${e.state}${e.shielded ? ' shielded' : ''} @${e.x | 0},${e.y | 0}`).join('; ');
     console.log(`t ${w.time.toFixed(0)}s hp ${w.player.hp} @${w.player.x | 0},${w.player.y | 0} hands ${w.run.stats.handsPlayed} held ${w.hand.cards.length} | ${foes}`);
   });
@@ -411,6 +423,8 @@ async function main(): Promise<void> {
   try {
     const parts = await Promise.all(Array.from({ length: jobs }, (_, part) => inWorker(BUNDLE, { ...job, part, of: jobs })));
     console.log(`== ${job.mode}${job.mode === 'balance' ? ` ${job.axis}` : ''} (${COUNT} combinations exist) in ${((performance.now() - started) / 1000).toFixed(1)}s`);
+    const out = arg('out', '');
+    if (out) writeFileSync(out, JSON.stringify(parts.flat()));
     report(job.mode, parts.flat());
   } finally {
     execFileSync('rm', ['-f', BUNDLE]);

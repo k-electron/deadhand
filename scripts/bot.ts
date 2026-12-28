@@ -7,6 +7,10 @@
  * --set 'BOSS.patience=90;WAVES.opening.3.1=14' tries tuning numbers without editing them.
  * --probe hunt|hold|debt also plays a copy of every plain fight that could be that kind of room, as that kind.
  * --until 1 stops each run after that act, for tuning the early game quickly.
+ * --climb goes up the stairs after a House win holding every Ace. --endless N stays at the table for up to N floors.
+ * --week YYYY-Www plays that weekly table (its seed, character and law; --from and --seed then change nothing).
+ * --doors never|always|auto|random sets who opens marked doors. auto (default): expert and smart open them when
+ * healthy, the others never do.
  * --alt on|off forces the first or second boss of acts 1 and 2; --duel fights both from the same state at each.
  * Policies: gun (never plays a hand), novice (a first-timer: slow, short-sighted, random picks), mash (best hand on
  * cooldown), smart (dodges telegraphs, digs, aims), expert (smart with faster thinking and vice picks by synergy).
@@ -17,7 +21,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type { Card, CharacterId, Enemy, FrameInput, HandScore, HandType, MapNode, Offer, RunState, World } from '../src/shared/types';
 import { createWorld, finishRoom, step } from '../src/sim/combat';
 import { objectiveFor, objectiveOf, spotlit, type Objective } from '../src/sim/director';
-import { bossFor } from '../src/sim/bosses';
+import { bossFor, detour } from '../src/sim/bosses';
 import { chance, hashSeed, int, pick, range, type HasRng } from '../src/shared/rng';
 import { TUNING } from '../src/sim/config';
 import * as enemyConfig from '../src/sim/enemyConfig';
@@ -29,7 +33,8 @@ import { viceById } from '../src/run/vices';
 const { AI, BOSS, tempo } = enemyConfig;
 
 type Policy = 'gun' | 'novice' | 'mash' | 'smart' | 'expert';
-interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[]; alt?: 'on' | 'off'; duel?: boolean; set?: string; probe?: Objective; until?: number }
+type Doors = 'never' | 'always' | 'auto' | 'random';
+interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[]; alt?: 'on' | 'off'; duel?: boolean; set?: string; probe?: Objective; until?: number; doors?: Doors; climb?: boolean; endless?: number; week?: string }
 
 const DT = 1 / 60;
 /** Frames between steering decisions: the same hands on the keys for every policy. */
@@ -46,8 +51,8 @@ const ROOM_LIMIT = 60 * 60 * 10;
 
 // ---------- Records ----------
 
-interface RoomLog { obj: Objective | null; seed: string; depth: number; act: number; row: number; kind: string; boss: string | null; lost: number; world: number; real: number; died: boolean }
-interface Result { seed: string; won: boolean; act: number; row: number; fights: number[]; real: number; world: number; cause: string }
+interface RoomLog { door?: boolean; obj: Objective | null; seed: string; depth: number; act: number; row: number; kind: string; boss: string | null; lost: number; world: number; real: number; died: boolean }
+interface Result { aces: number; /** Set when the run climbed past the House: whether it beat the Founder. */ top?: boolean; /** Endless floors cleared, and the laws they were walked under. */ floors?: number; laws?: string[]; seed: string; won: boolean; act: number; row: number; fights: number[]; real: number; world: number; cause: string }
 interface Out {
   results: Result[];
   rooms: RoomLog[];
@@ -65,7 +70,7 @@ const bump = (o: Record<string, number>, k: string, n = 1): void => void (o[k] =
 // ---------- Seeing threats ----------
 
 /** A circle moving in a straight line from time `from` to `to` (world seconds from now). */
-interface Threat { x: number; y: number; vx: number; vy: number; r: number; from: number; to: number; soft: number }
+interface Threat { x: number; y: number; vx: number; vy: number; r: number; from: number; to: number; soft: number; real?: boolean }
 
 const RUSH: Partial<Record<string, { speed: number; len: number }>> = {
   chip: { speed: AI.chip.lungeSpeed, len: AI.chip.lunge },
@@ -115,7 +120,7 @@ function threats(w: World, eyes: Eyes): Threat[] {
     const off = (((b.id * 2654435761) % 1000) / 500 - 1) * MISJUDGE;
     const vx = b.vx * Math.cos(off) - b.vy * Math.sin(off);
     const vy = b.vx * Math.sin(off) + b.vy * Math.cos(off);
-    out.push({ x: b.x, y: b.y, vx, vy, r: b.r, from: 0, to: Math.min(b.life, blockedAt(w, b.x, b.y, b.vx, b.vy, b.r)), soft: 16 });
+    out.push({ x: b.x, y: b.y, vx, vy, r: b.r, from: 0, to: Math.min(b.life, blockedAt(w, b.x, b.y, b.vx, b.vy, b.r)), soft: 16, real: b.own });
   }
   for (const e of w.enemies) {
     if (e.dead || e.spawnT > 0.25 || e.kind === 'cutpurse') continue;
@@ -185,8 +190,10 @@ function riskOf(w: World, list: Threat[], dir: { x: number; y: number }, dash: b
     let worst = 0;
     let sum = 0;
     for (const h of list) {
-      if (wt < h.from || wt > h.to) continue;
-      const k = wt - h.from;
+      // Shot that keeps its own time comes on however still the player stands.
+      const at = h.real ? t : wt;
+      if (at < h.from || at > h.to) continue;
+      const k = at - h.from;
       const dx = h.x + h.vx * k - x;
       const dy = h.y + h.vy * k - y;
       const lim = h.r + hurt + h.soft;
@@ -376,6 +383,8 @@ interface Brain {
   pondered: boolean;
   /** Real time since the hand has been full. */
   fullSince: number;
+  held: number;
+  heldSince: number;
   /** Real time since the bot last took a step. */
   stillSince: number;
   move: Move;
@@ -424,7 +433,9 @@ function playCards(w: World, b: Brain, input: FrameInput, urgent: boolean): void
   const foes = live(w);
   b.want = null;
   if (!foes.length || !h.cards.length) return;
-  const full = h.cards.length >= handLimit(w);
+  // The Undertaker's hand may never fill by waiting. After a few seconds with nothing new, what he holds is all there is.
+  if (h.cards.length !== b.held) { b.held = h.cards.length; b.heldSince = w.realTime; }
+  const full = h.cards.length >= handLimit(w) || (w.run.character === 'undertaker' && w.realTime - b.heldSince > 4);
   if (!full) b.fullSince = w.realTime;
   const ids = bestIds(w, b);
   if (!ids.length) {
@@ -601,11 +612,13 @@ function noviceFrame(w: World, n: Novice, f: number, input: FrameInput): void {
 
 function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World {
   const w = createWorld(run, node);
-  const b: Brain = { cacheKey: '', best: [], ponder: 0, pondered: false, fullSince: 0, stillSince: 0, move: { x: 0, y: 0, risk: 0, dash: false }, want: null };
+  const b: Brain = { cacheKey: '', best: [], ponder: 0, pondered: false, fullSince: 0, held: 0, heldSince: 0, stillSince: 0, move: { x: 0, y: 0, risk: 0, dash: false }, want: null };
   const think = THINK[policy];
   const eyes: Eyes = { bullets: new Map(), states: new Map() };
   const novice = policy === 'novice' ? newNovice(`${run.seed}:${run.act}:${node.id}:novice`) : null;
   const source = new Map<number, string>();
+  /** Where the player was a while ago, to notice walking into a wall of chips and going nowhere. */
+  const last = { x: w.player.x, y: w.player.y, at: 0, round: 0 };
   let pattern = '';
   let seen = 0;
   for (let f = 0; f < ROOM_LIMIT && w.status === 'fighting'; f++) {
@@ -623,6 +636,15 @@ function playRoom(run: RunState, node: MapNode, policy: Policy, out: Out): World
           const close = foes.reduce((a, c) => (Math.hypot(c.x - w.player.x, c.y - w.player.y) < Math.hypot(a.x - w.player.x, a.y - w.player.y) ? c : a));
           want = { x: close.x, y: close.y, range: 200 };
         }
+      }
+      if (w.realTime - last.at > 6) {
+        if (Math.hypot(w.player.x - last.x, w.player.y - last.y) < 12) last.round = w.realTime + 3;
+        Object.assign(last, { x: w.player.x, y: w.player.y, at: w.realTime });
+      }
+      if (w.realTime < last.round) {
+        const foes = live(w);
+        const at = foes[0] && detour(w, w.player, foes[0], w.player.r);
+        if (at) want = { x: at.x, y: at.y, range: 0 };
       }
       b.move = chooseMove(w, eyes, b.move, want, h.cards.length < handLimit(w), w.realTime - b.stillSince > 1.5);
       input.dash = b.move.dash;
@@ -774,12 +796,22 @@ function takeReward(run: RunState, choices: Offer[], policy: Policy): void {
   runApi.applyOffer(run, best);
 }
 
-function chooseNode(run: RunState): MapNode {
+/** Whether this player would open a marked door in their present state. */
+function opens(run: RunState, policy: Policy, doors: Doors, whim: HasRng | null): boolean {
+  if (doors === 'never') return false;
+  if (doors === 'always') return true;
+  if (doors === 'random') return chance(whim ?? { rng: hashSeed(`${run.seed}:${run.act}:${run.visited.length}:door`) }, 0.5);
+  if (policy === 'expert') return run.hp >= run.maxHp - 2;
+  return policy === 'smart' && run.hp >= run.maxHp - 1;
+}
+
+function chooseNode(run: RunState, keen: boolean): MapNode {
+  const marked = keen && !run.aces.includes(run.act) ? runApi.markedDoors(run) : [];
   const byId = new Map(run.map.nodes.map((n) => [n.id, n]));
   const missing = run.maxHp - run.hp;
   const value = (n: MapNode): number => {
     switch (n.kind) {
-      case 'fight': return run.hp <= 2 ? 1 : 5;
+      case 'fight': return marked.includes(n.id) ? 11 : run.hp <= 2 ? 1 : 5;
       case 'elite': return missing <= 1 ? 9 : missing <= 2 ? 4 : -8;
       case 'rest': return run.hp <= run.maxHp / 2 ? 14 : missing >= 2 ? 8 : 3;
       case 'treasure': return 10;
@@ -892,7 +924,7 @@ function probe(run: RunState, node: MapNode, job: Job, seed: string, out: Out): 
 
 function playRun(seed: string, job: Job, out: Out): void {
   const meta = loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
-  const run = runApi.newRun({ character: job.character, stake: job.stake, seed, daily: false, meta });
+  const run = runApi.newRun({ character: job.character, stake: job.stake, seed, daily: false, meta, week: job.week });
   const { policy } = job;
   const fights = [0, 0, 0];
   const settlePick = (o: { pick?: { action: 'remove' | 'duplicate' | 'foil'; count: number } }): void => {
@@ -903,7 +935,7 @@ function playRun(seed: string, job: Job, out: Out): void {
     }
   };
   const finish = (won: boolean, row: number, cause: string): void => {
-    out.results.push({ seed, won, act: run.act, row, fights, real: run.stats.realTime, world: run.stats.worldTime, cause });
+    out.results.push({ aces: run.aces.length, top: run.beyond?.mode === 'upstairs' ? won && cause === '-' : undefined, floors: run.beyond?.mode === 'endless' ? run.beyond.floor : undefined, laws: run.laws, seed, won, act: run.act, row, fights, real: run.stats.realTime, world: run.stats.worldTime, cause });
     for (const v of run.vices) {
       const got = (out.vices[viceById(v.id)!.id] ??= { runs: 0, wins: 0 });
       got.runs++;
@@ -916,18 +948,26 @@ function playRun(seed: string, job: Job, out: Out): void {
     if (!whim) return takeReward(run, choices, policy);
     if (choices.length) runApi.applyOffer(run, pick(whim, choices));
   };
+  const doors = job.doors ?? 'auto';
+  let house = false;
+  const takeLaw = (): void => {
+    const [law] = run.beyond?.choosing ? runApi.lawChoices(run) : [];
+    if (law) runApi.chooseLaw(run, law.id);
+  };
   for (;;) {
-    const node = runApi.enterNode(run, whim ? pick(whim, runApi.reachable(run)) : chooseNode(run).id);
+    const open = opens(run, policy, doors, whim);
+    const node = runApi.enterNode(run, whim ? pick(whim, runApi.reachable(run)) : chooseNode(run, open).id, open);
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
       const hp = run.hp;
       if (job.duel && node.kind === 'boss' && run.act < 3) duel(run, node, job, seed, out);
       if (job.probe && node.kind === 'fight' && (run.act > 1 || node.row >= enemyConfig.OBJECTIVES.fromRow)) probe(run, node, job, seed, out);
       const boss = node.kind === 'boss' ? bossFor(run) : null;
       const w = playRoom(run, node, policy, out);
-      out.rooms.push({ obj: objectiveOf(w), seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, boss, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
+      out.rooms.push({ door: w.marked, obj: objectiveOf(w), seed, depth: w.depth, act: run.act, row: node.row, kind: node.kind, boss, lost: hp - run.hp, world: w.time, real: w.realTime, died: w.status !== 'cleared' });
       if (node.kind !== 'boss') fights[run.act - 1]!++;
-      if (w.status !== 'cleared') return finish(false, node.row, w.status === 'fighting' ? 'stuck' : node.kind);
-      if (node.kind !== 'boss' || run.act !== 3) {
+      // A run that dies on the stairs had still beaten the House.
+      if (w.status !== 'cleared') return finish(house, node.row, w.status === 'fighting' ? 'stuck' : node.kind);
+      if (node.kind !== 'boss' || run.act !== 3 || run.beyond?.mode === 'endless') {
         const { gold, choices } = runApi.rollRewards(run, node);
         run.gold += gold;
         reward(choices);
@@ -950,9 +990,22 @@ function playRun(seed: string, job: Job, out: Out): void {
       settlePick(runApi.chooseEvent(run, ev, i));
       if (run.hp <= 0) return finish(false, node.row, 'event');
     }
+    const stairs = node.kind === 'boss' && runApi.canGoUpstairs(run);
     const next = runApi.completeNode(run);
+    const over = next === 'victory' && !run.beyond;
+    if (over && ((stairs && job.climb) || job.endless)) {
+      house = true;
+      runApi.openStairs(run);
+      runApi.climb(run, stairs && job.climb ? 'upstairs' : 'endless');
+      takeLaw();
+      continue;
+    }
+    if (run.beyond?.mode === 'endless') {
+      if (run.beyond.floor >= job.endless!) return finish(true, 0, 'cap');
+      takeLaw();
+    }
     if (next === 'victory') return finish(true, 7, '-');
-    if (next === 'nextAct' && run.act > job.until!) return finish(false, 0, 'until');
+    if (next === 'nextAct' && !run.beyond && run.act > job.until!) return finish(false, 0, 'until');
   }
 }
 
@@ -1033,12 +1086,20 @@ function report(job: Job, parts: Out[], seconds: number, detail: boolean): void 
   };
   console.log(`reached act 2 ${share((r) => r.won || r.act > 1)} | reached act 3 ${share((r) => r.won || r.act > 2)}`);
   for (const row of [0, 1, 2, 3, 4, 5]) line(`a1 row ${row + 1}`, rooms.filter((l) => l.act === 1 && l.row === row && (l.kind === 'fight' || l.kind === 'elite')));
+  for (const act of [1, 2, 3]) line(`a${act} marked door`, rooms.filter((l) => l.door && l.act === act));
+  const climbed = results.filter((r) => r.top !== undefined);
+  if (climbed.length) console.log(`upstairs: ${climbed.length} climbed, ${climbed.filter((r) => r.top).length} beat the Founder`);
+  const stayed = results.filter((r) => r.floors !== undefined).map((r) => r.floors!).sort((a, b) => a - b);
+  if (stayed.length) console.log(`endless: ${stayed.length} stayed, floors cleared ${stayed.join(' ')} (median ${stayed[stayed.length >> 1]})`);
+  if (results.some((r) => r.aces)) console.log(`aces held at the end: ${[0, 1, 2, 3].map((n) => `${n}:${share((r) => r.aces === n)}`).join(' ')} | every door ${share((r) => r.aces === 3)}`);
   line('a1 rows 4-6', rooms.filter((l) => l.act === 1 && l.row >= 3 && l.row <= 5 && (l.kind === 'fight' || l.kind === 'elite')));
   for (const obj of ['hold', 'hunt', 'debt'] as const) for (const act of [1, 2, 3]) line(`a${act} ${obj}`, rooms.filter((l) => l.obj === obj && l.act === act));
   for (const boss of ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'] as const) line(boss, rooms.filter((l) => l.boss === boss));
   for (const obj of ['hold', 'hunt', 'debt'] as const) for (const act of [1, 2, 3]) line(`probe a${act} ${obj}`, parts.flatMap((p) => p.duels).filter((l) => l.obj === obj && l.act === act));
   for (const boss of ['dealer', 'pilot', 'snakeEyes', 'bookmaker']) line(`duel ${boss}`, parts.flatMap((p) => p.duels).filter((l) => l.boss === boss));
   const depths = [...new Set(rooms.filter((l) => l.kind === 'fight').map((l) => l.depth))].sort((a, b) => a - b);
+  const bossTimes = rooms.filter((l) => l.kind === 'boss').map((l) => l.world).sort((a, b) => a - b);
+  if (bossTimes.length) console.log(`boss fights world s: median ${bossTimes[Math.floor(bossTimes.length / 2)]!.toFixed(0)}, 95th ${bossTimes[Math.floor(bossTimes.length * 0.95)]!.toFixed(0)}, longest ${bossTimes.at(-1)!.toFixed(0)}, over 240s ${bossTimes.filter((t) => t > 240).length} of ${bossTimes.length}`);
   console.log(`fight hp lost by depth: ${depths.map((d) => `${d}:${mean(rooms.filter((l) => l.depth === d && l.kind === 'fight').map((l) => l.lost)).toFixed(1)}`).join(' ')}`);
   console.log(`fight world s by depth: ${depths.map((d) => `${d}:${mean(rooms.filter((l) => l.depth === d && l.kind === 'fight').map((l) => l.world)).toFixed(0)}`).join(' ')}`);
   const played = Object.values(hands).reduce((a, b) => a + b, 0);
@@ -1087,7 +1148,7 @@ async function main(): Promise<void> {
   execFileSync('node_modules/.bin/rolldown', ['scripts/bot.ts', '--file', BUNDLE, '--platform', 'node', '--format', 'esm'], { stdio: 'ignore' });
   for (const policy of arg('policy', 'gun,novice,mash,smart,expert').split(',') as Policy[]) {
     const started = performance.now();
-    const base: Job = { policy, character, stake, seeds: [], alt: alt || undefined, set: arg('set', '') || undefined, duel: process.argv.includes('--duel'), probe: (arg('probe', '') || undefined) as Objective | undefined, until: Number(arg('until', '3')) };
+    const base: Job = { policy, character, stake, seeds: [], alt: alt || undefined, set: arg('set', '') || undefined, duel: process.argv.includes('--duel'), probe: (arg('probe', '') || undefined) as Objective | undefined, until: Number(arg('until', '3')), doors: arg('doors', 'auto') as Doors, climb: process.argv.includes('--climb'), endless: Number(arg('endless', '0')) || undefined, week: arg('week', '') || undefined };
     // More slices than workers, so one long run does not leave the other cores idle.
     const slices = Math.min(runs, jobs * 3);
     const queue = Array.from({ length: slices }, (_, j) => Array.from({ length: runs }, (__, i) => `${prefix}-${from + i}`).filter((_s, i) => i % slices === j));

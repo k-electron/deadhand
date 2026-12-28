@@ -32,7 +32,7 @@ describe('contract data', () => {
     const real = {
       vice: VICES.map((v) => v.id), event: EVENTS.map((e) => e.id), foil: ['glass', 'ghost'],
       character: CHARACTERS.map((c) => c.id), sidearm: SIDEARMS.map((g) => g.id),
-      deck: ['pinochle', 'shaved'], drink: ['coffee', 'absinthe', 'lastword'],
+      deck: ['pinochle', 'shaved', 'potters', 'dowry'], drink: ['coffee', 'absinthe', 'lastword'],
     };
     for (const x of CONTRACTS) {
       const [kind, id] = x.reward.split(':') as [keyof typeof real, string];
@@ -94,13 +94,13 @@ describe('pools', () => {
 describe('the board', () => {
   it('posts more after every run, and keeps three pinned', () => {
     const meta = fresh();
-    // Three characters and the win itself are up from the start.
+    // Five characters and the win itself are up from the start.
     expect(posted(meta).map((x) => x.id)).toContain('walkout');
-    expect(posted(meta)).toHaveLength(4 + FIRST_POSTED);
+    expect(posted(meta)).toHaveLength(6 + FIRST_POSTED);
     meta.totals.played = 4;
-    expect(posted(meta)).toHaveLength(4 + FIRST_POSTED + 4);
+    expect(posted(meta)).toHaveLength(6 + FIRST_POSTED + 4);
     meta.totals.played = 20;
-    expect(posted(meta)).toHaveLength(4 + FIRST_POSTED + 12 + 4);
+    expect(posted(meta)).toHaveLength(6 + FIRST_POSTED + 12 + 4);
     meta.totals.played = 99;
     expect(posted(meta)).toHaveLength(CONTRACTS.length);
     expect(pinned(meta)).toHaveLength(3);
@@ -158,7 +158,7 @@ describe('upgrading a version 1 save', () => {
     saveMeta(s, loadMeta(s));
     expect(needsUpgrade(s)).toBe(false);
     const meta = loadMeta(stored());
-    expect(meta.version).toBe(2);
+    expect(meta.version).toBe(3);
     for (const key of ['perks', 'characters', 'stakes', 'seenVices', 'runs', 'wins', 'bestAct', 'bestHit', 'daily', 'tutorialDone'] as const) {
       expect(meta[key], key).toEqual(before[key]);
     }
@@ -179,7 +179,7 @@ describe('upgrading a version 1 save', () => {
     for (const key of ['seed', 'rng', 'character', 'act', 'map', 'nodeId', 'visited', 'hp', 'maxHp', 'gold', 'deck', 'vices', 'handLevels', 'mods', 'stats'] as const) {
       expect(run[key], key).toEqual(old[key]);
     }
-    expect(run).toMatchObject({ version: 2, sidearm: 'peacemaker', deckId: 'standard', locked: [], tally: {} });
+    expect(run).toMatchObject({ version: 3, door: null, aces: [], sidearm: 'peacemaker', deckId: 'standard', locked: [], tally: {} });
   });
 
   it('is stable, keeps a copy of the old save, and survives an old tab writing over it', () => {
@@ -190,7 +190,7 @@ describe('upgrading a version 1 save', () => {
     expect(JSON.parse(s.data.get('deadhand.meta.v1')!)).toEqual(before);
     expect(loadMeta(s)).toEqual(first);
     saveRun(s, loadRun(s)!);
-    expect(loadRun(s)!.version).toBe(2);
+    expect(loadRun(s)!.version).toBe(3);
 
     // The old build reads the new progress, drops the fields it does not know and writes it back.
     const { unlocked, contracts, progress, pinned: _p, totals, mastery, rooms, drink, grip, last, history, heard, ...rest } = first;

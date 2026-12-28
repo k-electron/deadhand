@@ -6,6 +6,7 @@ import { CardFace, cardLabel } from '../card';
 import { useUi, type Overlay } from '../context';
 import { Cut } from '../glyphs';
 import { ViceIcon } from '../icons';
+import { KeyHelp } from '../prompts';
 import { Button, Modal, viceText } from '../widgets';
 import { Pinned } from './board';
 
@@ -79,11 +80,6 @@ export function MenuModal() {
   );
 }
 
-const KEYS = [
-  ['WASD', 'move'], ['Space', 'dash'], ['1-9', 'pick'], ['Click / F', 'play'],
-  ['Right click / Q', 'discard'], ['E', 'best hand'], ['C', 'clear'], ['R / T', 'sort by rank / suit'],
-] as const;
-
 export function PauseModal() {
   const { game, open } = useUi();
   const run = game.run.value;
@@ -93,11 +89,7 @@ export function PauseModal() {
       <Button onClick={() => open({ id: 'deck' })}>View deck</Button>
       <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
       <Button onClick={() => open(abandonPrompt(() => game.abandonRun()))}>Abandon run</Button>
-      {!game.touch.value && (
-        <dl class="keys">
-          {KEYS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
-        </dl>
-      )}
+      {!game.touch.value && <KeyHelp />}
       {run && <Pinned />}
       {run && run.vices.length > 0 && (
         <ul class="vice-list">

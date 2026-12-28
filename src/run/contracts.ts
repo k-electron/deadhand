@@ -72,6 +72,10 @@ const ALWAYS: Contract[] = [
   c('counter', 'Count the Room', 'Reach act 2.', 'character:counter', 'The Card Counter', 10, 2, (f) => f.run?.act ?? f.meta.bestAct),
   c('widow', 'Three of a Colour', 'Play 3 Flushes in one run.', 'character:widow', 'The Widow', 10, 3, flushes),
   c('cheat', 'Five Aces', 'Reach act 3.', 'character:cheat', 'The Cheat', 20, 3, (f) => f.run?.act ?? f.meta.bestAct),
+  c('undertaker', 'Plots Sold', 'Kill 400 enemies, over any number of runs.', 'character:undertaker', 'The Undertaker', 20, 400,
+    (f) => (f.meta.totals.kills ?? 0) + (f.run?.stats.kills ?? 0)),
+  c('heiress', 'Old Money', 'Earn 200 gold in one run.', 'character:heiress', 'The Dealer’s Daughter', 20, 200,
+    (f) => f.run?.stats.goldEarned ?? 0),
   c('walkout', 'Walk Out', 'Win a run.', 'deck:shaved', 'Shaved Deck (Cheat)', 30, 1,
     (f) => (f.end === 'won' ? 1 : f.meta.wins > 0 ? 1 : 0)),
 ];
@@ -161,6 +165,10 @@ const QUEUE: Contract[] = [
     (f) => f.run?.stats.bestHit ?? f.meta.bestHit),
   c('cuts', 'Thinning the Herd', 'Remove 3 cards from your deck in one run.', 'event:marked_deck', 'The Marked Deck', 12, 3,
     (f) => count(f, 'removed')),
+  c('potters', 'Deep Work', 'As the Undertaker, reach act 3.', 'deck:potters', 'Potter’s Field (Undertaker)', 15, 3,
+    (f) => (f.run?.character === 'undertaker' ? f.run.act : 0)),
+  c('dowry', 'Come Into Money', 'As the Dealer’s Daughter, hold 200 gold.', 'deck:dowry', 'The Dowry (Daughter)', 15, 200,
+    (f) => (f.run?.character === 'heiress' ? f.room?.gold ?? f.run.gold : 0)),
 ];
 
 export const CONTRACTS: readonly Contract[] = [...ALWAYS, ...QUEUE];

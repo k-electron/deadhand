@@ -304,8 +304,16 @@ describe('the end of a run', () => {
       winFight(g);
       if (act < 3) g.leave();
     }
-    expect(g.screen.value).toMatchObject({ id: 'end', won: true });
+    expect(g.screen.value).toMatchObject({ id: 'end', won: true, stairs: true });
+    expect(g.meta.value).toMatchObject({ wins: 1, runs: 1 });
+    // The win is booked; the run is kept only so that it can go on.
+    expect(JSON.parse(storage.getItem('deadhand.run')!)).toMatchObject({ beyond: { mode: 'stairs' }, nodeId: null });
+    const markers = g.meta.value.markers;
+    g.continueRun();
+    expect(g.screen.value).toMatchObject({ id: 'map' });
+    g.abandonRun();
+    expect(g.screen.value).toMatchObject({ id: 'title' });
     expect(storage.getItem('deadhand.run')).toBeNull();
-    expect(g.meta.value.wins).toBe(1);
+    expect(g.meta.value).toMatchObject({ wins: 1, runs: 1, markers });
   });
 });

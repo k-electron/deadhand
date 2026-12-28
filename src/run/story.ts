@@ -2,6 +2,7 @@
 // everything its speaker could say has been said.
 import { hashSeed } from '../shared/rng';
 import type { CharacterId, MetaState } from '../shared/types';
+import { CONTRACTS } from './contracts';
 import { levelOf } from './mastery';
 
 export type Speaker = 'clerk' | 'mags' | 'ott';
@@ -15,7 +16,9 @@ interface Line { id: string; who: Speaker; text: string; when?(m: MetaState): bo
 
 const losses = (m: MetaState): number => m.totals.losses ?? 0;
 const dealer = (m: MetaState): number => m.totals.dealer ?? 0;
-const BOSSES = ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'];
+const BOSSES = ['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house', 'founder'];
+/** Has walked out, and has not yet been to the top. */
+const downstairs = (m: MetaState): boolean => m.wins >= 1 && m.upstairs === 0;
 const killedBy = (m: MetaState, boss: string): number => m.history.filter((r) => !r.won && r.killer === boss).length;
 const nemesis = (m: MetaState): boolean => BOSSES.some((b) => killedBy(m, b) >= 3);
 const last = (m: MetaState) => m.history[0];
@@ -43,7 +46,7 @@ export const LINES: readonly Line[] = [
     ['Fifty runs. We are thinking of naming the stain after you.', (m) => m.runs >= 50],
     ['Ten contracts honoured. Someone upstairs is frowning.', (m) => done(m) >= 10],
     ['Twenty-five contracts. You read the small print. Unusual.', (m) => done(m) >= 25],
-    ['Every contract closed. I have nothing left to offer you. Sit anyway.', (m) => done(m) >= 44],
+    ['Every contract closed. I have nothing left to offer you. Sit anyway.', (m) => done(m) >= CONTRACTS.length],
     ['You left mid-hand last time. The cards were hurt.', (m) => !!last(m) && !last(m)!.won && !last(m)!.killer],
     ['Back already. The chair is still warm. So are you, briefly.', (m) => !!last(m) && !last(m)!.won],
     ['Markers buy it down. They never buy it off.'],
@@ -58,6 +61,10 @@ export const LINES: readonly Line[] = [
     ['The ledger balances. You are on the side that makes it balance.'],
     ['The Pilot has put you under three times. Bring a coat.', (m) => killedBy(m, 'pilot') >= 3],
     ['The Bookmaker has taken three of your stakes. He pays out to nobody.', (m) => killedBy(m, 'bookmaker') >= 3],
+    ['There is a page I cannot file. Three Aces and a beaten House. It goes upstairs, and so would you.', downstairs],
+    ['The ledger balanced. I have started a new one out of habit. There is nothing in it.', (m) => m.upstairs >= 1],
+    ['The Undertaker pays in kind. I have stopped asking which kind.', (m) => played(m, 'undertaker')],
+    ['Her father asked me to lose her marker. I lose nothing.', (m) => played(m, 'heiress')],
   ]),
   ...lines('mags', [
     ['First drink is not free either. Nothing is. Sit.', (m) => m.runs <= 1],
@@ -82,6 +89,10 @@ export const LINES: readonly Line[] = [
     ['You want advice, see the Clerk. You want to forget it, see me.'],
     ['Glass cards and glass tumblers. I sweep up both.'],
     ['Stand still long enough and the ice stops melting. Handy.'],
+    ['The old man never paid. Three Aces gets you up there. You know what he owes.', downstairs],
+    ['His tab is closed. First time since I started here. This one is on me. Do not get used to it.', (m) => m.upstairs >= 1],
+    ['The Daughter drinks the good bottle and puts it on her father.', (m) => played(m, 'heiress')],
+    ['The Undertaker measured me while I poured. Professional habit, he says.', (m) => played(m, 'undertaker')],
   ]),
   ...lines('ott', [
     ['Gun works. You are the part that needs attention.', (m) => m.runs <= 2],
@@ -105,6 +116,9 @@ export const LINES: readonly Line[] = [
     ['Oil it, load it, lose it. That is the cycle.'],
     ['You flinch when it fires. You are dead. What is there to flinch about.'],
     ['I fixed the Devil’s watch once. He has not paid.'],
+    ['He lives over the shop. Marked doors, three of them, or the stair is just a wall.', downstairs],
+    ['I have the watch. It runs when I move. Annoying.', (m) => m.upstairs >= 1],
+    ['Shovel man. Keep shooting. Your cards are buried in them.', (m) => played(m, 'undertaker')],
   ]),
 ];
 

@@ -13,7 +13,7 @@ import { Cut } from '../glyphs';
 import { Icon } from '../icons';
 import { Button, HpPips, Screen } from '../widgets';
 
-const EMBLEM: Record<CharacterId, string> = { gunslinger: 'bullet', counter: 'eye', widow: 'heart', cheat: 'mask' };
+const EMBLEM: Record<CharacterId, string> = { gunslinger: 'bullet', counter: 'eye', widow: 'heart', cheat: 'mask', undertaker: 'skull', heiress: 'coin' };
 
 export function Setup() {
   const { game } = useUi();

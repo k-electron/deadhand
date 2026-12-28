@@ -170,7 +170,6 @@
 /* A pad moves focus from script, which :focus-visible does not always count. */
 .deadhand.pad :focus { outline: 3px solid var(--gold); outline-offset: 3px; }
 .deadhand .pad-hint { position: absolute; z-index: 20; right: calc(10px + var(--safe-r)); bottom: calc(8px + var(--safe-b)); padding: 4px 10px; background: var(--ink); border: 1.5px solid var(--bone-dim); border-radius: 3px; font-size: 12px; font-weight: 700; pointer-events: none; }
-.deadhand .pause dl.keys:not(.live) { display: none; }
 
 /* ---------- Controls ---------- */
 

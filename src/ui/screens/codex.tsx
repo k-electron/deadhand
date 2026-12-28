@@ -102,12 +102,16 @@ function Vices() {
   );
 }
 
-const BOSSES = new Set(['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house']);
+const BOSSES = new Set(['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house', 'founder']);
 
 function Enemies() {
+  const { game } = useUi();
+  const { upstairs, history } = game.meta.value;
+  // Nobody is told about the man upstairs before they have met him.
+  const met = upstairs > 0 || history.some((r) => r.beyond !== undefined);
   return (
     <ul class="enemy-grid">
-      {Object.entries(ENEMY_INFO).map(([kind, info]) => (
+      {Object.entries(ENEMY_INFO).filter(([kind]) => kind !== 'founder' || met).map(([kind, info]) => (
         <li key={kind} class={`sheet entry${BOSSES.has(kind) ? ' boss' : ''}`} tabIndex={0}>
           <Icon name={BOSSES.has(kind) ? 'boss' : 'skull'} />
           <h2>{info.name}</h2>
@@ -130,7 +134,7 @@ function Runs() {
       {history.map((r, i) => (
         <li key={i} tabIndex={0}>
           <b>{r.won ? 'Walked out' : r.killer ? `Killed by ${ENEMY_INFO[r.killer]?.name ?? 'something unrecorded'}` : 'Walked away'}</b>
-          <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}, stake {r.stake}{r.daily ? ', daily' : ''}.</span>
+          <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}, stake {r.stake}{r.daily ? ', daily' : ''}{r.weekly ? ', weekly' : ''}{r.beyond ? `, ${r.beyond} rooms past the House` : ''}.</span>
           <span>Act {r.act}, {r.rooms} {r.rooms === 1 ? 'room' : 'rooms'}. Best hit {r.bestHit}. Seed {r.seed}</span>
         </li>
       ))}

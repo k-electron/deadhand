@@ -66,6 +66,41 @@ export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number
   /** One body where Snake Eyes has two. */
   bookmaker: { r: 44, hp: 80000, speed: 95 },
   house: { r: 64, hp: 140000, speed: 45 },
+  founder: { r: 52, hp: 240000, speed: 60 },
+};
+
+/** Past the House: the fourth floor and whatever follows. It plays by the third act's tables except where said. */
+export const BEYOND = {
+  /** A tighter room than the floors below, which is also how the table is told apart. */
+  arena: { w: 1184, h: 760 },
+  /** The first row up here is read as this many rows from the foot of the House. */
+  depth: 18,
+  /** The Founder's gold shot: real seconds, px per real second before the floor's tempo. */
+  watch: { count: 4, speed: 105, r: 12, life: 10 },
+};
+
+/** The two characters who play by other rules. */
+export const CHARACTER_RULES = {
+  /** Cards for a kill. Elites and bosses also pay one for each share of their health taken off them. */
+  undertaker: { kill: 1, eliteShare: 0.15, bossShare: 0.012 },
+  /** Gold a hit costs the Daughter instead of health, by act. */
+  heiress: { price: 40, perAct: 20 },
+};
+
+export const LAWS_IN_FIGHT = {
+  /** The shots a fallen member of staff fires under Last words. */
+  lastWords: { speed: 120, life: 2.5 },
+};
+
+/**
+ * Endless play. Each floor's boss is one of the House's, at a health set by the floor alone, and the staff come from
+ * `depthPerFloor` rows higher each time. Last orders are never called: the table is meant to win in the end.
+ */
+export const ENDLESS = {
+  bosses: ['bookmaker', 'house', 'pilot', 'snakeEyes', 'dealer'] as const,
+  bossHp: 130000,
+  bossGrowth: 1.35,
+  depthPerFloor: 2,
 };
 
 export const AFFIXES: readonly Affix[] = ['swift', 'armoured', 'splitting', 'vampiric', 'volatile'];
@@ -117,6 +152,23 @@ export const AI = {
 };
 
 /**
+ * Marked doors: an ordinary fight the player may choose to take harder. The staff come from `shift` rows higher up
+ * (by act), which brings their kinds, speed, shorter warnings and more of them attacking at once; their health only
+ * moves `hpShift` rows, so the room is dangerous rather than long. Every wave is led by a marked elite.
+ */
+export const DOOR = {
+  /** Map rows (from 0) that hold one marked door each. */
+  rows: [2, 4] as const,
+  shift: [7, 6, 4] as const,
+  hpShift: 1,
+  /** How many rows up the size of a wave is read from, and how many waves there are. */
+  budgetShift: 8,
+  waves: 3,
+  /** Times the gold of a plain fight. */
+  gold: 2,
+};
+
+/**
  * Rooms won some other way than clearing them. Offered to plain fights from the fourth row of the first act on, and chosen
  * by the run's seed and the room alone. `goal` is world seconds by act (unused by Hunt); `waves` bounds the staff sent.
  */
@@ -143,13 +195,19 @@ export const BOSS = {
   /** Idle and recovery are multiplied by this in each successive phase. */
   phaseHaste: [1, 0.85, 0.7],
   /** Per boss: the Dealer is the first one anybody meets, so it leaves long gaps between its deals. */
-  idle: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3 },
-  recover: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7 },
+  idle: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3, founder: 0.35 },
+  recover: { dealer: 1.4, pilot: 1.4, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7, founder: 0.7 },
   /** Speed of the first boss's shot, in place of the floor's tempo. */
   dealerTempo: 0.85,
   phaseRecover: 2,
   phases: [0.66, 0.33],
   maxAdds: 8,
+  /**
+   * Last orders: from `from` world seconds on, hands and vices hit harder in any room, by `perSecond` more each
+   * second. Only boss fights and the odd room of mending elites get there; a slow build finishes in about four world
+   * minutes instead of ten. It depends on nothing but the clock of this fight, and the room says so.
+   */
+  overtime: { from: 195, perSecond: 0.25 },
   /**
    * World seconds before a boss loses patience. After that every delivery of staff comes on top of the last,
    * one bigger each time, so a room nobody can finish does not go on for ever.
@@ -193,3 +251,7 @@ export const WAVES = {
   /** Waves close in from this far around the player, so shots cross. */
   ring: [280, 480] as const,
 };
+
+/** What one point of damage costs a character whose gold is their skin; 0 for everyone else. */
+export const hitPrice = (run: { character: string; act: number }): number =>
+  (run.character === 'heiress' ? CHARACTER_RULES.heiress.price + CHARACTER_RULES.heiress.perAct * (run.act - 1) : 0);

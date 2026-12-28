@@ -8,7 +8,6 @@ import { Hud } from './hud/hud';
 import { ComfortRows, comfort } from './comfort';
 import { ControlsModal } from './controls';
 import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
-import { KeyHelp } from './prompts';
 import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal } from './screens/overlays';
 import { Board } from './screens/board';
 import { Parlour } from './screens/parlour';
@@ -216,7 +215,7 @@ export function App() {
 
   const layers = [{ key: `screen-${screenId.value}`, node: <ScreenView /> }];
   if (game.paused.value && screenId.value === 'combat') {
-    layers.push({ key: 'pause', node: <ModalExtra.Provider value={game.touch.value ? null : <KeyHelp />}><PauseModal /></ModalExtra.Provider> });
+    layers.push({ key: 'pause', node: <PauseModal /> });
   }
   ui.overlays.value.forEach((o, i) => layers.push({ key: `${o.id}-${i}`, node: <OverlayView overlay={o} /> }));
   if (game.pick.value) layers.push({ key: 'pick', node: <PickModal pick={game.pick.value} /> });

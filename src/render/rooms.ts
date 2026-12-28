@@ -2,8 +2,9 @@ import type { Container } from 'pixi.js';
 import { Cutter } from './cutter';
 import { lettering } from './lettering';
 import { C } from './palette';
+import { BEYOND } from '../sim/enemyConfig';
 
-// Three rooms, one per act. Inside the arena everything is a flat decal with no ink outline and a value well
+// Three rooms, one per act, and the office above them. Inside the arena everything is a flat decal with no ink outline and a value well
 // under the actors, so nothing reads as an obstacle; solid props live on and beyond the rail.
 type Act = 1 | 2 | 3;
 
@@ -135,10 +136,47 @@ function theHouse(root: Container, c: Cutter, w: number, h: number): void {
   words(root, 'ALWAYS WINS', cx, h - 70, 40, 0x5c5549);
 }
 
+/** The Founder's office: bare boards, one rug, and every clock he ever stopped. */
+function office(root: Container, c: Cutter, w: number, h: number): void {
+  const g = c.g;
+  g.rect(-900, -700, w + 1800, h + 1400).fill(0x030303);
+  g.rect(-16, -16, w + 32, h + 32).fill(C.goldDark);
+  g.rect(-8, -8, w + 16, h + 16).fill(C.black);
+  g.rect(0, 0, w, h).fill(0x1b1110);
+  for (let x = 0; x < w; x += 74) {
+    g.rect(x, 0, 2, h).fill(0x0c0706);
+    for (let y = ((x * 5) % 190) + 40; y < h; y += 190) g.rect(x, y, Math.min(74, w - x), 2).fill(0x0c0706);
+  }
+  const cx = w / 2, cy = h / 2;
+  g.roundRect(cx - 330, cy - 220, 660, 440, 16).fill(0x2a0d10).stroke({ width: 8, color: 0x4a3818 });
+  g.roundRect(cx - 298, cy - 188, 596, 376, 10).stroke({ width: 3, color: 0x4a3818 });
+  // the dial woven into the rug
+  g.circle(cx, cy, 170).stroke({ width: 6, color: 0x5a4420 });
+  g.circle(cx, cy, 154).stroke({ width: 2, color: 0x4a3818 });
+  ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((n, i) => {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    words(root, n, cx + Math.cos(a) * 128, cy + Math.sin(a) * 128, 24, 0x6e5a2e);
+  });
+  g.moveTo(cx, cy).lineTo(cx, cy - 96).stroke({ width: 7, color: 0x5a4420 });
+  g.moveTo(cx, cy).lineTo(cx + 62, cy + 6).stroke({ width: 9, color: 0x5a4420 });
+  // stopped clocks on the walls
+  for (let i = 0; i < 12; i++) {
+    const x = 70 + i * ((w - 140) / 11);
+    for (const y of [-40, h + 40]) {
+      c.circle(x, y, 24, 0x4a3818);
+      c.circle(x, y, 17, 0x8d7f6a, { line: 1.5 });
+      const a = rand() * Math.PI * 2;
+      c.stroke([x, y, x + Math.cos(a) * 12, y + Math.sin(a) * 12], C.black, 2.4);
+    }
+  }
+  words(root, 'WOUND DAILY BY THE MANAGEMENT', cx, h - 56, 18, 0x6e5a2e);
+}
+
 /** Draws the room for an act into an empty container. */
 export function paintRoom(root: Container, w: number, h: number, act: Act): void {
   seed = 9 + act;
   const c = new Cutter('art', 97 + act);
   root.addChild(c.g);
-  [backRoom, dicePit, theHouse][act - 1](root, c, w, h);
+  const upstairs = w === BEYOND.arena.w && h === BEYOND.arena.h;
+  (upstairs ? office : [backRoom, dicePit, theHouse][act - 1]!)(root, c, w, h);
 }

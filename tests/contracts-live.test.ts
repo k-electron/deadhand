@@ -202,6 +202,10 @@ const SCENARIOS: Record<string, (g: Game) => void> = {
   widow: (g) => { begin(g); fight(g, () => times(3, () => play(g, FLUSH))); },
   cheat: (g) => { begin(g); boss(g); boss(g); },
   walkout: (g) => { begin(g); boss(g); boss(g); boss(g); },
+  undertaker: (g) => { begin(g); fight(g, () => slaughter(g, 200)); fight(g, () => slaughter(g, 200)); },
+  heiress: (g) => { begin(g); times(12, () => { if (run(g).stats.goldEarned < 200) fight(g, () => {}, 'elite'); }); },
+  potters: (g) => { begin(g, { character: 'undertaker' }); boss(g); boss(g); },
+  dowry: (g) => { begin(g, { character: 'heiress' }); times(8, () => { if (run(g).gold < 200) fight(g, () => {}, 'elite'); }); },
   spent: (g) => { begin(g); fight(g, () => times(4, () => discard(g, '2S'))); },
   sore: (g) => { begin(g); fight(g); enter(g); die(g); },
   mixed: (g) => { begin(g); fight(g, () => [HIGH, PAIR, TWO_PAIR, '7S 7H 7C'].forEach((h) => play(g, h))); },
@@ -346,7 +350,8 @@ function appears(g: Game, reward: string): boolean {
       return false;
     }
     case 'deck': {
-      const who: CharacterId = id === 'shaved' ? 'cheat' : 'gunslinger';
+      const owners: Record<string, CharacterId> = { shaved: 'cheat', potters: 'undertaker', dowry: 'heiress' };
+      const who = owners[id] ?? 'gunslinger';
       const owner = { ...meta, characters: [...meta.characters, who] };
       return ownsDeck(meta, who, id)
         && newRun({ character: who, stake: 0, seed: 'd', daily: false, meta: owner, deckId: id }).deckId === id;

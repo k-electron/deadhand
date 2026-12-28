@@ -50,10 +50,8 @@ export interface MasteryGain {
   prizes: string[];
 }
 
-/** Adds a run's XP, paying out each level passed. */
-export function addMastery(meta: MetaState, run: RunState, won: boolean): MasteryGain {
-  const id = run.character;
-  const gained = xpFor(run, won);
+/** Adds XP, paying out each level passed. */
+export function addMastery(meta: MetaState, id: CharacterId, gained: number): MasteryGain {
   const before = meta.mastery[id] ?? 0;
   const xp = before + gained;
   meta.mastery[id] = xp;

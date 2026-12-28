@@ -30,6 +30,9 @@ const shout = (w: World, viceId: string, text?: string): void => {
   w.events.push(text === undefined ? { t: 'viceTriggered', viceId } : { t: 'viceTriggered', viceId, text });
 };
 
+/** Hush Money's push, in px per second at the start. */
+const HUSH_SHOVE = 520;
+
 const HAND_BIT = {
   high: 0, pair: 1, twoPair: 2, three: 3, straight: 4, flush: 5, fullHouse: 6, four: 7, straightFlush: 8, royal: 9, five: 10,
 } as const;
@@ -89,8 +92,8 @@ const COMMON: Vice[] = [
   vice('small_fry', 'Small Fry', 'common', 'hook', 'Each scoring 2, 3, 4 or 5 gives +4 mult.', {
     score(c) { c.mult += 4 * ranked(c, 2, 5); },
   }),
-  vice('short_stack', 'Short Stack', 'common', 'coin', 'Play 3 cards or fewer: +10 mult.', {
-    score(c) { if (c.played.length <= 3) c.mult += 10; },
+  vice('short_stack', 'Short Stack', 'common', 'coin', 'Play 3 cards or fewer: +40 chips and +10 mult.', {
+    score(c) { if (c.played.length <= 3) { c.chips += 40; c.mult += 10; } },
   }),
   vice('full_tilt', 'Full Tilt', 'common', 'card', 'Play exactly 5 cards: +60 chips.', {
     score(c) { if (c.played.length === 5) c.chips += 60; },
@@ -159,15 +162,15 @@ const STYLE: Vice[] = [
     stats(s) { s.discards += 1; },
     discard(w, api) { api.drawCards(w, 1); },
   }),
-  vice('slow_burn', 'Slow Burn', 'uncommon', 'cigar', '+4 mult for each world second since your last hand, up to +32.', {
+  vice('slow_burn', 'Slow Burn', 'uncommon', 'cigar', '+2 mult for each world second since your last hand, up to +16.', {
     handPlayed(w) { lastHand.set(w, w.time); },
     score(c) {
-      if (c.world) c.mult += Math.min(32, Math.floor((c.world.time - (lastHand.get(c.world) ?? 0)) * 4));
+      if (c.world) c.mult += Math.min(16, Math.floor((c.world.time - (lastHand.get(c.world) ?? 0)) * 2));
     },
   }),
-  vice('deep_pockets', 'Deep Pockets', 'uncommon', 'pocket', '+2 hand size, and +2 mult for each card you hold back.', {
-    stats(s) { s.handSize += 2; },
-    score(c) { c.mult += 2 * c.held.length; },
+  vice('deep_pockets', 'Deep Pockets', 'uncommon', 'pocket', '+1 hand size, and +1 mult for each card you hold back.', {
+    stats(s) { s.handSize += 1; },
+    score(c) { c.mult += c.held.length; },
   }),
   vice('itchy_fingers', 'Itchy Fingers', 'uncommon', 'hand', 'You draw cards 30% faster.', {
     stats(s) { s.drawInterval *= 0.7; },
@@ -187,8 +190,18 @@ const STYLE: Vice[] = [
       return false;
     },
   }),
-  vice('hush_money', 'Hush Money', 'uncommon', 'coin', 'Playing a hand destroys all bullets within 170px of you.', {
-    handPlayed(w, api) { api.clearBullets(w, w.player.x, w.player.y, 170); },
+  vice('hush_money', 'Hush Money', 'uncommon', 'coin',
+    'Playing a hand destroys all bullets within 280px of you and shoves back anyone within 170px.', {
+    handPlayed(w, api) {
+      const { x, y } = w.player;
+      api.clearBullets(w, x, y, 280);
+      for (const e of api.enemiesInRadius(w, x, y, 170)) {
+        if (e.boss) continue;
+        const k = HUSH_SHOVE / (Math.hypot(e.x - x, e.y - y) || 1);
+        e.data.kbx = (e.data.kbx ?? 0) + (e.x - x) * k;
+        e.data.kby = (e.data.kby ?? 0) + (e.y - y) * k;
+      }
+    },
   }),
   vice('fat_wallet', 'Fat Wallet', 'uncommon', 'coin', '+1 mult for every 10 gold you hold, up to +25.', {
     score(c) { if (c.world) c.mult += Math.min(25, Math.floor((c.world.run.gold + c.world.goldEarned) / 10)); },
@@ -226,11 +239,12 @@ const STYLE: Vice[] = [
   vice('transfusion', 'Transfusion', 'uncommon', 'H', '+2 mult for each blood you are holding (up to +24).', {
     score(c) { if (c.world) c.mult += 2 * Math.min(TUNING.blood.perHeal, c.world.player.blood); },
   }),
-  vice('aces_eights', 'Aces and Eights', 'uncommon', 'S', 'A Two Pair of Aces and 8s gets +80 chips and x5 mult.', {
+  vice('aces_eights', 'Aces and Eights', 'uncommon', 'S',
+    'A Two Pair holding Aces or 8s gets x2 mult. Holding both: +80 chips and x5 mult.', {
     score(c) {
-      if (c.type !== 'twoPair' || !c.scoring.some((x) => x.rank === 14) || !c.scoring.some((x) => x.rank === 8)) return;
-      c.chips += 80;
-      c.mult *= 5;
+      if (c.type !== 'twoPair') return;
+      const held = [14, 8].filter((r) => c.scoring.some((x) => x.rank === r)).length;
+      if (held === 2) { c.chips += 80; c.mult *= 5; } else if (held === 1) c.mult *= 2;
     },
   }),
   vice('hired_gun', 'Hired Gun', 'uncommon', 'bullet',
@@ -252,7 +266,9 @@ const STYLE: Vice[] = [
 // ---------- Rule changers (rare) ----------
 
 const RARE: Vice[] = [
-  vice('stopped_watch', 'The Stopped Watch', 'rare', 'watch', 'Time stops completely while you have 5 cards selected and stand still.', {
+  vice('stopped_watch', 'The Stopped Watch', 'rare', 'watch',
+    'Time stops completely while you have 5 cards selected and stand still, and five-card hands get x1.5 mult.', {
+    score(c) { if (c.played.length === 5) c.mult *= 1.5; },
     roomStart(w) { stillSpeed.set(w, w.player.stats.idleTime); },
     tick(w) {
       const base = stillSpeed.get(w) ?? w.player.stats.idleTime;
@@ -277,14 +293,14 @@ const RARE: Vice[] = [
     score(c) { if (c.type === 'flush') c.chips += 30; },
   }),
   vice('heart_on_back', 'Heart on Your Back', 'rare', 'H',
-    'A hand with a scoring Heart also throws 5 hearts behind you, each dealing 35% of its damage.', {
+    'A hand with a scoring Heart also throws 5 hearts that seek enemies, each dealing 40% of its damage.', {
     handPlayed(w, api, score) {
       if (!score.scoring.some((c) => isSuit(c, 'H'))) return;
       const shot = TUNING.attack.extra;
       for (let i = -2; i <= 2; i++) {
         api.spawnShot(w, {
-          x: w.player.x, y: w.player.y, angle: w.player.aim + Math.PI + i * 0.22, speed: shot.speed, r: shot.radius,
-          life: shot.life, kind: 'extra', suit: 'H', pierce: 1, damage: Math.round(score.damage * 0.35),
+          x: w.player.x, y: w.player.y, angle: w.player.aim + Math.PI + i * (Math.PI / 3), speed: shot.speed, r: shot.radius,
+          life: shot.life, kind: 'homing', suit: 'H', pierce: 0, damage: Math.round(score.damage * 0.4),
         });
       }
     },
@@ -296,7 +312,7 @@ const RARE: Vice[] = [
     },
   }),
   vice('cutthroat_waltz', 'Cutthroat Waltz', 'rare', 'knife',
-    'Dashing through an enemy cuts it for the damage of your last hand (at least 40).', {
+    'Dashing through an enemy cuts it for twice the damage of your last hand (at least 100).', {
     handPlayed(w, _api, score) { lastHandDamage.set(w, score.damage); },
     dash(w) { waltzed.set(w, new Set()); },
     tick(w, api) {
@@ -305,7 +321,7 @@ const RARE: Vice[] = [
       for (const e of w.enemies) {
         if (e.dead || e.spawnT > 0 || hit.has(e.id) || distTo(w, e) > w.player.r + 14) continue;
         hit.add(e.id);
-        api.damageEnemy(w, e, Math.max(40, lastHandDamage.get(w) ?? 0), { source: 'vice' });
+        api.damageEnemy(w, e, Math.max(100, 2 * (lastHandDamage.get(w) ?? 0)), { source: 'vice' });
       }
     },
   }),
@@ -326,14 +342,14 @@ const RARE: Vice[] = [
       }
     },
   }),
-  vice('revolving_door', 'Revolving Door', 'rare', 'door', 'After you play a hand, draw 1 card for each scoring card past the first.', {
-    handPlayed(w, api, score) { api.drawCards(w, score.scoring.length - 1); },
+  vice('revolving_door', 'Revolving Door', 'rare', 'door', 'After you play a hand, draw 1 card for each scoring card past the second.', {
+    handPlayed(w, api, score) { api.drawCards(w, Math.max(0, score.scoring.length - 2)); },
   }),
   vice('death_mark', 'Marked for Death', 'rare', 'skull', 'x0.5 more mult for each heart of health you are missing.', {
     score(c) { if (c.world) c.mult *= 1 + 0.5 * Math.max(0, c.world.player.maxHp - c.world.player.hp); },
   }),
   vice('needle', 'The Needle', 'rare', 'needle',
-    'A kill within 1 world second of playing a High Card adds a High Card Trick level for the room. Now +{n}.', {
+    'High Cards get +40 chips and +4 mult. A kill within 1 world second of one adds a High Card Trick level for the room. Now +{n}.', {
     roomStart(_w, _api, self) { self.n = 0; },
     handPlayed(w, _api, score) { if (score.type === 'high') lastHighCard.set(w, w.time); },
     kill(w, _api, _e, self) {
@@ -341,7 +357,7 @@ const RARE: Vice[] = [
       self.n += 1;
       shout(w, 'needle', `High Card +${self.n}`);
     },
-    score(c, self) { if (c.type === 'high') { c.chips += 8 * self.n; c.mult += self.n; } },
+    score(c, self) { if (c.type === 'high') { c.chips += 40 + 8 * self.n; c.mult += 4 + self.n; } },
   }),
 ];
 

@@ -3,6 +3,7 @@ import { chance, int, pick, weighted } from '../shared/rng';
 import type { Card, Foil, HandType, MapNode, Offer, Rank, RunState, Suit } from '../shared/types';
 import type { Rarity } from '../sim/api';
 import { TUNING } from '../sim/config';
+import { DOOR } from '../sim/enemyConfig';
 import { HAND_ORDER, HAND_SPECS } from '../sim/hands';
 import { playerStats } from './stats';
 import { deckOf } from './decks';
@@ -122,6 +123,12 @@ export function rollRewards(run: RunState, node: MapNode): { gold: number; choic
     default:
       base = int(run, 14, 20);
       slots = ['any', 'any', 'any'];
+  }
+  // Behind a marked door: a vice to choose, a better one than usual, and more gold.
+  if (run.door === node.id) {
+    base *= DOOR.gold;
+    slots = ['vice', 'vice', 'vice'];
+    weights = viceWeights(run, 'elite');
   }
   const gold = Math.max(0, Math.round(base * (1 + 0.25 * (run.act - 1)) * playerStats(run).goldMult));
 

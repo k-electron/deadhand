@@ -50,7 +50,7 @@ death), bouncer (tank, charge), cutpurse (steals gold, flees; kill to get it bac
 roulette (stationary spiral), shill (shields allies nearby), collector (sniper with a laser telegraph), ante (chip stack that
 splits), cooler (aura that **stops your card draw**).
 Elite affixes, Diablo style: swift, armoured, splitting, vampiric, volatile.
-Every attack that can hurt you is telegraphed. Contact with an enemy costs 1 hp.
+Every attack that can hurt you is telegraphed. Contact with an enemy costs 1 hp. The Daughter pays gold instead, while she can.
 
 Bosses: act 1 **The Dealer** (deals fans and rings of cards), act 2 **Snake Eyes** (two linked dice; the rolled faces
 choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned"). Acts 1 and 2
@@ -64,6 +64,31 @@ survive a Debt of world time. The map says which before the room is chosen.
 - The Dealer hands a little health back when he changes game.
 - A boss left alone for 150s world time starts piling on staff.
 
+## Marked doors and last orders
+- Each act has up to two **marked doors**, one fight on the third row and one on the fifth, fixed by the seed and shown
+  on the map as an ace beside the room. They are never forced: the room itself still gives the ordinary table. Behind
+  the door: faster staff from higher up, three waves each led by a marked elite. It pays a vice of your choice, double
+  gold and the act's **Ace**. The dialog says plainly that it is far above the usual fight.
+- **Last orders:** after 195s of world time in one room, hands and vices hit 25% harder for each further second, and the
+  table says so. It only shortens fights that had stalled. It depends on nothing but that room's clock, and it is off
+  in the endless game.
+
+## The fourth floor
+Beat the House holding all three acts' Aces and the stairs open: the House's account is settled and paid there and
+then, and the run goes on to a short fourth act and **The Founder**, who deals from the House's patterns and runs a
+watch whose slugs keep their own time, so standing still does not stop them. Beating him is the true ending: the watch
+stops, and the Clerk, Mags and Ott are paid off. Losing upstairs loses nothing already paid.
+
+## Endless ("Stay at the table")
+Any House win can instead go on floor by floor. Each floor takes a **House Law**, chosen from two, which stays for good
+and changes a rule, each with a cost and a gift (enemies move when you stop for less, every hit costs two, one fewer
+discard, every wave has an elite, the dead shoot, a suit is banned outright). Floor bosses rotate and their health
+grows. The most floors cleared is kept.
+
+## Weekly table
+One seed, character and House Law for everyone, chosen from the player's own calendar week (ISO, Monday to Sunday). No
+server. Stake 0, nothing bought, ends at the House. The best result of each week is kept (30 weeks).
+
 ## Run
 3 acts. Each act is a branching map of 6 rows and then a boss: fight, elite, shop, rest, event, treasure.
 After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites always give a vice. 20-30 minutes a run.
@@ -71,7 +96,10 @@ After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites a
 - **Tricks**: level up one hand type.
 - **Shop**: vices, tricks, foiled cards, card removal, healing, reroll. **Rest**: heal 2 or remove/duplicate/foil a card.
 - **Characters**: Gunslinger (balanced), Card Counter (short deck: no 2-5, fewer hp), Widow (all hearts and spades),
-  Cheat (starts with Wild cards, one fewer discard).
+  Cheat (starts with Wild cards, one fewer discard), and two who change the rules:
+  - **Undertaker:** the deck barely deals (1 card per 1.6s). Kills draw a card; elites and bosses pay one for each
+    slice of health taken off them; discards are replaced at once.
+  - **Dealer's Daughter:** 3 health. A hit costs gold (40, plus 20 an act) instead of health while she can pay.
 - **Stakes** 0-7: ascension modifiers, unlocked by winning.
 - **Between runs** (`OUTER_LOOP.md`): contracts, mastery, decks and side-grades, sidearms, the Parlour.
 - **Debts** (meta currency, "markers"): small permanent perks. Death always pays something.

@@ -12,7 +12,7 @@ const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 const RADII: Record<EnemyKind | BossKind, number> = {
   chip: 13, die: 16, croupier: 18, cherry: 16, bouncer: 28, cutpurse: 14, shark: 17, roulette: 24, ante: 23, shill: 17,
-  collector: 16, cooler: 20, dealer: 46, pilot: 46, snakeEyes: 40, bookmaker: 44, house: 64,
+  collector: 16, cooler: 20, dealer: 46, pilot: 46, snakeEyes: 40, bookmaker: 44, house: 64, founder: 52,
 };
 const KINDS: EnemyKind[] = ['chip', 'die', 'croupier', 'cherry', 'bouncer', 'cutpurse', 'shark', 'roulette', 'shill', 'collector', 'ante', 'cooler'];
 

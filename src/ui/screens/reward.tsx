@@ -22,8 +22,10 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
 
   if (!run) return null;
   const full = run.vices.length >= run.viceSlots && screen.choices.some((c) => c.kind === 'vice');
+  const paid = screen.gold > 0 ? `The room paid ${screen.gold} gold.` : 'No charge.';
+  const ace = run.door !== null && run.door === run.nodeId ? ` The act’s Ace is yours: ${run.aces.length} of 3.` : '';
   return (
-    <Screen name="reward" title="Take one" sub={screen.gold > 0 ? `The room paid ${screen.gold} gold.` : 'No charge.'}>
+    <Screen name="reward" title="Take one" sub={paid + ace}>
       <div class="offers">
         {screen.choices.map((offer, i) => {
           const info = describeOffer(run, offer);

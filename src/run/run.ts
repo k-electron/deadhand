@@ -1,13 +1,16 @@
 // The outer loop: start a run, walk the map, finish it. This module is the run layer's public face.
 import { hashSeed } from '../shared/rng';
-import type { CharacterId, HandType, MapNode, MetaState, RunState, SidearmId } from '../shared/types';
+import type { Beyond, CharacterId, HandType, LawId, MapNode, MetaState, RunState, SidearmId } from '../shared/types';
 import { HAND_ORDER } from '../sim/hands';
+import { markedDoors } from '../sim/director';
 import { served } from './bar';
 import { characterById } from './characters';
 import { judge, lockedFor, played } from './contracts';
 import { deckOf, SIDEGRADES } from './decks';
-import { addMastery, ownsDeck, ownsSidegrade, type MasteryGain } from './mastery';
-import { generateMap } from './map';
+import { addMastery, ownsDeck, ownsSidegrade, xpFor, type MasteryGain } from './mastery';
+import { lawChoices } from './laws';
+import { beats, weeklyTable } from './weekly';
+import { generateClimb, generateMap } from './map';
 import { PERKS } from './perks';
 import { HISTORY_KEPT } from './save';
 import { SIDEARMS, STARTING_SIDEARMS } from './sidearms';
@@ -21,10 +24,16 @@ export { buy, buyRemoval, rerollShop, rollShop, sellPrice, sellVice } from './sh
 export { chooseEvent, rollEvent } from './events';
 export { STAKES } from './stakes';
 export { playerStats } from './stats';
+export { markedDoors } from '../sim/director';
+export { LAWS, lawById, lawChoices } from './laws';
+export { weekOf, weeklyTable } from './weekly';
 export { SIDEARMS, sidearmById } from './sidearms';
 
 const VICE_SLOTS = 6;
 const BOSS_BREATHER = 2;
+const WEEKS_KEPT = 30;
+/** Marked doors to have won, one an act, for the stairs to open. */
+export const ACES = 3;
 
 export const ownsSidearm = (meta: MetaState, id: SidearmId): boolean =>
   STARTING_SIDEARMS.includes(id) || !!meta.unlocked?.includes(`sidearm:${id}`);
@@ -32,30 +41,40 @@ export const ownsSidearm = (meta: MetaState, id: SidearmId): boolean =>
 export function newRun(o: {
   character: CharacterId; stake: number; seed: string; daily: boolean; meta: MetaState; sidearm?: SidearmId;
   deckId?: string; sidegrade?: boolean;
+  /** Plays that week's table: its character, seed and law, at stake 0, with nothing bought. */
+  week?: string;
 }): RunState {
-  const character = characterById(o.character);
-  const stake = Math.min(MAX_STAKE, Math.max(0, Math.floor(o.stake) || 0));
-  // A daily run is the same for everyone: house deck, no side-grade.
-  const chosen = deckOf(character.id, !o.daily && o.deckId && ownsDeck(o.meta, character.id, o.deckId) ? o.deckId : 'standard');
-  const sidegrade = !o.daily && !!o.sidegrade && ownsSidegrade(o.meta, character.id);
+  const table = o.week ? weeklyTable(o.week) : null;
+  const character = characterById(table?.character ?? o.character);
+  const stake = table ? 0 : Math.min(MAX_STAKE, Math.max(0, Math.floor(o.stake) || 0));
+  // A daily or weekly run is the same for everyone: house deck, no side-grade, nothing poured.
+  const shared = o.daily || !!table;
+  const chosen = deckOf(character.id, !shared && o.deckId && ownsDeck(o.meta, character.id, o.deckId) ? o.deckId : 'standard');
+  const sidegrade = !shared && !!o.sidegrade && ownsSidegrade(o.meta, character.id);
   const side = sidegrade ? SIDEGRADES[character.id] : null;
   const deck = chosen.build();
-  const { drink, grip } = o.daily ? { drink: null, grip: null } : served(o.meta);
+  const { drink, grip } = shared ? { drink: null, grip: null } : served(o.meta);
   const hp = character.hp - (stake >= 4 ? 1 : 0) + chosen.hp + (side?.hp ?? 0) + (drink?.hp ?? 0);
-  const sidearm = SIDEARMS.find((g) => g.id === o.sidearm && ownsSidearm(o.meta, g.id))?.id ?? 'peacemaker';
+  const sidearm = SIDEARMS.find((g) => !table && g.id === o.sidearm && ownsSidearm(o.meta, g.id))?.id ?? 'peacemaker';
+  const seed = table?.seed ?? o.seed;
   const run: RunState = {
-    version: 2,
+    version: 3,
+    door: null,
+    aces: [],
+    beyond: null,
+    laws: table ? [table.law.id] : [],
+    weekly: o.week ?? null,
     sidearm,
     deckId: chosen.id,
     sidegrade,
     drink: drink?.id ?? null,
     grip: grip?.id ?? null,
     // A daily run is the same for everyone, so it draws from the whole of every pool.
-    locked: o.daily ? [] : lockedFor(o.meta),
+    locked: shared ? [] : lockedFor(o.meta),
     tally: {},
     done: [],
-    seed: o.seed,
-    rng: hashSeed(o.seed),
+    seed,
+    rng: hashSeed(seed),
     daily: o.daily,
     character: character.id,
     stake,
@@ -65,7 +84,7 @@ export function newRun(o: {
     visited: [],
     hp, maxHp: hp,
     blood: 0,
-    gold: 0,
+    gold: character.gold ?? 0,
     deck,
     nextCardId: deck.length + 1,
     vices: character.vices.map((id) => ({ id, n: 0 })),
@@ -85,7 +104,7 @@ export function newRun(o: {
   }
   // The map is drawn before perks, so a daily seed gives everyone the same rooms.
   run.map = generateMap(run, 1, stake);
-  for (const perk of PERKS) {
+  for (const perk of table ? [] : PERKS) {
     const level = Math.min(perk.costs.length, o.meta.perks[perk.id] ?? 0);
     if (level > 0) perk.apply(run, level);
   }
@@ -97,9 +116,11 @@ export function reachable(run: RunState): number[] {
   return [...(run.map.nodes.find((n) => n.id === run.nodeId)?.next ?? [])];
 }
 
-export function enterNode(run: RunState, nodeId: number): MapNode {
+/** `door` takes a marked room's harder way in; it does nothing anywhere else. */
+export function enterNode(run: RunState, nodeId: number, door = false): MapNode {
   const node = run.map.nodes.find((n) => n.id === nodeId);
   if (!node || !reachable(run).includes(nodeId)) throw new Error(`node ${nodeId} is not reachable`);
+  run.door = door && markedDoors(run).includes(nodeId) ? nodeId : null;
   run.nodeId = nodeId;
   run.visited.push(nodeId);
   return node;
@@ -107,13 +128,66 @@ export function enterNode(run: RunState, nodeId: number): MapNode {
 
 export function completeNode(run: RunState): 'continue' | 'nextAct' | 'victory' {
   if (run.map.nodes.find((n) => n.id === run.nodeId)?.kind !== 'boss') return 'continue';
+  if (run.beyond) {
+    run.beyond.floor++;
+    if (run.beyond.mode !== 'endless') return 'victory';
+    newFloor(run, run.beyond);
+    run.hp = Math.min(run.maxHp, run.hp + healAfterStake(run, BOSS_BREATHER));
+    return 'nextAct';
+  }
   if (run.act === 3) return 'victory';
   run.act = run.act === 1 ? 2 : 3;
   run.map = generateMap(run, run.act, run.stake);
   run.nodeId = null;
+  run.door = null;
   run.visited = [];
   run.hp = Math.min(run.maxHp, run.hp + healAfterStake(run, BOSS_BREATHER));
   return 'nextAct';
+}
+
+/** The fourth floor opens to a run that beats the House holding every Ace. */
+export const canGoUpstairs = (run: RunState): boolean => !run.beyond && !run.weekly && run.act === 3 && run.aces.length >= ACES;
+
+/** Call once a House win has been settled: the run waits at the stairs rather than ending. */
+export function openStairs(run: RunState): void {
+  const hands = run.stats.handCounts;
+  run.beyond = {
+    mode: 'stairs',
+    floor: 0,
+    choosing: false,
+    counted: {
+      rooms: run.stats.roomsCleared, kills: run.stats.kills,
+      flushes: (hands.flush ?? 0) + (hands.straightFlush ?? 0) + (hands.royal ?? 0),
+      clean: run.tally.clean ?? 0, dealer: run.tally.dealer ?? 0, contracts: run.done.length,
+    },
+  };
+  run.nodeId = null;
+  run.door = null;
+  run.visited = [];
+}
+
+/** A floor past the House: a new map and, in endless play, a law to pick before walking it. */
+function newFloor(run: RunState, beyond: Beyond): void {
+  run.map = generateClimb(run);
+  run.nodeId = null;
+  run.door = null;
+  run.visited = [];
+  beyond.choosing = beyond.mode === 'endless' && lawChoices(run).length > 0;
+}
+
+/** Leaves the foot of the stairs, rested: up to the Founder, or back to the table for as long as it lasts. */
+export function climb(run: RunState, way: 'upstairs' | 'endless'): void {
+  if (run.beyond?.mode !== 'stairs') return;
+  if (way === 'upstairs' && run.aces.length < ACES) return;
+  run.beyond.mode = way;
+  newFloor(run, run.beyond);
+  run.hp = run.maxHp;
+}
+
+export function chooseLaw(run: RunState, id: LawId): void {
+  if (!run.beyond?.choosing || !lawChoices(run).some((l) => l.id === id)) return;
+  run.laws.push(id);
+  run.beyond.choosing = false;
 }
 
 const utcDate = (seed: string): string => /\d{4}-\d{2}-\d{2}/.exec(seed)?.[0] ?? seed;
@@ -130,6 +204,7 @@ export interface Settlement {
 
 /** Books a finished run into the meta progress. Abandoning before the first room pays nothing. */
 export function settle(run: RunState, meta: MetaState, won: boolean): Settlement {
+  if (run.beyond) return settleBeyond(run, meta, won);
   const rooms = (run.act - 1) * run.map.rows + run.visited.length;
   const earned = rooms === 0 ? 0 : 5 + 2 * rooms + 8 * (run.act - 1) + (won ? 40 : 0);
   const markers = Math.round(earned * (1 + 0.15 * run.stake));
@@ -139,11 +214,12 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
   if (rooms > 0) judge({ meta, run, room: null, end: won ? 'won' : 'lost' });
 
   const sat = rooms > 0 && played(run);
-  const mastery = sat ? addMastery(meta, run, won) : null;
+  const mastery = sat ? addMastery(meta, run.character, xpFor(run, won)) : null;
   if (rooms > 0) {
     meta.history = [{
       character: run.character, sidearm: run.sidearm, stake: run.stake, won, daily: run.daily, act: run.act, rooms,
       bestHit: run.stats.bestHit, seed: run.seed, killer: won ? null : run.killedBy?.by ?? null,
+      ...(run.weekly ? { weekly: true } : {}),
     }, ...meta.history].slice(0, HISTORY_KEPT);
   }
   meta.markers += markers;
@@ -161,6 +237,12 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
   add('flushes', (run.stats.handCounts.flush ?? 0) + (run.stats.handCounts.straightFlush ?? 0) + (run.stats.handCounts.royal ?? 0));
   add('clean', run.tally.clean ?? 0);
   add('dealer', run.tally.dealer ?? 0);
+  if (run.weekly && rooms > 0) {
+    const showing = { won, rooms: run.stats.roomsCleared, seconds: Math.round(run.stats.worldTime) };
+    if (beats(showing, meta.weekly[run.weekly])) meta.weekly[run.weekly] = showing;
+    // The last few months of tables are plenty.
+    meta.weekly = Object.fromEntries(Object.entries(meta.weekly).sort(([a], [b]) => b.localeCompare(a)).slice(0, WEEKS_KEPT));
+  }
   if (run.daily) {
     const day = utcDate(run.seed);
     meta.daily[day] = Math.max(meta.daily[day] ?? 0, won ? rooms : Math.max(0, rooms - 1));
@@ -173,4 +255,39 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
     }
   }
   return { markers, unlocked, done: [...run.done], mastery };
+}
+
+/**
+ * What a run earns after the House, on top of what was booked when it fell. It is the same run: it does not count
+ * again as a run, a win or a loss.
+ */
+function settleBeyond(run: RunState, meta: MetaState, won: boolean): Settlement {
+  const { mode, floor, counted } = run.beyond!;
+  const rooms = run.stats.roomsCleared - counted.rooms;
+  if (rooms <= 0 && run.visited.length === 0) return { markers: 0, unlocked: [], done: [], mastery: null };
+  const founder = won && mode === 'upstairs';
+  const markers = Math.round((3 * rooms + (founder ? 60 : 0)) * (1 + 0.15 * run.stake));
+  const unlocked: string[] = [];
+  judge({ meta, run, room: null, end: null });
+  const mastery = addMastery(meta, run.character, rooms * 10 + (founder ? 200 : 0));
+  meta.markers += markers;
+  meta.bestHit = Math.max(meta.bestHit, run.stats.bestHit);
+  meta.seenVices = [...new Set([...meta.seenVices, ...run.vices.map((v) => v.id)])];
+  const add = (key: string, n: number): void => { if (n > 0) meta.totals[key] = (meta.totals[key] ?? 0) + n; };
+  const hands = run.stats.handCounts;
+  add('kills', run.stats.kills - counted.kills);
+  add('flushes', (hands.flush ?? 0) + (hands.straightFlush ?? 0) + (hands.royal ?? 0) - counted.flushes);
+  add('clean', (run.tally.clean ?? 0) - counted.clean);
+  add('dealer', (run.tally.dealer ?? 0) - counted.dealer);
+  if (founder) {
+    if (meta.upstairs === 0) unlocked.push('The true ending');
+    meta.upstairs += 1;
+  }
+  if (mode === 'endless') meta.endless[run.character] = Math.max(meta.endless[run.character] ?? 0, floor);
+  const [record] = meta.history;
+  if (record && record.seed === run.seed && record.character === run.character) {
+    record.beyond = rooms;
+    if (!won) record.killer = run.killedBy?.by ?? null;
+  }
+  return { markers, unlocked, done: run.done.slice(counted.contracts), mastery };
 }

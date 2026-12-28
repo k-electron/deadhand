@@ -161,5 +161,7 @@ export function discardSelected(w: World, api: CombatApi): void {
   h.selected = [];
   h.discard.push(...cards);
   w.events.push({ t: 'discard', count: cards.length });
+  // He digs them straight back up: his deck is too slow to wait on.
+  if (w.run.character === 'undertaker') drawCards(w, cards.length);
   eachVice(w, (hooks, self) => hooks.discard?.(w, api, cards, self));
 }

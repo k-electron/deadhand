@@ -41,5 +41,6 @@ Status is what an agent has actually opened, not what is planned.
 | Visuals | game-visuals, shader-programming, create-game-assets, performance-optimization, web-game-playtest | done |
 | Rooms and routes | level-design, procedural-gen, game-loop | done |
 | Smarter enemies and bosses | ai-behavior-trees-utility-ai, game-ai, game-loop | done |
-| Outer loop: sidearms, mastery, contracts | rpg, roguelike, save-systems, prototype-fast | done; more characters still to come |
+| Outer loop: sidearms, mastery, contracts | rpg, roguelike, save-systems, prototype-fast | done |
+| Late game: marked doors, fourth floor, endless, weekly, two characters, vice pass | roguelike, card-game, game-ai, save-systems, web-game-playtest, game-loop | built and checked by bots; not yet played by people |
 | Music and mix review | audio-design | after the first deploy, with the player's feedback |

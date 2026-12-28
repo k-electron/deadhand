@@ -162,6 +162,15 @@ export function createController(deps: {
     rev.value++;
     return { id: 'end', won, ...result };
   };
+  /** Pays for the House at once, but keeps the run: it is waiting at the foot of the stairs. */
+  const bookStairs = (r: RunState): Screen => {
+    const result = updateMeta((m) => runApi.settle(r, m, true));
+    runApi.openStairs(r);
+    save.saveRun(storage, r);
+    save.clearSession(storage);
+    rev.value++;
+    return { id: 'end', won: true, stairs: true, ...result };
+  };
   const showEnd = (s: Screen, won: boolean): void => { audio.ui(won ? 'victory' : 'defeat'); go(s); };
 
   /** Marks the node done and moves on. */
@@ -205,9 +214,13 @@ export function createController(deps: {
     }
     if (w.status === 'dead') { const end = bookEnd(r, false); return () => showEnd(end, false); }
     if (!meta.value.tutorialDone) updateMeta((m) => { m.tutorialDone = true; });
-    if (w.kind === 'boss' && r.act === 3) {
+    // The last boss of the House, or of the floor above it. Endless bosses pay out like any other.
+    if (w.kind === 'boss' && r.act === 3 && r.beyond?.mode !== 'endless') {
+      // A weekly run ends at the House, so that every showing is measured the same.
+      const house = !r.beyond && !r.weekly;
       runApi.completeNode(r);
-      const end = bookEnd(r, true);
+      // The House is not the end of a run: it can go on from here.
+      const end = house ? bookStairs(r) : bookEnd(r, true);
       return () => showEnd(end, true);
     }
     const reward = bookReward(r);
@@ -251,7 +264,9 @@ export function createController(deps: {
       if (id === 'title' && blocked) notice.value = UNSAVED;
       go({ id });
     },
-    startRun({ character, stake, seed, daily, sidearm, deckId, sidegrade }: Parameters<GameController['startRun']>[0]) {
+    startRun({ character, stake, seed, daily, weekly, sidearm, deckId, sidegrade }: Parameters<GameController['startRun']>[0]) {
+      const now = new Date();
+      const week = weekly ? runApi.weekOf(now.getFullYear(), now.getMonth() + 1, now.getDate()) : undefined;
       const s = daily ? `daily-${deps.today()}` : seed?.trim() || deps.randomSeed();
       // A run walked away from pays out like an abandoned one.
       const old = save.loadRun(storage);
@@ -275,8 +290,8 @@ export function createController(deps: {
         deckId: deckId ?? (same ? last.deckId : 'standard'),
         sidegrade: sidegrade ?? (same && last.sidegrade),
       };
-      if (!daily) updateMeta((m) => { m.last = loadout; });
-      run.value = runApi.newRun({ ...loadout, stake, seed: s, daily: !!daily, meta: meta.value, sidearm: daily ? 'peacemaker' : loadout.sidearm });
+      if (!daily && !week) updateMeta((m) => { m.last = loadout; });
+      run.value = runApi.newRun({ ...loadout, stake, seed: s, daily: !!daily, week, meta: meta.value, sidearm: daily ? 'peacemaker' : loadout.sidearm });
       go({ id: 'map' });
       persist();
     },
@@ -303,13 +318,30 @@ export function createController(deps: {
       if (!r || reveal) return;
       paused.value = false;
       pick.value = null;
+      // Walking away from the stairs loses nothing: the House is already beaten and paid.
+      if (r.beyond?.mode === 'stairs') { bookEnd(r, false); api.goto('title'); return; }
       showEnd(bookEnd(r, false), false);
     },
-
-    chooseNode(id) {
+    climb(way) {
       const r = held();
-      if (!r || screen.value.id !== 'map' || !runApi.reachable(r).includes(id)) return;
-      const node = runApi.enterNode(r, id);
+      if (!r || screen.value.id !== 'map' || r.beyond?.mode !== 'stairs') return;
+      runApi.climb(r, way);
+      audio.ui('reward');
+      persist();
+    },
+
+    chooseLaw(id) {
+      const r = held();
+      if (!r || screen.value.id !== 'map' || !r.beyond?.choosing) return;
+      runApi.chooseLaw(r, id);
+      audio.ui('card');
+      persist();
+    },
+
+    chooseNode(id, door) {
+      const r = held();
+      if (!r || screen.value.id !== 'map' || r.beyond?.choosing || r.beyond?.mode === 'stairs' || !runApi.reachable(r).includes(id)) return;
+      const node = runApi.enterNode(r, id, door);
       if (isCombatNode(node.kind)) {
         // Saved as entered, so a reload replays this room instead of picking another path.
         pick.value = null;

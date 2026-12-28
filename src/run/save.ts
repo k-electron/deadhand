@@ -1,18 +1,20 @@
 // Persistence. Whatever is in storage, loading yields a usable value or null and never throws.
 import type { Screen } from '../game/contracts';
 import type {
-  ActMap, Card, CardPick, CharacterId, EventChoice, EventOutcome, HandType, Loadout, MapNode, MetaState, NodeKind, Offer,
+  ActMap, Card, CardPick, CharacterId, EventChoice, EventOutcome, HandType, LawId, Loadout, MapNode, MetaState, NodeKind, Offer,
   PlayerStats, RunRecord, RunState, RunStats, Settings, ShopItem, Suit,
 } from '../shared/types';
 import { BASE_STATS } from '../sim/config';
 import { HAND_ORDER } from '../sim/hands';
 import { CHARACTERS } from './characters';
 import { CONTRACTS, grant, judge } from './contracts';
+import { LAWS } from './laws';
 import { PERKS } from './perks';
 import { FOILS } from './rewards';
 import { SIDEARMS } from './sidearms';
 import { MAX_STAKE } from './stakes';
 import { viceById } from './vices';
+import { WEEK } from './weekly';
 
 /** The three calls used; a whole `Storage` fits too. */
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & Partial<Storage>;
@@ -24,8 +26,9 @@ const KEY = {
    * progress without these fields; they come back from here.
    */
   career: 'deadhand.career',
-  /** The progress exactly as version 1 left it, kept in case the upgrade got something wrong. */
+  /** The progress exactly as an older version left it, kept in case an upgrade got something wrong. */
   backup: 'deadhand.meta.v1',
+  backup2: 'deadhand.meta.v2',
   /** The room or reward the run is in the middle of. */
   screen: 'deadhand.screen',
   /** Which tab last started or continued the run; only that one may write it. */
@@ -64,7 +67,9 @@ function write(storage: StorageLike, key: string, value: unknown): void {
 
 // ---------- Meta ----------
 
-export const META_VERSION = 2;
+export const META_VERSION = 3;
+/** The version that added what the second copy in `career` holds. */
+const CAREER_VERSION = 2;
 export const HISTORY_KEPT = 30;
 
 const characterIds = CHARACTERS.map((c) => c.id);
@@ -103,6 +108,8 @@ function readRecord(v: unknown): RunRecord | null {
     bestHit: num(r.bestHit, 0),
     seed: text(r.seed) ?? '',
     killer: (text(r.killer) as RunRecord['killer']) ?? null,
+    ...(whole(r.beyond, 0) ? { beyond: whole(r.beyond, 0) } : {}),
+    ...(r.weekly === true ? { weekly: true } : {}),
   };
 }
 
@@ -135,11 +142,21 @@ export function loadMeta(storage: StorageLike): MetaState {
   for (const [day, rooms] of Object.entries(obj(m.daily))) daily[day] = whole(rooms, 0);
 
   // A version 1 save carries none of what follows: take the second copy, if an old tab left one behind.
-  const career = whole(m.version, 1, 1) >= META_VERSION ? m : obj(read(storage, KEY.career));
+  const career = whole(m.version, 1, 1) >= CAREER_VERSION ? m : obj(read(storage, KEY.career));
   const mastery: MetaState['mastery'] = {};
   for (const id of characterIds) {
     const xp = whole(obj(career.mastery)[id], 0);
     if (xp) mastery[id] = xp;
+  }
+  const endless: MetaState['endless'] = {};
+  for (const id of characterIds) {
+    const floor = whole(obj(career.endless)[id], 0);
+    if (floor) endless[id] = floor;
+  }
+  const weekly: MetaState['weekly'] = {};
+  for (const [week, raw] of Object.entries(obj(career.weekly))) {
+    const best = obj(raw);
+    if (WEEK.test(week)) weekly[week] = { won: best.won === true, rooms: whole(best.rooms, 0), seconds: whole(best.seconds, 0) };
   }
   const meta: MetaState = {
     version: META_VERSION,
@@ -153,6 +170,9 @@ export function loadMeta(storage: StorageLike): MetaState {
     bestAct: whole(m.bestAct, 0, 0, 3),
     bestHit: num(m.bestHit, 0),
     daily,
+    weekly,
+    upstairs: whole(career.upstairs, 0),
+    endless,
     tutorialDone: bool(m.tutorialDone, false),
     unlocked: strings(career.unlocked),
     contracts: strings(career.contracts),
@@ -201,10 +221,11 @@ export function saveMeta(storage: StorageLike, meta: MetaState): void {
   // Written by a newer build than this one: leave it alone.
   if (num(stored.version, 1) > META_VERSION) return;
   if (stored.version === 1 && read(storage, KEY.backup) === null) write(storage, KEY.backup, stored);
+  if (stored.version === 2 && read(storage, KEY.backup2) === null) write(storage, KEY.backup2, stored);
   write(storage, KEY.meta, meta);
   write(storage, KEY.metaSpare, meta);
-  const { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard } = meta;
-  write(storage, KEY.career, { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard });
+  const { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard, upstairs, endless, weekly } = meta;
+  write(storage, KEY.career, { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard, upstairs, endless, weekly });
 }
 
 // ---------- Settings ----------
@@ -270,6 +291,20 @@ function readStats(v: unknown): RunStats {
   };
 }
 
+function readBeyond(v: unknown): RunState['beyond'] {
+  const b = obj(v);
+  const mode = oneOf(b.mode, ['stairs', 'upstairs', 'endless'] as const);
+  if (!mode) return null;
+  const c = obj(b.counted);
+  return {
+    mode, floor: whole(b.floor, 0), choosing: b.choosing === true,
+    counted: {
+      rooms: whole(c.rooms, 0), kills: whole(c.kills, 0), flushes: whole(c.flushes, 0),
+      clean: whole(c.clean, 0), dealer: whole(c.dealer, 0), contracts: whole(c.contracts, 0),
+    },
+  };
+}
+
 export function loadRun(storage: StorageLike): RunState | null {
   let r = obj(read(storage, KEY.run));
   // As for the meta. A finished run is removed outright, so the spare never brings one back.
@@ -277,7 +312,8 @@ export function loadRun(storage: StorageLike): RunState | null {
   const character = oneOf(r.character, characterIds);
   const act = r.act === 1 || r.act === 2 || r.act === 3 ? r.act : null;
   // Version 1 runs resume as they were: the plain gun's nearest heir, their own deck, the full pools.
-  if ((r.version !== 1 && r.version !== 2) || !character || !act || typeof r.seed !== 'string' || typeof r.rng !== 'number') return null;
+  // Version 2 runs have opened no doors and hold no aces; the doors themselves are read off the map.
+  if (![1, 2, 3].includes(r.version as number) || !character || !act || typeof r.seed !== 'string' || typeof r.rng !== 'number') return null;
   const map = readMap(r.map, act);
   const deck = list(r.deck).map(readCard);
   if (!map || deck.length === 0 || deck.some((c) => !c)) return null;
@@ -302,7 +338,11 @@ export function loadRun(storage: StorageLike): RunState | null {
   }
   const maxHp = whole(r.maxHp, 6, 1, 99);
   return {
-    version: 2,
+    version: 3,
+    door: nodeId !== null && r.door === nodeId ? nodeId : null,
+    aces: [...new Set(list(r.aces).filter((x): x is number => x === 1 || x === 2 || x === 3))],
+    beyond: act === 3 ? readBeyond(r.beyond) : null,
+    laws: strings(r.laws).filter((id): id is LawId => LAWS.some((l) => l.id === id)),
     sidearm: oneOf(r.sidearm, sidearmIds) ?? 'peacemaker',
     deckId: text(r.deckId) ?? 'standard',
     sidegrade: r.sidegrade === true,
@@ -314,6 +354,7 @@ export function loadRun(storage: StorageLike): RunState | null {
     seed: r.seed,
     rng: num(r.rng, 0, -0x80000000, 0x7fffffff) | 0,
     daily: bool(r.daily, false),
+    weekly: typeof r.weekly === 'string' && WEEK.test(r.weekly) ? r.weekly : null,
     character,
     stake: whole(r.stake, 0, 0, MAX_STAKE),
     act,

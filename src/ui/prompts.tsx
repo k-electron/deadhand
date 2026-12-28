@@ -48,7 +48,7 @@ const HELP: readonly [Action, string][] = [
 export function KeyHelp() {
   const pad = device.value === 'pad';
   return (
-    <dl class="keys live">
+    <dl class="keys">
       <div><dt><kbd>{pad ? (controls.value.swapSticks ? 'R stick' : 'L stick') : movePrompt()}</kbd></dt><dd>move</dd></div>
       {pad && !controls.value.swapSticks && <div><dt><kbd>R stick</kbd></dt><dd>aim</dd></div>}
       {!pad && <div><dt><kbd>1-9</kbd></dt><dd>pick</dd></div>}

@@ -14,7 +14,7 @@ function makeWorld(o: { kind?: NodeKind; act?: 1 | 2 | 3; depth?: number; seed?:
   const act = o.act ?? 1;
   return {
     run: {
-      version: 2, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [], seed: 't', rng: 1, daily: false, character: 'gunslinger', stake: 0, act,
+      version: 3, door: null, aces: [], beyond: null, laws: [], weekly: null, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [], seed: 't', rng: 1, daily: false, character: 'gunslinger', stake: 0, act,
       map: { act, rows: 6, nodes: [] }, nodeId: null, visited: [], hp: 6, maxHp: 6, blood: 0, gold: 100, deck: [], nextCardId: 1,
       vices: [], viceSlots: 6, mods: {}, removalsBought: 0,
       handLevels: { high: 1, pair: 1, twoPair: 1, three: 1, straight: 1, flush: 1, fullHouse: 1, four: 1, straightFlush: 1, royal: 1, five: 1 },

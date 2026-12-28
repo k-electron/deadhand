@@ -6,14 +6,14 @@ import type { CombatApi } from './api';
 import { addHitstop, detonate, updateEffects, updateShots } from './attacks';
 import { clampToArena, compact, Grid, obstacleAt, pushOut, segmentDistSq } from './collide';
 import { TUNING } from './config';
-import { director, layoutObstacles, spotlit } from './director';
+import { director, layoutObstacles, overtime, spotlit } from './director';
 import { enemies, slip } from './enemies';
-import { AI, OBJECTIVES, SCALE } from './enemyConfig';
+import { AI, BEYOND, CHARACTER_RULES, DOOR, ENDLESS, hitPrice, LAWS_IN_FIGHT, OBJECTIVES, SCALE } from './enemyConfig';
 import {
   applySelection, createHand, discardSelected, drawCards, eachVice, playSelected, refreshPreview, updateDraw,
 } from './handState';
 import { movePlayer, sidearmKill, updatePlayer } from './player';
-import { isBoss } from './bosses';
+import { isBoss, lawRule } from './bosses';
 
 
 interface Private {
@@ -59,6 +59,11 @@ function kill(w: World, e: Enemy, source: string): void {
   else if (source === 'hand' && (e.elite || e.r >= TUNING.hitstop.bigRadius)) addHitstop(w, TUNING.hitstop.bigKill);
 
   enemies.onDeath(w, api, e);
+  if (!e.boss && w.run.character === 'undertaker') api.drawCards(w, CHARACTER_RULES.undertaker.kill);
+  if (!e.boss && w.run.laws.includes('lastwords')) {
+    const t = LAWS_IN_FIGHT.lastWords;
+    for (let i = 0; i < 4; i++) api.spawnBullet(w, { x: e.x, y: e.y, angle: Math.PI / 4 + (i * Math.PI) / 2, speed: t.speed, life: t.life });
+  }
 
   if (e.gold > 0) {
     const coins = Math.min(e.gold, TUNING.pickup.maxCoins);
@@ -100,6 +105,8 @@ export const api: CombatApi = {
     let dealt = amount;
     if (e.affixes.includes('armoured')) dealt *= source === 'gun' ? d.armourGun : d.armourOther;
     if (e.shielded) dealt *= d.shielded;
+    // Burns are a share of a hit that already had it.
+    if (source === 'hand' || source === 'vice') dealt *= overtime(w);
     if (e.data.slips) {
       // No blow carries past the end of a leg: the Hunt's mark gets away instead.
       const floor = (e.maxHp * e.data.slips) / OBJECTIVES.hunt.legs;
@@ -127,6 +134,14 @@ export const api: CombatApi = {
       e.data.kbx = (e.data.kbx ?? 0) + (opts.kx ?? 0) * k;
       e.data.kby = (e.data.kby ?? 0) + (opts.ky ?? 0) * k;
     }
+    if ((e.boss || e.elite) && w.run.character === 'undertaker') {
+      // Without this a lone hard enemy could starve him: no kills, so no cards to kill it with.
+      // The two dice are one boss between them.
+      const share = e.boss ? CHARACTER_RULES.undertaker.bossShare * (e.kind === 'snakeEyes' ? 2 : 1) : CHARACTER_RULES.undertaker.eliteShare;
+      const slice = e.maxHp * share;
+      w.director.toll = (w.director.toll ?? 0) + dealt / slice;
+      while (w.director.toll >= 1) { w.director.toll -= 1; api.drawCards(w, 1); }
+    }
     if (e.hp <= 0) kill(w, e, source);
   },
 
@@ -140,6 +155,17 @@ export const api: CombatApi = {
     // A prevented hit still grants the grace period, or the same attack would land next frame.
     p.invuln = TUNING.player.invuln;
     if (prevented) return false;
+    if (w.run.laws.includes('double')) amount *= 2;
+    const price = hitPrice(w.run) * amount;
+    if (price > 0 && w.run.gold + w.goldEarned >= price) {
+      w.goldEarned -= price;
+      w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: 0 });
+      // The vice line is the one place the HUD will print any words it is handed.
+      w.events.push({ t: 'viceTriggered', viceId: 'Paid in gold', text: `${price}` });
+      addHitstop(w, TUNING.hitstop.playerHit);
+      shove(w);
+      return true;
+    }
     p.hp = Math.max(0, p.hp - amount);
     w.run.stats.damageTaken += amount;
     w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: amount });
@@ -281,13 +307,14 @@ export const api: CombatApi = {
 
 export function createWorld(run: RunState, node: MapNode): World {
   const stats = playerStats(run);
-  const { w: width, h: height } = TUNING.arena;
+  const { w: width, h: height } = run.beyond ? BEYOND.arena : TUNING.arena;
   const seed = { rng: hashSeed(`${run.seed}:${run.act}:${node.id}`) };
   const hand = createHand(run, stats, seed);
+  const marked = run.door === node.id && node.kind === 'fight';
   const world: World = {
     run, status: 'fighting', time: 0, realTime: 0, timeScale: stats.idleTime, burst: 0, hitstop: 0,
-    arena: { w: width, h: height }, kind: node.kind,
-    depth: (run.act - 1) * SCALE.rowsPerAct + node.row + 1,
+    arena: { w: width, h: height }, kind: node.kind, marked,
+    depth: (run.beyond ? BEYOND.depth + (run.beyond.mode === 'endless' ? run.beyond.floor * ENDLESS.depthPerFloor : 0) : (run.act - 1) * SCALE.rowsPerAct) + node.row + 1 + (marked ? DOOR.shift[run.act - 1]! : 0),
     obstacles: [],
     player: {
       x: width / 2, y: height / 2, vx: 0, vy: 0, r: TUNING.player.radius, aim: -Math.PI / 2,
@@ -300,6 +327,7 @@ export function createWorld(run: RunState, node: MapNode): World {
   layoutObstacles(world);
   director.start(world, api);
   eachVice(world, (hooks, self) => hooks.roomStart?.(world, api, self));
+  world.rule = lawRule(run);
   return world;
 }
 
@@ -379,11 +407,12 @@ function separate(w: World): void {
   }
 }
 
-function updateBullets(w: World, dt: number): void {
+function updateBullets(w: World, worldDt: number, realDt: number): void {
   const p = w.player;
   const margin = TUNING.bullet.margin;
   for (const b of w.bullets) {
     if (b.dead) continue;
+    const dt = b.own ? realDt : worldDt;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     b.angle += b.spin * dt;
@@ -469,7 +498,7 @@ function substep(w: World, input: FrameInput, h: number, dash: boolean): void {
   } else grid.rebuild(w.enemies, w.arena);
   updateShots(w, api, dt, grid);
   updateEffects(w, api, dt);
-  updateBullets(w, dt);
+  updateBullets(w, dt, h);
   updatePickups(w, h, dt);
 
   if (w.status === 'fighting') {
@@ -545,6 +574,8 @@ export function finishRoom(w: World): void {
   run.stats.realTime += w.realTime;
   if (w.status !== 'cleared') return;
   run.stats.roomsCleared++;
+  if (w.marked && !run.aces.includes(run.act)) run.aces.push(run.act);
+  if (run.laws.includes('lastwords')) p.hp = Math.min(p.maxHp, p.hp + 1);
   eachVice(w, (hooks, self) => hooks.roomEnd?.(w, self));
   // Hooks may have changed the world's copy rather than the run's.
   run.hp = Math.max(0, Math.min(run.maxHp, run.hp + p.hp - hp));

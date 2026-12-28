@@ -1,3 +1,5 @@
+import { characterById } from '../../run/characters';
+import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
 import { CardBack, CardFace } from '../card';
 import { useUi } from '../context';
@@ -25,6 +27,11 @@ export function Title() {
   const meta = game.meta.value;
   const today = new Date().toISOString().slice(0, 10);
   const best = meta.daily[today];
+  const now = new Date();
+  const week = weekOf(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  const table = weeklyTable(week);
+  const host = characterById(table.character).name;
+  const showing = meta.weekly[week];
 
   return (
     <Screen name="title">
@@ -56,6 +63,18 @@ export function Title() {
           >
             <Cut text="Daily run" />
             <small>{best === undefined ? `Same seed for everyone. ${today}` : `Today's best: ${best} rooms`}</small>
+          </Button>
+          <Button
+            class="big daily weekly"
+            onClick={() => open({
+              id: 'confirm', title: `Weekly table, ${week}`, yes: 'Sit down',
+              text: `This week everyone plays ${host} on one seed, under ${table.law.name}. ${table.law.cost} ${table.law.gift} ` +
+                `Stake 0, nothing bought.${saved ? ' Your saved run will be abandoned.' : ''}`,
+              onYes: () => game.startRun({ character: table.character, stake: 0, weekly: true }),
+            })}
+          >
+            <Cut text="Weekly table" />
+            <small>{showing ? `Your best: ${showing.won ? 'walked out' : `${showing.rooms} rooms`}. ${host}, ${table.law.name}` : `${host}, ${table.law.name}`}</small>
           </Button>
           <div class="menu-row">
             <Button onClick={() => game.goto('parlour')}>The Parlour</Button>

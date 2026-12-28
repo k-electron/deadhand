@@ -281,4 +281,63 @@ const bookmaker: ArtDef = {
   },
 };
 
-export const BOSS_ART: readonly ArtDef[] = [dealer, dealerFan, pilotWheel, pilot, bookmakerBoard, bookmaker, snake, snakeCoil, ...bossPips, house, houseCracks];
+/** The man who built the place: very old, very tall in the hat, and still in the good suit. */
+const founder: ArtDef = {
+  key: 'b.founder', hw: 66, hh: 92, variants: BOTH,
+  draw(c) {
+    // a long coat that pools on the floor
+    c.poly([-24, -14, 24, -14, 40, 62, 52, 76, 18, 72, 0, 80, -18, 72, -52, 76, -40, 62], C.ink, { line: 3, lineColor: C.boneDim });
+    c.poly([-13, -14, 13, -14, 8, 46, -8, 46], C.bone, { line: 2.5 });
+    c.poly([-24, -14, -10, -14, -5, 34, -20, 16], C.redDeep);
+    c.poly([24, -14, 10, -14, 5, 34, 20, 16], C.redDeep);
+    for (const y of [6, 18, 30]) c.circle(0, y, 2.8, C.gold, { line: 1.5, detail: true });
+    // watch chain across the waistcoat, out to the hand that holds it
+    c.stroke([-8, 30, 8, 38, 26, 26, 40, 8], C.gold, 3);
+    c.limb([-22, -4, -38, 20, -30, 40], C.ink, 10);
+    c.circle(-30, 42, 7, C.flesh);
+    c.limb([-30, 42, -34, 78], C.boneShade, 5);
+    c.circle(-30, 40, 5, C.gold, { line: 2 });
+    c.limb([22, -4, 40, 4, 44, -2], C.ink, 10);
+    c.circle(44, -2, 7, C.flesh);
+    // gaunt face, white side whiskers, one gold eye
+    c.poly([-14, -44, 14, -44, 15, -26, 7, -12, 0, -9, -7, -12, -15, -26], C.flesh);
+    for (const s of [-1, 1]) {
+      c.poly([s * 13, -38, s * 26, -26, s * 20, -14, s * 11, -20], C.bone, { line: 2.4 });
+      c.stroke([s * 2, -36, s * 13, -40], C.ink, 3);
+    }
+    c.circle(-6.5, -31, 3, C.ink, { line: 0, detail: true });
+    c.circle(7, -31, 6, C.gold, { line: 2, detail: true });
+    c.circle(7, -31, 2, C.ink, { line: 0, detail: true });
+    c.stroke([12, -28, 20, -2], C.gold, 1.6);
+    c.stroke([-7, -18, 0, -20, 7, -18], C.ink, 2.2);
+    // stovepipe hat
+    c.box(0, -66, 32, 40, 0, C.ink, { line: 2.5, lineColor: C.boneDim }, 3);
+    c.box(0, -48, 34, 8, 0, C.red, { line: 0 });
+    c.box(0, -44, 54, 7, 0, C.ink, { line: 2.5, lineColor: C.boneDim }, 3);
+    c.suit('S', 0, -66, 8, C.gold);
+  },
+};
+
+const founderWatch: ArtDef = {
+  key: 'b.founder.watch', hw: 28, hh: 30, variants: ['flash'],
+  draw(c) {
+    c.circle(0, -23, 4, C.gold, { line: 2 });
+    c.circle(0, 0, 21, C.gold, { line: 3 });
+    c.circle(0, 0, 16, C.bone, { line: 1.5 });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      c.circle(Math.cos(a) * 12.5, Math.sin(a) * 12.5, i % 3 ? 0.9 : 1.8, C.ink, { line: 0, detail: true, jitter: 0 });
+    }
+    c.stroke([0, 0, 0, -7], C.ink, 2.6);
+  },
+};
+
+const founderHand: ArtDef = {
+  key: 'b.founder.hand', hw: 16, hh: 16,
+  draw(c) {
+    c.stroke([0, 0, 13, 0], C.redDeep, 2);
+    c.circle(0, 0, 2.2, C.ink, { line: 0, jitter: 0 });
+  },
+};
+
+export const BOSS_ART: readonly ArtDef[] = [founder, founderWatch, founderHand, dealer, dealerFan, pilotWheel, pilot, bookmakerBoard, bookmaker, snake, snakeCoil, ...bossPips, house, houseCracks];

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { reachable } from '../../run/run';
+import { ACES, lawById, lawChoices, markedDoors, reachable } from '../../run/run';
 import { bossFor } from '../../sim/bosses';
 import { TUNING } from '../../sim/config';
 import { objectiveFor, type Objective } from '../../sim/director';
@@ -9,6 +9,7 @@ import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Icon, NodeIcon } from '../icons';
 import { Button, HpPips, Screen, Stat, ViceBar } from '../widgets';
+import './late.css';
 
 const KINDS: Record<NodeKind, [string, string]> = {
   fight: ['Fight', 'Gold and a reward'],
@@ -26,6 +27,11 @@ const OBJECTIVES: Record<Objective, [string, string]> = {
   debt: ['Debt', 'Stay alive until the count runs out.'],
 };
 
+/** What a marked door is, in the words used wherever one is offered. */
+const DOOR_TEXT = 'Staff from higher up the House: faster, quicker to strike, more of them, and a marked elite leads every wave. ' +
+  'Win it for a vice of your choice, double gold and this act’s Ace. It is far above the usual fight: leave it until this act feels easy. ' +
+  'Press the room itself to take the ordinary table instead.';
+
 /** Percent coordinates inside the board: row 0 at the bottom, the boss on top. */
 function layout(nodes: MapNode[], rows: number): Map<number, { x: number; y: number }> {
   const width = new Map<number, number>();
@@ -39,7 +45,8 @@ function layout(nodes: MapNode[], rows: number): Map<number, { x: number; y: num
 }
 
 function Board({ run }: { run: RunState }) {
-  const { game } = useUi();
+  const { game, open: show } = useUi();
+  const marked = new Set(markedDoors(run));
   const { nodes, rows } = run.map;
   const at = layout(nodes, rows);
   const open = new Set(reachable(run));
@@ -72,22 +79,95 @@ function Board({ run }: { run: RunState }) {
           const name = n.kind === 'boss' ? `Boss: ${ENEMY_INFO[bossFor(run)].name}`
             : goal ? `${KINDS[n.kind][0]}. ${OBJECTIVES[goal][0]}: ${OBJECTIVES[goal][1]}` : KINDS[n.kind][0];
           const tag = goal && <em aria-hidden="true">{OBJECTIVES[goal][0]}</em>;
+          // Spoken labels: where it is as well as what it is, so no two doors read alike.
+          const across = nodes.filter((o) => o.row === n.row).length;
+          const where = `row ${n.row + 1} of ${rows}${across > 1 ? `, ${n.col + 1} of ${across} from the left` : ''}`;
+          const spoken = n.kind === 'boss' || goal ? `${name.replace(/\.$/, '')}, ${where}` : `${name}, ${where}. ${KINDS[n.kind][1]}`;
           const style = { left: `${p.x}%`, top: `${p.y}%` };
-          return can ? (
-            <button key={n.id} type="button" class={cls} style={style} data-node={n.id} data-autofocus aria-label={`Go to ${name}`} title={name} onClick={() => game.chooseNode(n.id)}>
+          const door = marked.has(n.id) && !visited.has(n.id) && (
+            <button
+              key={`door-${n.id}`} type="button" class={`marked-door${can ? ' open' : ''}`} style={style} data-door={n.id} aria-disabled={!can}
+              aria-label={`Marked door, ${where}. Harder ${KINDS[n.kind][0].toLowerCase()} for this act’s Ace${can ? '' : '. Out of reach'}`} title="Marked door"
+              onClick={() => { if (can) show({ id: 'confirm', title: 'Marked door', text: DOOR_TEXT, yes: 'Open it', onYes: () => game.chooseNode(n.id, true) }); }}
+            >
+              A
+            </button>
+          );
+          const room = can ? (
+            <button key={n.id} type="button" class={cls} style={style} data-node={n.id} data-autofocus aria-label={`Go to ${spoken}`} title={name} onClick={() => game.chooseNode(n.id)}>
               <NodeIcon kind={n.kind} />
               {tag}
             </button>
           ) : (
-            <span key={n.id} class={cls} style={style} role="img" aria-label={here ? `You are here: ${name}` : name} title={name}>
+            <span key={n.id} class={cls} style={style} role="img" aria-label={here ? `You are here: ${spoken}` : spoken} title={name}>
               <NodeIcon kind={n.kind} />
               {tag}
               {here && <b aria-hidden="true">You</b>}
             </span>
           );
+          return door ? [room, door] : room;
         })}
       </div>
     </div>
+  );
+}
+
+/** After the House, before anything else: go on, or keep what you have. */
+function Stairs({ run }: { run: RunState }) {
+  const { game, open } = useUi();
+  const aces = run.aces.length >= ACES;
+  const best = game.meta.value.endless[run.character] ?? 0;
+  return (
+    <Screen name="stairs" title={aces ? 'The stairs' : 'Still seated'} sub="The House is beaten and paid. Nothing from here can take that back.">
+      <div class="stairs-ways">
+        {aces && (
+          <button type="button" class="sheet way" data-autofocus onClick={() => game.climb('upstairs')}>
+            <h2><Cut text="Go upstairs" /></h2>
+            <p>Three Aces open the fourth floor. A short climb, rested to full, with your deck and vices. The man who built the place is at the top of it.</p>
+          </button>
+        )}
+        <button type="button" class="sheet way" data-autofocus={!aces || undefined} onClick={() => game.climb('endless')}>
+          <h2><Cut text="Stay at the table" /></h2>
+          <p>Floor after floor with no end but yours. Before each one you take a new House law, and they stack. {best > 0 ? `Your best with this character: ${floors(best)}.` : 'No floor on file yet.'}</p>
+        </button>
+      </div>
+      <div class="foot">
+        <Button onClick={() => open({ id: 'confirm', title: 'Walk out', text: 'End the run here. The win is already yours; you cannot come back to this table.', yes: 'Walk out', onYes: () => game.abandonRun() })}>Walk out</Button>
+      </div>
+    </Screen>
+  );
+}
+
+const floors = (n: number): string => `${n} ${n === 1 ? 'floor' : 'floors'}`;
+
+/** A law is taken before an endless floor is walked, and stays for the rest of the run. */
+function Laws({ run }: { run: RunState }) {
+  const { game, open } = useUi();
+  return (
+    <Screen name="stairs" title={`Floor ${run.beyond!.floor + 1}`} sub={`Take one House law. It stays. ${ENEMY_INFO[bossFor(run)].name} waits at the top.`}>
+      <div class="stairs-ways">
+        {lawChoices(run).map((law, i) => (
+          <button type="button" key={law.id} class="sheet way" data-law={law.id} data-autofocus={i === 0 || undefined} onClick={() => game.chooseLaw(law.id)}>
+            <h2><Cut text={law.name} /></h2>
+            <p class="cost">{law.cost}</p>
+            <p class="gift">{law.gift}</p>
+          </button>
+        ))}
+      </div>
+      {run.laws.length > 0 && <LawList run={run} />}
+      <div class="foot">
+        <Button onClick={() => open({ id: 'deck' })}><Icon name="cards" /> Deck: {run.deck.length}</Button>
+        <Button onClick={() => open({ id: 'confirm', title: 'Get up', text: `Leave the table with ${floors(run.beyond!.floor)} cleared.`, yes: 'Get up', onYes: () => game.abandonRun() })}>Get up</Button>
+      </div>
+    </Screen>
+  );
+}
+
+function LawList({ run }: { run: RunState }) {
+  return (
+    <ul class="law-list" aria-label="House laws in force">
+      {run.laws.map((id) => { const law = lawById(id)!; return <li key={id}><b>{law.name}</b> {law.cost} {law.gift}</li>; })}
+    </ul>
   );
 }
 
@@ -96,6 +176,8 @@ export function MapScreen() {
   void game.rev.value;
   const run = game.run.value;
   if (!run) return null;
+  if (run.beyond?.mode === 'stairs') return <Stairs run={run} />;
+  if (run.beyond?.choosing) return <Laws run={run} />;
   const perHeal = TUNING.blood.perHeal;
   // Every word written on this map, explained where all three kinds of player can read it.
   const goals = (Object.keys(OBJECTIVES) as Objective[])
@@ -105,12 +187,21 @@ export function MapScreen() {
     <Screen name="map">
       <aside class="sheet dossier" aria-label="Your run">
         <header>
-          <h1><Cut text={`Act ${run.act}`} /></h1>
+          <h1><Cut text={!run.beyond ? `Act ${run.act}` : run.beyond.mode === 'upstairs' ? 'Upstairs' : `Floor ${run.beyond.floor + 1}`} /></h1>
           <p>
             {run.nodeId !== null ? '' : run.act === 1 ? 'Pick a lit room. ' : 'A new table. '}
             {ENEMY_INFO[bossFor(run)].name} waits at the top.
           </p>
         </header>
+        {!run.beyond && (
+          <p class="aces" aria-label={`Aces held: ${run.aces.length} of ${ACES}`}>
+            <b>Aces {run.aces.length} of {ACES}.</b> {run.aces.length >= ACES ? 'Beat the House and the stairs go up.'
+              : run.aces.includes(run.act) ? 'This act’s Ace is yours.'
+                : markedDoors(run).length > 0 ? 'A marked door (A) is a harder table with a better prize.' : ''}
+            {run.aces.length < ACES && ' Hold all three when the House falls and the stairs go up.'}
+          </p>
+        )}
+        {run.laws.length > 0 && <LawList run={run} />}
         {goals.length > 0 && (
           <ul class="objective-key" aria-label="Fights with a catch">
             {goals.map((kind) => <li key={kind}><b>{OBJECTIVES[kind][0]}</b> {OBJECTIVES[kind][1]}</li>)}
@@ -137,7 +228,7 @@ export function MapScreen() {
           <li key={k} class={`k-${k}`}>
             <NodeIcon kind={k} />
             <b>{KINDS[k][0]}</b>
-            <span>{KINDS[k][1]}</span>
+            <span>{k === 'boss' && run.beyond ? 'Ends the floor' : KINDS[k][1]}</span>
           </li>
         ))}
       </ul>

@@ -21,16 +21,17 @@ The daily run always uses the Peacemaker, with no drink or grip.
 
 ## Characters
 Gunslinger (52 cards), Card Counter (no 2s to 5s, 1 extra card, 5 health), Widow (two of every Heart and Spade, starts
-with Transfusion), Cheat (7s are Wild, 1 fewer discard). The last three each come from a contract.
+with Transfusion), Cheat (7s are Wild, 1 fewer discard), Undertaker (cards come from kills) and the Dealer's Daughter
+(gold is her health). All but the Gunslinger come from a contract.
 
 Mastery runs from 1 to 10 per character. XP comes from rooms, acts, contracts and winning, so a lost run still pays.
 Levels 3 and 7 open a second and third starting deck, level 5 a side-grade, the rest pay markers. The Gunslinger's
-Pinochle Deck and the Cheat's Shaved Deck come from contracts.
+Pinochle Deck, the Cheat's Shaved Deck, the Undertaker's Potter's Field and the Daughter's Dowry come from contracts.
 
-## Contracts: 44
+## Contracts: 48
 Specific goals checked against what happened in the run. Each unlocks one named thing: a vice, event, foil, sidearm,
-character, deck or drink, and pays markers. Count the Room, Three of a Colour, Five Aces and Walk Out are up from the
-first run. The other 40 are posted in order, roughly easiest first: three at once, then one per run sat through up to
+character, deck or drink, and pays markers. Count the Room, Three of a Colour, Five Aces, Plots Sold, Old Money and Walk
+Out are up from the first run. The other 42 are posted in order, roughly easiest first: three at once, then one per run sat through up to
 12, then one every other run. Only posted contracts can be completed. Three are pinned.
 
 No contract depends on which boss of an act the seed brings.
@@ -49,7 +50,7 @@ Some fight rooms ask for more than clearing: **Hold** (stand in the spotlight, w
 **Hunt** (kill the marked croupier), **Debt** (survive a count that only runs while time does). The map names them.
 
 ## Not built yet
-Ideas, not promises: more characters (Undertaker, Clockmaker, Twins, Dealer's Daughter); more rooms (Stage, Counting
+Ideas, not promises: more characters (Clockmaker, Twins); more rooms (Stage, Counting
 Room, Chapel, Cellar) and bonuses for neighbouring rooms; alternate acts with their own tables and hazards (of those,
 only the second bosses exist: the Pilot in act 1 and the Bookmaker in act 2, picked by the seed); a Heist objective.
 

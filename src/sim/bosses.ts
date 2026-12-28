@@ -3,7 +3,7 @@
 import type { BossKind, Bullet, Enemy, HandType, HouseRule, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
 import { chance, hashSeed, int, pick, range } from '../shared/rng';
 import type { CombatApi } from './api';
-import { AI, BOSS, BOSS_STATS, SCALE, WAVES, bulletScale, tempo } from './enemyConfig';
+import { AI, BEYOND, BOSS, BOSS_STATS, ENDLESS, SCALE, WAVES, bulletScale, tempo } from './enemyConfig';
 import { segmentDistSq } from './collide';
 
 const TAU = Math.PI * 2;
@@ -420,12 +420,21 @@ const BANNABLE: readonly { h: HandType; name: string }[] = [
   { h: 'three', name: 'Three of a Kind' }, { h: 'straight', name: 'Straight' }, { h: 'flush', name: 'Flush' },
 ];
 
-function setRule(w: World, rule: HouseRule | null): void {
+export function setRule(w: World, rule: HouseRule | null): void {
   if (!rule && !w.rule) return;
   w.rule = rule;
   w.events.push({ t: 'rule', rule });
 }
-export const clearRule = (w: World): void => setRule(w, null);
+/** The suit that House colours takes out of this room, if that law is in force. */
+export function lawRule(run: World['run']): HouseRule | null {
+  if (!run.laws.includes('colours')) return null;
+  const { s, name } = pick({ rng: hashSeed(`${run.seed}:${run.act}:${run.beyond?.floor ?? 0}:${run.nodeId}:colours`) }, SUITS);
+  // Never runs out: it is the room's rule, not one of the boss's.
+  return { id: `law-${s}`, name: `${name} are banned`, text: `House colours: ${name} do not score here.`, t: Number.MAX_SAFE_INTEGER, bannedSuit: s };
+}
+export const clearRule = (w: World): void => setRule(w, lawRule(w.run));
+/** A House Rule is up (the table may be showing something else). */
+const banning = (w: World): boolean => !!(w.rule?.bannedSuit || w.rule?.bannedHand);
 
 function imposeRule(w: World, e: Enemy): void {
   const t = BOSS.rule.duration;
@@ -586,12 +595,86 @@ const BOOKMAKER: Record<string, Pattern> = {
   },
 };
 
+/**
+ * The man who built the place. Two hands sweep opposite ways, his interest closes round wherever you are, and his
+ * gold shot keeps its own time: it is the one thing in the House that does not wait for you.
+ */
+const FOUNDER: Record<string, Pattern> = {
+  hands: {
+    name: 'founder:hands', windup: 1, fire: 3.2,
+    // Both hands start well to one side of the player.
+    prepare: ({ w, e }) => {
+      e.data.turn = chance(w, 0.5) ? 1 : -1;
+      e.angle = angleTo(e, target(w)) + e.data.turn * 1.2;
+    },
+    tick: ({ w, api, e }) => volleys(e, 0.11, 28, (k) => {
+      shoot(w, api, e.x, e.y, e.angle + k * 0.085 * e.data.turn!, 230, 'shard');
+      shoot(w, api, e.x, e.y, e.angle + Math.PI - k * 0.06 * e.data.turn!, 165, 'card', 8);
+      if (phase(e) > 1 && k % 2) shoot(w, api, e.x, e.y, e.angle + Math.PI / 2 + k * 0.085 * e.data.turn!, 195, 'pellet');
+    }),
+  },
+  interest: {
+    name: 'founder:interest', windup: 1.1, fire: 3.2,
+    start: ({ w, e }) => {
+      e.data.gapAt = range(w, 0, TAU);
+      e.data.launched = 0;
+    },
+    tick: (c) => {
+      const { w, api, e } = c;
+      const count = 2 + Math.min(phase(e), 1);
+      const every = 1.1;
+      volleys(e, every, count, (k) => {
+        const at = { x: w.player.x, y: w.player.y };
+        e.data.tx = at.x;
+        e.data.ty = at.y;
+        const gap = e.data.gapAt! + k * 2.2;
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * TAU;
+          if (Math.abs(Math.atan2(Math.sin(a - gap), Math.cos(a - gap))) < 0.6) continue;
+          const x = at.x + Math.cos(a) * 240;
+          const y = at.y + Math.sin(a) * 240;
+          if (x < 8 || y < 8 || x > w.arena.w - 8 || y > w.arena.h - 8) continue;
+          hang(e, shoot(w, api, x, y, a + Math.PI, 0, 'card', 8, 5));
+        }
+        w.events.push({ t: 'telegraph', x: at.x, y: at.y, kind: 'collect' });
+      });
+      if (e.data.launched! < count && e.data.clock! >= e.data.launched! * every + 0.65) {
+        launch(w, e, (b) => Math.atan2(e.data.ty! - b.y, e.data.tx! - b.x), 130);
+        e.data.launched!++;
+      }
+    },
+  },
+  collect: {
+    name: 'founder:collect', windup: 0.8, fire: 2.2,
+    tick: ({ w, api, e }) => volleys(e, 0.45, 4 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 235) : aimed(w, e), 5 + (k % 2) * 2, 0.13, 235)),
+  },
+  watch: {
+    name: 'founder:watch', windup: 1.2, fire: 0.4,
+    start: ({ w, api, e }) => {
+      const t = BEYOND.watch;
+      for (let i = 0; i < t.count + phase(e) - 1; i++) {
+        const b = shoot(w, api, e.x, e.y, angleTo(e, w.player) + (i - (t.count + phase(e) - 2) / 2) * 0.7, t.speed, 'slug', t.r, t.life);
+        b.own = true;
+      }
+      if (!banning(w)) setRule(w, { id: 'obj:watch', name: 'His own time', text: 'The gold shot moves whether you do or not.', t: 0 });
+    },
+  },
+  edict: { name: 'founder:edict', windup: 1.2, fire: 0.4, start: ({ w, e }) => imposeRule(w, e) },
+  summon: {
+    name: 'founder:summon', windup: 1, fire: 0.4,
+    start: ({ w, api, e }) => {
+      for (let i = 0; i < 2 + phase(e) && living(w) <= BOSS.maxAdds; i++) spawnAdd(w, api, i ? 'chip' : 'collector', 16, e, i ? [] : ['swift']);
+    },
+  },
+};
+
 const DEALER_DECK = [['fan', 'rings', 'dealt'], ['fan', 'rings', 'dealt', 'riffle', 'summon'], ['fan', 'rings', 'dealt', 'riffle', 'summon']];
 const HOUSE_DECK = [['roulette', 'shuffle', 'wall'], ['roulette', 'shuffle', 'wall', 'grid', 'summon'], ['roulette', 'wall', 'grid', 'jackpot', 'summon']];
-const DECKS: Record<BossKind, Record<string, Pattern>> = { dealer: DEALER, pilot: PILOT, snakeEyes: DIE, bookmaker: BOOKMAKER, house: HOUSE };
+const FOUNDER_DECK = [['hands', 'interest', 'collect'], ['hands', 'interest', 'collect', 'watch', 'summon'], ['hands', 'interest', 'watch', 'edict', 'summon', 'collect']];
+const DECKS: Record<BossKind, Record<string, Pattern>> = { dealer: DEALER, pilot: PILOT, snakeEyes: DIE, bookmaker: BOOKMAKER, house: HOUSE, founder: FOUNDER };
 const patterns = (e: Enemy): Record<string, Pattern> => DECKS[e.kind as BossKind];
 /** Every pattern is in play from the first phase for a boss without its own running order. */
-const ORDERS: Partial<Record<BossKind, readonly (readonly string[])[]>> = { dealer: DEALER_DECK, house: HOUSE_DECK };
+const ORDERS: Partial<Record<BossKind, readonly (readonly string[])[]>> = { dealer: DEALER_DECK, house: HOUSE_DECK, founder: FOUNDER_DECK };
 
 // ---------- Behaviour ----------
 
@@ -602,7 +685,12 @@ export function hasSecondBoss(run: Pick<World['run'], 'seed' | 'act'>): boolean 
   return BOSS.alternates && run.act < 3 && chance({ rng: hashSeed(`${run.seed}:${run.act}:boss`) }, BOSS.alternate.chance);
 }
 
-export const bossFor = (run: Pick<World['run'], 'seed' | 'act'>): BossKind => BOSSES[run.act - 1]![hasSecondBoss(run) ? 1 : 0];
+export function bossFor(run: Pick<World['run'], 'seed' | 'act' | 'beyond'>): BossKind {
+  if (run.beyond?.mode === 'upstairs') return 'founder';
+  // A fixed round, begun wherever the seed says.
+  if (run.beyond?.mode === 'endless') return ENDLESS.bosses[((hashSeed(run.seed) >>> 0) + run.beyond.floor) % ENDLESS.bosses.length]!;
+  return BOSSES[run.act - 1]![hasSecondBoss(run) ? 1 : 0];
+}
 
 export const isBoss = (kind: Enemy['kind']): kind is BossKind => kind in DECKS;
 
@@ -610,7 +698,10 @@ export function initBoss(w: World, e: Enemy): void {
   const s = BOSS_STATS[e.kind as BossKind];
   e.boss = true;
   e.r = s.r;
-  e.maxHp = e.hp = Math.round(s.hp * (1 + SCALE.hpPerStake * w.run.stake));
+  const endless = w.run.beyond?.mode === 'endless' ? w.run.beyond.floor : null;
+  // Split between the two dice where there are two.
+  const hp = endless === null ? s.hp : ENDLESS.bossHp * ENDLESS.bossGrowth ** endless / (e.kind === 'snakeEyes' ? 2 : 1);
+  e.maxHp = e.hp = Math.round(hp * (1 + SCALE.hpPerStake * w.run.stake));
   e.data.phase = 0;
   e.data.ruleCd = 7;
   // Split between the two dice.
@@ -622,7 +713,7 @@ export function bossDeath(w: World, api: CombatApi, e: Enemy): void {
   const other = w.enemies.some((o) => o !== e && o.boss && !o.dead);
   if (other) return;
   api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
-  if (e.kind === 'house') clearRule(w);
+  if (e.kind === 'house' || e.kind === 'founder') clearRule(w);
 }
 
 const partnerOf = (w: World, e: Enemy): Enemy | undefined => w.enemies.find((o) => o.id === e.data.partner && !o.dead);
@@ -651,7 +742,7 @@ const patternOf = (e: Enemy): Pattern => Object.values(patterns(e))[e.data.patte
 
 function choose(c: Ctx): void {
   const { w, e } = c;
-  if (e.kind === 'house' && !w.rule && e.data.ruleCd! <= 0) return begin(c, 'edict');
+  if (e.kind === 'house' && !banning(w) && e.data.ruleCd! <= 0) return begin(c, 'edict');
   const ids = Object.keys(patterns(e));
   const deck = ORDERS[e.kind as BossKind]?.[phase(e)] ?? ids;
   const fresh = deck.filter((id) => ids.indexOf(id) !== e.data.pattern);
@@ -690,7 +781,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   if (e.state === 'spawn') enter(e, 'idle', BOSS.introIdle);
 
   if (e.kind === 'house') {
-    if (w.rule) {
+    if (w.rule && banning(w)) {
       e.data.ruleT = (e.data.ruleT ?? w.rule.t) - dt;
       w.rule.t = Math.max(0, e.data.ruleT);
       if (e.data.ruleT <= 0) {

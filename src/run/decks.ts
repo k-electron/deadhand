@@ -50,6 +50,22 @@ export const EXTRA_DECKS: Record<CharacterId, readonly Deck[]> = {
     d('shaved', 'Shaved Deck', '7s to Aces, 7s Wild. Nothing small left. Draws slower, 1 less health.',
       () => pack(SUITS, span(7, 14), (rank) => (rank === 7 ? 'wild' : null)), -1, { drawInterval: 0.25 }),
   ],
+  undertaker: [
+    d('boneyard', 'Bone Yard', '2s to 8s, twice over. Small hands in great number. 1 more health.',
+      () => pack([...SUITS, ...SUITS], span(2, 8)), 1),
+    d('coffin', 'Coffin Nails', '8s to Aces. Every hand lands harder. 1 less health.',
+      () => pack(SUITS, span(8, 14)), -1),
+    d('potters', 'Potter’s Field', 'Spades and Clubs only, two of each. 1 fewer discard.',
+      () => pack(['S', 'C', 'S', 'C'], span(2, 14)), 0, { discards: -1 }),
+  ],
+  heiress: [
+    d('heirloom', 'Heirlooms', '6s to Aces, every Diamond Gilded. Nothing small to inherit.',
+      () => pack(SUITS, span(6, 14), (_, suit) => (suit === 'D' ? 'gilded' : null))),
+    d('allowance', 'The Allowance', 'Two of every Diamond, all Gilded, and no Clubs. 1 fewer discard.',
+      () => pack(['D', 'D', 'H', 'S'], span(2, 14), (_, suit) => (suit === 'D' ? 'gilded' : null)), 0, { discards: -1 }),
+    d('dowry', 'The Dowry', 'Aces and face cards Gilded, whatever the suit. Draws slower.',
+      () => pack(SUITS, span(2, 14), (rank) => (rank >= 11 ? 'gilded' : null)), 0, { drawInterval: 0.1 }),
+  ],
 };
 
 export function standardDeck(character: CharacterId): Deck {
@@ -64,4 +80,6 @@ export const SIDEGRADES: Record<CharacterId, { name: string; desc: string; hp: n
   counter: { name: 'Read the Shoe', desc: 'Shows your next 3 cards. 1 fewer discard.', hp: 0, mods: { discards: -1 } },
   widow: { name: 'Black Veil', desc: 'All damage up 15%, and standing still stops the clock. 1 less health.', hp: -1, mods: { idleTime: -0.04, damageMult: 0.15 } },
   cheat: { name: 'Extra Sleeve', desc: 'Holds 1 card more. 1 less health.', hp: -1, mods: { handSize: 1 } },
+  undertaker: { name: 'Wide Grave', desc: 'Holds 2 cards more. 1 less health.', hp: -1, mods: { handSize: 2 } },
+  heiress: { name: 'Cut Off', desc: 'Gold is worth a third more. 1 less health.', hp: -1, mods: { goldMult: 1 / 3 } },
 };

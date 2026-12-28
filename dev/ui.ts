@@ -169,6 +169,8 @@ const game: GameController = {
   startRun(o) { note(`startRun ${JSON.stringify(o)}`); run.value = runApi.newRun({ ...o, seed: o.seed ?? 'HARNESS', daily: !!o.daily, meta: meta.value }); rev.value++; show({ id: 'map' }); },
   continueRun() { show({ id: 'map' }); },
   abandonRun() { paused.value = false; show({ id: 'end', won: false, markers: 9, unlocked: [], done: [] }); },
+  climb() { show({ id: 'map' }); },
+  chooseLaw() { rev.value++; },
   chooseNode(id) { note(`chooseNode ${id}`); startCombat(); },
   takeReward(i) { note(`takeReward ${i}`); show({ id: 'map' }); },
   leave() { note('leave'); show({ id: 'map' }); },

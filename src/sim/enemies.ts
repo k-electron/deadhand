@@ -1,7 +1,7 @@
 import type { BossKind, Enemy, EnemyKind, Vec, World } from '../shared/types';
 import { chance, int, random, range } from '../shared/rng';
 import type { CombatApi, EnemyModule } from './api';
-import { AI, ENEMY_STATS, OBJECTIVES, WAVES, attackSlots, hpScale, tempo, windupStretch, type AttackGroup } from './enemyConfig';
+import { AI, DOOR, ENEMY_STATS, OBJECTIVES, WAVES, attackSlots, hpScale, tempo, windupStretch, type AttackGroup } from './enemyConfig';
 import {
   angleTo, bossDeath, clamp, dist, enter, fan, initBoss, isBoss, keepInside, lead, living, queueBlast, ring, shoot, spawnPoint, steer,
   stop, target, telegraph, updateBoss,
@@ -26,6 +26,7 @@ export const ENEMY_INFO: Record<EnemyKind | BossKind, { name: string; hint: stri
   snakeEyes: { name: 'Snake Eyes', hint: 'Each face is an attack. Double ones is the worst roll.' },
   bookmaker: { name: 'The Bookmaker', hint: 'Every lane fills but one. Find it, then watch for his charge.' },
   house: { name: 'The House', hint: 'Writes the rules as it goes. Find the doorway in every wall.' },
+  founder: { name: 'The Founder', hint: 'Two hands sweep the room, his interest closes on you, and his gold shot keeps its own time.' },
 };
 
 
@@ -570,7 +571,8 @@ export const enemies: EnemyModule = {
     const s = ENEMY_STATS[e.kind];
     e.elite ||= e.affixes.length > 0;
     e.r = Math.round(s.r * (e.elite ? AI.elite.r : 1));
-    e.maxHp = e.hp = Math.round(s.hp * hpScale(w.depth, w.run.stake) * (e.elite ? AI.elite.hp[w.run.act - 1]! : 1));
+    const depth = w.marked ? w.depth - DOOR.shift[w.run.act - 1]! + DOOR.hpShift : w.depth;
+    e.maxHp = e.hp = Math.round(s.hp * hpScale(depth, w.run.stake) * (e.elite ? AI.elite.hp[w.run.act - 1]! : 1));
     const a = random(w) * Math.PI * 2;
     e.data.ox = Math.cos(a) * AI.chaseOffset;
     e.data.oy = Math.sin(a) * AI.chaseOffset;

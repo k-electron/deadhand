@@ -5,6 +5,8 @@ import type { RunState } from '../../shared/types';
 import { characterById } from '../../run/characters';
 import { contractById } from '../../run/contracts';
 import { LEVEL_XP, MAX_LEVEL } from '../../run/mastery';
+import { ACES } from '../../run/run';
+import './late.css';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { Button, Screen, ViceBar } from '../widgets';
@@ -40,8 +42,35 @@ function causeOfDeath({ killedBy }: RunState): string | null {
 /** How far up the tower the run got, in words. */
 function reached(run: RunState): string {
   const room = run.visited.length;
+  if (run.beyond) {
+    if (run.beyond.mode === 'endless') return `Floor ${run.beyond.floor + 1}, ${run.beyond.floor} cleared`;
+    return room === 0 ? 'The House, then the stairs' : `Upstairs, room ${room} of ${run.map.rows}`;
+  }
   if (room === 0) return `Act ${run.act} of 3, before the first room`;
   return room >= run.map.rows ? `Act ${run.act} of 3, the boss` : `Act ${run.act} of 3, room ${room} of ${run.map.rows}`;
+}
+
+function wonStory(screen: Extract<ScreenState, { id: 'end' }>, run: RunState | null): string {
+  if (screen.won) {
+    if (run && run.aces.length >= ACES) return 'Soul returned. Three Aces in your pocket, and behind the counter there is a stair nobody mentioned.';
+    if (run?.weekly) return `Soul returned, slightly used. This week’s table is beaten: ${clock(run.stats.worldTime)} in fights.`;
+    const held = run ? ` The stairs stayed shut: ${run.aces.length} of ${ACES} Aces.` : '';
+    return `Soul returned, slightly used. Do not sit down again.${held}`;
+  }
+  if (run?.beyond?.mode === 'endless') return `You had already walked out, and sat back down for ${run.beyond.floor} more ${run.beyond.floor === 1 ? 'floor' : 'floors'}. The table remembers that.`;
+  return run?.beyond ? 'You had already walked out. You came back up. The House has a long memory for that.' : 'Your marker is still on the table. It can be bought down.';
+}
+
+/** What the three downstairs get when the man upstairs is done. */
+function Ending() {
+  return (
+    <div class="ending">
+      <p class="story">The old man winds it once more, and it does not go. Somewhere below, a clock strikes for the first time in this building.</p>
+      <p class="story">The Clerk rules a line under the last page and finds, for once, that it balances.</p>
+      <p class="story">Mags pours the Founder’s tab out on the floor and calls it paid.</p>
+      <p class="story">Ott turns the watch over, checks his own work on it, and keeps it against the bill.</p>
+    </div>
+  );
 }
 
 export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> }) {
@@ -49,8 +78,10 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
   const run = game.run.value;
   const s = run?.stats;
   const killer = !screen.won && run ? causeOfDeath(run) : null;
+  // The fourth floor cleared: the true ending.
+  const ended = screen.won && !screen.stairs && run?.beyond?.mode === 'upstairs';
   const rows: [string, string | number][] = run && s ? [
-    ['Reached', screen.won ? 'All three acts' : reached(run)],
+    ['Reached', ended ? 'The top of the House' : screen.won ? 'All three acts' : reached(run)],
     ...(screen.won ? [] : [['Killed by', killer ?? 'You walked away']] as [string, string][]),
     ['Best hand', bestHandPlayed(run)],
     ['Favourite hand', favourite(run)],
@@ -63,13 +94,13 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
     ['Your time', clock(s.realTime)],
     ['Seed', run.seed],
   ] : [];
-  const again = (): void => { if (run) game.startRun({ character: run.character, stake: run.stake }); };
+  const again = (): void => { if (run) game.startRun({ character: run.character, stake: run.stake, weekly: !!run.weekly }); };
 
   return (
     <Screen name={screen.won ? 'end won' : 'end lost'}>
       <div class="obituary">
-        <h1><Cut text={screen.won ? 'You walked out' : 'The House keeps you'} /></h1>
-        <p class="story">{screen.won ? 'Soul returned, slightly used. Do not sit down again.' : 'Your marker is still on the table. It can be bought down.'}</p>
+        <h1><Cut text={ended ? 'The watch stops' : screen.won ? 'You walked out' : run?.beyond ? 'The stairs keep you' : 'The House keeps you'} /></h1>
+        {ended ? <Ending /> : <p class="story">{wonStory(screen, run)}</p>}
         <div class="sheet receipt">
           {s && (
             <div class="headline-stat">
@@ -108,7 +139,8 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
           </div>
         </div>
         <div class="end-actions">
-          <Button kind="primary" class="big" autofocus onClick={again}><Cut text="Play again" /></Button>
+          {screen.stairs && <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text={run && run.aces.length >= ACES ? 'To the stairs' : 'Keep playing'} /></Button>}
+          <Button kind={screen.stairs ? undefined : 'primary'} class="big" autofocus={!screen.stairs} onClick={again}><Cut text="Play again" /></Button>
           <Button onClick={() => game.goto('setup')}>Change character</Button>
           <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
           <Button onClick={() => game.goto('title')}>Title</Button>

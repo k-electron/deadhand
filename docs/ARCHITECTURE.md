@@ -14,14 +14,17 @@ Strict one-way flow: `shared` <- `sim` / `run` <- `game` -> `render`, `ui`, `aud
 | `src/run/vices.ts` | relics | `VICES: ViceDef[]`, `viceById(id)` |
 | `src/run/run.ts` (+ `map.ts`, `rewards.ts`, `shop.ts`, `events.ts`, `rest.ts`, `characters.ts`, `stakes.ts`, `perks.ts`, `stats.ts`) | run flow | see below |
 | `src/run/sidearms.ts`, `decks.ts`, `bar.ts` | what a run can bring: data tables | `SIDEARMS`, `EXTRA_DECKS`, `SIDEGRADES`, `DRINKS`, `GRIPS`, `ROOMS`, `served(meta)`, `restoreRoom` |
-| `src/run/contracts.ts` | the 44 contracts and what they unlock | `CONTRACTS`, `posted(meta)`, `judge(facts)`, `lockedFor(meta)`, `pinned`, `togglePin` |
+| `src/run/contracts.ts` | the 48 contracts and what they unlock | `CONTRACTS`, `posted(meta)`, `judge(facts)`, `lockedFor(meta)`, `pinned`, `togglePin` |
 | `src/run/tracker.ts` | facts about one room, read by contracts | `newRoom(w)`, `trackRoom(room, w, events)`, `closeRoom(room, w)` |
 | `src/run/mastery.ts`, `story.ts` | character levels; who says what in the Parlour | `addMastery`, `ownsDeck`, `ownsSidegrade`; `nextLine`, `hear` |
+| `src/run/laws.ts`, `weekly.ts` | House Laws of the endless floors; the week's seed, character and law | `LAWS`, `lawById`, `lawChoices`; `weekOf`, `weeklyTable` |
 | `src/run/save.ts` | persistence | `loadMeta, saveMeta, loadRun, saveRun, clearRun, loadSession, saveSession, claimRun, ownsRun, loadSettings, saveSettings` (take a `Storage`-like, tolerate corrupt data) |
 | `src/render/` | Pixi scene | `createRenderer(host: HTMLElement, settings) -> Promise<GameRenderer>` |
 | `src/audio/` | WebAudio synth | `createAudio(settings) -> GameAudio` |
 | `src/ui/` | Preact screens and HUD | `mountUi(el, game: GameController)` |
 | `src/game/` | controller, input, loop | `GameController` |
+| `src/game/bindings.ts` | named actions and what is bound to them; one-handed presets. Pure: storage is handed in | `ACTIONS`, `Controls`, `loadControls`, `saveControls`, `unbound` |
+| `src/game/pad.ts` | raw `Gamepad` snapshots into presses and sticks, with dead zones. No DOM | `PadReader`, `radialDeadzone` |
 
 ## Time
 `step(world, input, realDt)`: the player moves in **real** time; everything else advances by `dt = realDt * world.timeScale`.
@@ -30,11 +33,13 @@ skipped while `hitstop > 0`. Substep if dt > 1/60. The controller clamps realDt 
 
 ## Run API (`src/run/run.ts`)
 ```ts
-newRun(o: { character; stake; seed; daily; meta: MetaState; sidearm?; deckId?; sidegrade? }): RunState
+newRun(o: { character; stake; seed; daily; meta: MetaState; sidearm?; deckId?; sidegrade?; week? }): RunState
                                               // unowned choices fall back; no drink or grip on a daily
 playerStats(run): PlayerStats                 // BASE_STATS + run.mods + vice stats hooks
 reachable(run): number[]                      // node ids the player may choose now
-enterNode(run, nodeId): MapNode
+enterNode(run, nodeId, door?): MapNode       // door: open the marked door beside it
+markedDoors(run): number[]                    // fixed by seed and map
+canGoUpstairs(run); openStairs(run); climb(run, 'upstairs' | 'endless'); chooseLaw(run, id)
 rollRewards(run, node): { gold: number; choices: Offer[] }   // 3 choices, none after a boss-less treasure edge case
 applyOffer(run, offer): { ok: boolean; reason?: string }     // reason when vice slots are full, etc.
 describeOffer(run, offer): { title: string; text: string; icon: string; rarity?: Rarity }
@@ -52,23 +57,29 @@ All mutate `run` in place and draw from `run.rng`, so a seed replays exactly.
 A contract is a goal, a target and a `value(facts)`. Facts are the career (`meta`), the run, the room just fought and how
 the run ended. The controller judges after every frame with events, when a room is booked, on every other change to a run,
 and once more in `settle`. A contract earned mid-fight is also written into the stored run, so a reload keeps it.
-`posted(meta)` is the board: four are up from the start, the rest arrive as runs are sat through.
+`posted(meta)` is the board: six are up from the start, the rest arrive as runs are sat through.
 
-## Saves (version 2)
+## Saves (version 3)
+Version 3 adds the run's door, Aces, floors past the House, House Laws and week, and the career's upstairs wins, endless
+best and weekly bests. Version 1 and 2 saves upgrade on load (`tests/migrate.test.ts`, with a version 2 save made by the
+version 2 code).
+
 | Key | Holds |
 |---|---|
 | `deadhand.meta`, `deadhand.run` | the career and the run in progress |
 | `deadhand.meta.bak`, `deadhand.run.bak` | second copies, read only when the first is there but unreadable |
 | `deadhand.career` | the fields version 1 does not know, so an old tab writing `meta` cannot erase them |
-| `deadhand.meta.v1` | the career as it was before the upgrade |
+| `deadhand.meta.v1`, `deadhand.meta.v2` | the career as it was before each upgrade |
 | `deadhand.screen`, `deadhand.tab` | where a reload lands; which tab may write the run |
+| `deadhand.controls` | key and pad bindings, stick dead zone, swapped sticks (`src/game/bindings.ts`); not versioned: anything missing or unusable falls back to the default for that action |
+| `deadhand.access` | text size and thumb side (`src/ui/comfort.tsx`); unreadable values fall back to the defaults |
 
 A save from a newer version is read but never overwritten. If the browser refuses storage, `main.ts` keeps the game in
 memory and the title screen says so.
 
 ## Tools
-`scripts/bot.ts` plays whole runs (balance by character and stake). `scripts/loadouts.ts` fights single rooms with every
-sidearm, deck, side-grade, drink and grip (`--mode check`, `balance`, `gun`, `peaks`, `replay`). `scripts/e2e.cjs` drives a build.
+`scripts/bot.ts` plays whole runs (balance by character and stake; `--doors`, `--climb`, `--endless`, `--week`). `scripts/loadouts.ts` fights single rooms with every
+sidearm, deck, side-grade, drink, grip and vice (`--mode check`, `balance`, `gun`, `peaks`, `replay`). `scripts/e2e.cjs` drives a build.
 
 ## Renderer / audio / UI interfaces
 Defined in `src/game/contracts.ts`.

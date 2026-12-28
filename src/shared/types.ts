@@ -32,7 +32,7 @@ export interface HandScore {
 
 // ---------- Run (everything that survives between rooms) ----------
 
-export type CharacterId = 'gunslinger' | 'counter' | 'widow' | 'cheat';
+export type CharacterId = 'gunslinger' | 'counter' | 'widow' | 'cheat' | 'undertaker' | 'heiress';
 export type SidearmId = 'peacemaker' | 'sawedoff' | 'derringer' | 'rifle' | 'twins' | 'letter';
 export type VoucherId = string;
 export interface OwnedVice { id: string; /** Free counter for vices that grow. */ n: number }
@@ -47,8 +47,32 @@ export type NodeKind = 'fight' | 'elite' | 'shop' | 'rest' | 'event' | 'treasure
 export interface MapNode { id: number; row: number; col: number; kind: NodeKind; next: number[] }
 export interface ActMap { act: 1 | 2 | 3; rows: number; nodes: MapNode[] }
 
+/** What a run does once the House has fallen. */
+export interface Beyond {
+  /** `stairs`: the choice is still to be made. */
+  mode: 'stairs' | 'upstairs' | 'endless';
+  /** Floors cleared past the House. */
+  floor: number;
+  /** Endless play: a law has to be picked before the floor can be walked. */
+  choosing: boolean;
+  /** What was booked when the House fell, so nothing is paid twice. */
+  counted: { rooms: number; kills: number; flushes: number; clean: number; dealer: number; contracts: number };
+}
+
+export type LawId = 'restless' | 'short' | 'onecut' | 'company' | 'lastwords' | 'colours' | 'double';
+
 export interface RunState {
-  version: 2;
+  version: 3;
+  /** The marked door open right now: the node being fought behind it, or null. */
+  door: number | null;
+  /** Acts whose marked door has been won. All of `ACE_ACTS` open the fourth floor. */
+  aces: number[];
+  /** Null until the House falls on this run and the run goes on. */
+  beyond: Beyond | null;
+  /** House laws in force. */
+  laws: LawId[];
+  /** The week this run is playing the weekly table of, or null. */
+  weekly: string | null;
   sidearm: SidearmId;
   /** Starting deck chosen for the character; 'standard' is the character's own. */
   deckId: string;
@@ -139,7 +163,7 @@ export interface Vec { x: number; y: number }
 export type EnemyKind =
   | 'chip' | 'die' | 'croupier' | 'cherry' | 'bouncer' | 'cutpurse' | 'shark'
   | 'roulette' | 'shill' | 'collector' | 'ante' | 'cooler';
-export type BossKind = 'dealer' | 'pilot' | 'snakeEyes' | 'bookmaker' | 'house';
+export type BossKind = 'dealer' | 'pilot' | 'snakeEyes' | 'bookmaker' | 'house' | 'founder';
 export type Affix = 'swift' | 'armoured' | 'splitting' | 'vampiric' | 'volatile';
 
 export interface Enemy extends Vec {
@@ -177,6 +201,8 @@ export interface Bullet extends Vec {
   kind: 'pellet' | 'card' | 'shard' | 'slug';
   life: number; angle: number; spin: number;
   damage: number; dead: boolean;
+  /** Keeps its own time: it moves in real seconds, whether or not the player does. */
+  own?: boolean;
 }
 
 /** Player projectiles. */
@@ -258,7 +284,9 @@ export interface World {
   hitstop: number;
   arena: { w: number; h: number };
   kind: NodeKind;
-  /** 1.. for difficulty: (act - 1) * 7 + row + 1. */
+  /** This fight is behind a marked door. */
+  marked?: boolean;
+  /** 1.. for difficulty: (act - 1) * 7 + row + 1, plus a marked door's shift. */
   depth: number;
   obstacles: Obstacle[];
   player: PlayerState;
@@ -333,13 +361,16 @@ export interface RunRecord {
   act: number; rooms: number; bestHit: number; seed: string;
   /** Enemy or boss kind that ended it, or null for a win or a walk-out. */
   killer: EnemyKind | BossKind | null;
+  /** Rooms won past the House, when the run went on. */
+  beyond?: number;
+  weekly?: boolean;
 }
 
 /** What was picked at setup last, offered again next time. */
 export interface Loadout { character: CharacterId; sidearm: SidearmId; deckId: string; sidegrade: boolean }
 
 export interface MetaState {
-  version: 2;
+  version: 3;
   /** Reward keys the player owns: `vice:id`, `sidearm:id`, `foil:id`, `event:id`, `deck:id`, `drink:id`. */
   unlocked: string[];
   /** Completed contract ids. */
@@ -369,6 +400,12 @@ export interface MetaState {
   runs: number; wins: number; bestAct: number; bestHit: number;
   /** UTC date -> best rooms cleared. */
   daily: Record<string, number>;
+  /** Week (YYYY-Www) -> best showing at that week's table. */
+  weekly: Record<string, { won: boolean; rooms: number; seconds: number }>;
+  /** Times the fourth floor has been cleared. */
+  upstairs: number;
+  /** Deepest floor past the House reached in endless play, per character. */
+  endless: Partial<Record<CharacterId, number>>;
   tutorialDone: boolean;
 }
 export interface Settings {

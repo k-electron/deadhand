@@ -13,7 +13,7 @@ const deck = (): Card[] =>
     Array.from({ length: 13 }, (_, i) => ({ id: s * 13 + i + 1, rank: (i + 2) as Rank, suit, foil: FOILS[(s * 13 + i) % FOILS.length]! })));
 
 const run = (): RunState => ({
-  version: 2, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [],
+  version: 3, door: null, aces: [], beyond: null, laws: [], weekly: null, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false, drink: null, grip: null, locked: [], tally: {}, done: [],
   seed: 'combat', rng: 1, daily: false, character: 'gunslinger', stake: 0, act: 1,
   map: { act: 1, rows: 6, nodes: [] }, nodeId: null, visited: [], hp: 6, maxHp: 6, blood: 0, gold: 10,
   deck: deck(), nextCardId: 100, vices: [], viceSlots: 6,
