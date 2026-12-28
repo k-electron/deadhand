@@ -419,6 +419,7 @@ function scenes(fresh, touch) {
     ['setup', to('setup')],
     ['map', run()],
     ['fight', enter('fight')],
+    ['paused', `${enter('fight')} d.setPaused(true);`],
     ['defeat', end(false, { markers: 6 })],
   ];
   if (fresh) return first;
@@ -445,7 +446,6 @@ function scenes(fresh, touch) {
     // Only a phone or tablet is offered the home screen.
     ...(touch ? [['install', `${run()} d.goto('title');`, ['Add to home screen']]] : []),
     ['confirm', run(), ['Menu', 'Abandon']],
-    ['paused', `${enter('fight')} d.setPaused(true);`],
     ['reward', reward('r.vices.length = 2;')],
     ['reward-full', reward(''), ['Cutthroat']],
     // The fullest a stall gets: eight tickets, and then one sold and the rest too dear.
@@ -611,6 +611,11 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
         }, label);
         await page.waitForFunction(() => !document.querySelector('.deadhand.guarding'));
         await page.evaluate(() => window.__press.click());
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      }
+      // With a mouse in use the keys get second names ("Click / F"), and everything after must hold those too.
+      if (!touch && screen === 'fight') {
+        await page.mouse.click(width / 2, height / 2);
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       }
       for (const found of await page.evaluate(inspect)) problems.push(`${tag} ${screen}: ${found}`);
