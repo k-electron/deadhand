@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { MasteryGain } from '../run/mastery';
+import type { Lesson, Sheet } from '../tutorial/lesson';
 import type {
   CardPick, CharacterId, EventOutcome, EventView, GameEvent, LawId, MetaState, Offer, RunState, Settings, ShopState, SidearmId, Vec, World,
 } from '../shared/types';
@@ -75,6 +76,16 @@ export interface GameController {
   /** One-off explanations already given, so none is given twice. */
   learned: ReadonlySignal<ReadonlySet<string>>;
   learn(id: string): void;
+
+  /** The practice lesson on the table, or null. It is played on a throwaway run and nothing of it is saved. */
+  practice: ReadonlySignal<Lesson | null>;
+  /** A choice the lesson has stopped the table for. */
+  sheet: ReadonlySignal<Sheet | null>;
+  startPractice(): void;
+  skipStep(): void;
+  takePracticeReward(): void;
+  /** Leaves practice for the title, or with `play` for the real game. */
+  endPractice(play?: boolean): void;
 
   /** Contracts completed by the last thing that happened; replaced, never appended to. */
   unlocks: ReadonlySignal<readonly Unlock[]>;

@@ -3,6 +3,7 @@ import { emptyPress } from '../../game/input';
 import { useUi } from '../context';
 import { emptyHandText } from '../disclose';
 import { useHintMode } from '../hints/prefs';
+import { LessonBar, LessonWords } from '../tutorial/layer';
 import { Toasts, Tutorial, useToasts } from './feed';
 import { Actions, DrawPile, drawState, Hand, Preview, SortButtons } from './hand';
 import { Purse, Vitals, WaveOrBoss } from './status';
@@ -14,6 +15,7 @@ export function Hud() {
   // Someone being coached has the unnamed meters named where they are (see ../hints/hints.css).
   const coached = useHintMode() === 'teach';
   const toasts = useToasts();
+  const lesson = game.practice.value;
   // Whatever opened the fight, or resumed it, must not keep the keyboard.
   const paused = game.paused.value;
   useLayoutEffect(() => {
@@ -35,8 +37,9 @@ export function Hud() {
         <Vitals />
         <div class="hud-centre">
           <WaveOrBoss />
+          {lesson && <LessonBar />}
           <Toasts list={toasts.list} />
-          <Tutorial />
+          {lesson ? <LessonWords /> : <Tutorial />}
         </div>
         <Purse />
       </div>

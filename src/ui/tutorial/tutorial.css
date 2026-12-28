@@ -1,0 +1,57 @@
+/* ---------- The offer on the title ---------- */
+
+.deadhand .menu .btn.learn { border-color: var(--red-deep); background: var(--bone-2); }
+/* Three along the row where two stood: the menu grows no taller for a player who has played. */
+.deadhand .menu-row.three { flex-wrap: nowrap; gap: 6px; }
+.deadhand .menu-row.three .btn { flex: 1 1 0; min-width: 0; padding-inline: 4px; font-size: 13px; line-height: 1.15; }
+@media (max-height: 560px) and (min-width: 761px) {
+  .deadhand .menu { padding: 10px; gap: 6px; }
+  .deadhand .menu .btn.big { padding-block: 5px; }
+}
+
+/* A phone with a notch has that much less room for the one more button: the name gives it up. */
+@media (max-width: 760px) {
+  .deadhand .screen-title .wordmark { font-size: min(82px, 8.6vh); }
+  .deadhand .screen-title .poster { gap: 14px; }
+}
+
+/* ---------- Practice, over the fight ---------- */
+
+.deadhand .lesson-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; }
+.deadhand .lesson-bar > span { font-size: 11px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-dim); white-space: nowrap; }
+.deadhand .hud .lesson-bar .btn { min-height: 32px; padding: 4px 12px; font-size: 13px; background: rgb(20 12 14 / .8); }
+.deadhand.touch .hud .lesson-bar .btn { min-height: 44px; }
+.deadhand .hud .lesson-bar .btn.urge { border-color: var(--gold); color: var(--gold); animation: dh-ring 1.1s ease-in-out infinite; }
+.deadhand .lesson-stuck { padding: 3px 10px; background: rgb(20 12 14 / .88); font-size: 13px; font-weight: 750; }
+
+.deadhand .lesson-words { display: contents; }
+.deadhand .lesson-words[data-nudge="1"] .coach, .deadhand .lesson-words[data-nudge="2"] .coach { border-width: 3px; animation: lesson-call 1.1s ease-in-out infinite; }
+/* A glow, not a swell: words at the edge of a phone must not grow off it. */
+@keyframes lesson-call { 50% { box-shadow: 0 0 0 5px rgb(232 178 58 / .55); } }
+
+.deadhand .hud .lesson-spot { position: absolute; left: 0; top: 0; z-index: 1; box-sizing: border-box; border: 4px solid var(--gold); border-radius: 50%; box-shadow: 0 0 0 2px rgb(20 12 14 / .8), inset 0 0 14px var(--gold); pointer-events: none; animation: dh-ring 1.1s ease-in-out infinite; }
+.deadhand .hud .lesson-spot[hidden] { display: none; }
+
+.deadhand.rm :is(.lesson-words .coach, .lesson-spot, .lesson-bar .btn.urge) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .deadhand :is(.lesson-words .coach, .lesson-spot, .lesson-bar .btn.urge) { animation: none; }
+}
+
+/* ---------- Its two sheets ---------- */
+
+.deadhand .lesson-sheet { text-align: center; }
+.deadhand .lesson-sheet .offer { display: flex; flex-direction: column; align-items: center; gap: 8px; align-self: center; width: min(100%, 280px); min-height: 0; padding: 14px; }
+.deadhand .lesson-sheet .offer-art { min-height: 0; flex: none; }
+.deadhand .lesson-sheet .offer-art > .icon { width: 56px; height: 56px; }
+.deadhand .lesson-sheet .offer-take { align-self: stretch; padding: 9px; background: var(--red-deep); color: var(--bone); text-transform: uppercase; letter-spacing: .1em; }
+.deadhand .lesson-small { font-size: 13px; color: var(--mute); }
+.deadhand .lesson-ways { display: flex; justify-content: center; gap: 10px; }
+.deadhand .lesson-run { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
+@media (max-height: 560px) {
+  .deadhand .lesson-sheet { gap: 5px; padding-block: 8px; }
+  .deadhand .lesson-sheet .offer { gap: 2px; padding: 6px 8px; width: min(100%, 380px); }
+  .deadhand .lesson-sheet .offer-art, .deadhand .lesson-sheet .offer-kind { display: none; }
+  .deadhand .lesson-sheet .offer-take { padding: 6px; }
+  .deadhand .lesson-ways .btn { min-height: 40px; }
+  .deadhand .lesson-run { gap: 3px; font-size: 14px; }
+}

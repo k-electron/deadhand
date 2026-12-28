@@ -6,6 +6,8 @@ import { useUi } from '../context';
 import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
 import { Cut } from '../glyphs';
 import { InstallRow } from '../install';
+import { FINISHED } from '../tutorial/teach';
+import '../tutorial/tutorial.css';
 import { Button, Screen } from '../widgets';
 
 /** Aces and eights, the hand you die holding. */
@@ -35,6 +37,14 @@ export function Title() {
   const host = characterById(table.character).name;
   const showing = meta.weekly[week];
   const weekly = weeklyOpen(meta);
+  // Offered up front to someone who has finished no run and not been through it; kept, small, for everyone else.
+  const offerLesson = meta.runs === 0 && !game.learned.value.has(FINISHED);
+  const lesson = () => game.startPractice();
+  const play = (
+    <Button kind={saved ? undefined : 'primary'} class="big" autofocus={!saved} onClick={() => game.goto('setup')}>
+      <Cut text={saved ? 'New run' : 'Play'} />
+    </Button>
+  );
 
   return (
     <Screen name="title">
@@ -50,12 +60,19 @@ export function Title() {
         </div>
         <nav class="sheet menu" aria-label="Main menu">
           {game.notice.value && <p class="notice" role="alert">{game.notice.value}</p>}
-          {saved && (
-            <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text="Continue" /></Button>
+          {saved ? (
+            // Side by side, so that the whole menu still shows with everything else on it.
+            <div class="menu-row">
+              <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text="Continue" /></Button>
+              {play}
+            </div>
+          ) : play}
+          {offerLesson && (
+            <Button class="big learn" onClick={lesson}>
+              <Cut text="Learn to play" />
+              <small>2 minutes of practice</small>
+            </Button>
           )}
-          <Button kind={saved ? undefined : 'primary'} class="big" autofocus={!saved} onClick={() => game.goto('setup')}>
-            <Cut text={saved ? 'New run' : 'Play'} />
-          </Button>
           <Button
             class="big daily"
             onClick={() => {
@@ -83,9 +100,10 @@ export function Title() {
                 : showing ? `Your best: ${showing.won ? 'walked out' : `${showing.rooms} rooms`}. ${host}, ${table.law.name}` : `${host}, ${table.law.name}`}
             </small>
           </Button>
-          <div class="menu-row">
+          <div class={offerLesson ? 'menu-row' : 'menu-row three'}>
             <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
             <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
+            {!offerLesson && <Button class="learn-again" onClick={lesson}>Learn to play</Button>}
           </div>
           <InstallRow />
           {!newcomer(meta) && (

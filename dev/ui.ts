@@ -161,6 +161,7 @@ function startCombat(): void {
 const game: GameController = {
   screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice: signal(null), pick, unlocks: signal([]), learned: signal(new Set<string>()),
   learn() {},
+  practice: signal(null), sheet: signal(null), startPractice() { note('startPractice'); }, skipStep() {}, takePracticeReward() {}, endPractice() {},
   draft: signal(null), cancelPick() { pick.value = null; },
   pinContract(id) { note(`pin ${id}`); },
   restoreRoom(id) { note(`restore ${id}`); },

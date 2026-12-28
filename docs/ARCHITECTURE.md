@@ -90,6 +90,17 @@ If an offline copy goes bad, deploy a build made with `OFFLINE=off pnpm build` (
 `scripts/bot.ts` plays whole runs (balance by character and stake; `--doors`, `--climb`, `--endless`, `--week`). `scripts/loadouts.ts` fights single rooms with every
 sidearm, deck, side-grade, drink, grip and vice (`--mode check`, `balance`, `gun`, `peaks`, `replay`). `scripts/e2e.cjs` drives a build.
 
+## Practice table (tutorial)
+
+"Learn to play" on the title runs a real fight on a throwaway run. The sim is untouched: the table is rigged from outside.
+
+- `src/tutorial/table.ts` makes the world (`newRun` with an empty career, no waves, no obstacles) and holds the verbs that rig it: deal and stack cards, stand harmless targets, hang shots.
+- `src/tutorial/lesson.ts` is the list of steps (`STEPS`). For each: `enter` sets the table, `supply` puts back what was spent, `passed` says when it was done, `choose` picks the line and what to outline. Pure, so `tests/tutorial.test.ts` plays it.
+- `src/ui/tutorial/words.ts` has the words per device; `teach.ts` says which Act 1 hints a passed step makes unnecessary; `layer.tsx` draws the bar, the ring, the reward and last card, and the pause sheet. The words are shown by `FightHints`, given a `script`.
+- The controller holds it in `practice`. It never saves, books or judges anything while that is set, and leaving drops the run. The only things written are the ids of what was taught (`deadhand.learned`).
+
+To change a step, edit its four cases in `lesson.ts` and its lines in `words.ts`; a new step also needs a row in `TAUGHT` and in the test's `DO`. Then run `node scripts/tutorial.cjs <url>` and look at the pictures.
+
 ## Renderer / audio / UI interfaces
 Defined in `src/game/contracts.ts`.
 

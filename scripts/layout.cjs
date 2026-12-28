@@ -64,7 +64,8 @@ function inspect() {
   const walk = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const el = node.parentElement;
-    if (!node.textContent.trim() || el.closest('.face, .cut, svg, option') || !shown(el)) continue;
+    // Words for a screen reader alone are clipped to nothing on purpose.
+    if (!node.textContent.trim() || el.closest('.face, .cut, svg, option, .coach-live') || !shown(el)) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     add(el, [...range.getClientRects()], false);
@@ -421,6 +422,14 @@ function scenes(fresh, touch) {
     ['fight', enter('fight')],
     ['paused', `${enter('fight')} d.setPaused(true);`],
     ['defeat', end(false, { markers: 6 })],
+    // The practice table: offered on the title with a run waiting, then its first words, its fullest, and its sheets.
+    ['title-saved', `${run()} d.goto('title');`],
+    ['lesson', 'd.startPractice();'],
+    ['lesson-pair', 'd.startPractice(); d.skipStep(); d.skipStep();'],
+    ['lesson-dash', 'd.startPractice(); for (let i = 0; i < 6; i++) d.skipStep();'],
+    ['lesson-reward', 'd.startPractice(); for (let i = 0; i < 7; i++) d.skipStep();'],
+    ['lesson-end', 'd.startPractice(); for (let i = 0; i < 8; i++) d.skipStep();'],
+    ['lesson-paused', 'd.startPractice(); d.skipStep(); d.skipStep(); d.setPaused(true);'],
   ];
   if (fresh) return first;
   const offers = [{ kind: 'vice', viceId: 'cutthroat_waltz' }, { kind: 'trick', hand: 'straightFlush' }, { kind: 'card', card: { id: 900, rank: 12, suit: 'H', foil: 'glass' } }];
@@ -622,6 +631,11 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
       for (const found of await page.evaluate(tidy)) problems.push(`${tag} ${screen}: ${found}`);
       // The slowest part of the sweep by far, so the smallest and the largest text stand for the one between.
       if (text !== 1) for (const found of await page.evaluate(descriptions)) problems.push(`${tag} ${screen}: ${found}`);
+      // The first screen is taken in whole, at the sizes a phone and a desktop have.
+      if (screen.startsWith('title') && !text && height > 380 && width !== 1024 && width !== 375) {
+        const over = await page.evaluate(() => { const el = document.querySelector('.screen-title'); return el.scrollHeight - el.clientHeight; });
+        if (over > 1) problems.push(`${tag} ${screen}: needs scrolling by ${over}px`);
+      }
       if (!fresh && screen === 'map') for (const found of await page.evaluate(youTag)) problems.push(`${tag} ${screen}: ${found}`);
       if (!fresh && ['map', 'fight', 'reward', 'shop', 'parlour'].includes(screen)) {
         await page.evaluate(() => document.body.classList.add('toasting'));

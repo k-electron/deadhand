@@ -11,6 +11,7 @@ import { restoreRoom } from '../run/bar';
 import { hear } from '../run/story';
 import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
+import { Lesson, type Sheet } from '../tutorial/lesson';
 
 const MAX_DT = 1 / 20;
 /** Real seconds the room stays on screen after it is decided. */
@@ -89,6 +90,9 @@ export function createController(deps: {
     audio.ui('click');
   };
   const unlocks = signal<readonly Unlock[]>([]);
+  /** The practice lesson being played. Nothing about it is ever stored. */
+  const practice = signal<Lesson | null>(null);
+  const sheet = signal<Sheet | null>(null);
   const learned = signal(readLearned(storage));
 
   let world: World | null = null;
@@ -99,7 +103,7 @@ export function createController(deps: {
   let reveal: (() => void) | null = null;
 
   const input = new InputManager(deps.stage, {
-    active: () => screen.value.id === 'combat' && !paused.value,
+    active: () => screen.value.id === 'combat' && !paused.value && !sheet.value,
     onPause: () => api.setPaused(true),
     onTouch: (t) => { if (touch.value !== t) touch.value = t; },
   });
@@ -110,7 +114,18 @@ export function createController(deps: {
       save.saveSession(storage, r, s, drafted ? null : pick.value);
     }
   };
+  /** Drops the practice table, and the run that was only ever for it. */
+  const clearPractice = (): void => {
+    if (!practice.peek()) return;
+    practice.value = null;
+    sheet.value = null;
+    run.value = null;
+    world = null;
+    hud.value = null;
+    renderer.setWorld(null);
+  };
   const go = (s: Screen): void => {
+    if (s.id !== 'combat') clearPractice();
     screen.value = s;
     if (s.id !== 'combat' && world) { world = null; reveal = null; hud.value = null; renderer.setWorld(null); }
     const kind = s.id;
@@ -289,11 +304,58 @@ export function createController(deps: {
     persist();
   };
 
-  const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value) f(); };
+  const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value && !sheet.value) f(); };
 
   const api: ReturnType<typeof createController> = {
     screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick, draft, unlocks, learned,
+    practice, sheet,
     get world() { return world; },
+
+    startPractice() {
+      if (screen.value.id !== 'title') return;
+      dropPick();
+      notice.value = null;
+      paused.value = false;
+      const lesson = new Lesson();
+      run.value = lesson.world.run;
+      world = lesson.world;
+      room = null;
+      reveal = null;
+      linger = 0;
+      input.reset();
+      renderer.setWorld(world);
+      practice.value = lesson;
+      rev.value++;
+      screen.value = { id: 'combat' };
+      audio.setScene('fight');
+    },
+    skipStep() {
+      const lesson = practice.peek();
+      if (!lesson) return;
+      paused.value = false;
+      input.reset();
+      lesson.skip();
+      sheet.value = lesson.sheet;
+      rev.value++;
+    },
+    takePracticeReward() {
+      const lesson = practice.peek();
+      if (!lesson) return;
+      input.reset();
+      lesson.take();
+      sheet.value = lesson.sheet;
+      audio.ui('reward');
+      rev.value++;
+    },
+    endPractice(play) {
+      if (!practice.peek()) return;
+      paused.value = false;
+      api.goto('title');
+      if (!play) return;
+      // A run already waiting is the one to play; anything else starts at the choice of a new one.
+      if (hasSavedRun.value) api.continueRun();
+      else api.goto('setup');
+    },
 
     learn(id) {
       if (learned.peek().has(id)) return;
@@ -535,7 +597,7 @@ export function createController(deps: {
     uiSound: (s) => audio.ui(s),
 
     sync(key) {
-      if (run.value && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
+      if (run.value && !practice.peek() && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
       meta.value = save.loadMeta(storage);
       if (key === LEARNED) learned.value = readLearned(storage);
       if (MENUS.includes(screen.value.id)) hasSavedRun.value = save.loadRun(storage) !== null;
@@ -562,7 +624,10 @@ export function createController(deps: {
       const dt = Math.min(rawDt, MAX_DT);
       const w = world;
       let frameEvents: readonly GameEvent[] = [];
-      if (w && !paused.value) {
+      const lesson = practice.peek();
+      const held = paused.value || sheet.value !== null;
+      if (w && !held) {
+        lesson?.before();
         step(w, input.frame(w, renderer, touch.value), dt);
         if (w.events.length) {
           frameEvents = w.events;
@@ -572,15 +637,20 @@ export function createController(deps: {
             judgeNow({ run: w.run, room, end: null });
           }
         }
+        if (lesson) {
+          lesson.after(frameEvents, dt);
+          sheet.value = lesson.sheet;
+        }
       }
       renderer.frame(w, frameEvents, dt);
-      audio.frame(paused.value ? null : w, frameEvents, dt);
+      audio.frame(held ? null : w, frameEvents, dt);
       if (!w) return;
       batch(() => {
         hud.value = { world: w, tick: ++tick };
         if (frameEvents.length) events.value = frameEvents;
       });
-      if (w.status !== 'fighting' && !paused.value) {
+      // The practice table is never booked: it pays nothing and costs nothing.
+      if (w.status !== 'fighting' && !paused.value && !lesson) {
         linger += dt;
         // A death is booked at once; a win waits for the coins to finish flying in.
         if (!reveal && (w.status === 'dead' || linger >= LINGER.cleared || !w.pickups.some((k) => !k.dead))) reveal = bookRoom(w);
