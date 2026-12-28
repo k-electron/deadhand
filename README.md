@@ -1,5 +1,7 @@
 # Deadhand
 
+**Play: https://deadhand-ofvs.onrender.com**
+
 A browser roguelike. You died at the card table; win your soul back from the House.
 **Time only moves when you move**, your attacks are poker hands, and you pick your route between fights.
 
