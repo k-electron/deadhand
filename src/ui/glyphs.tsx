@@ -57,7 +57,7 @@ const GLYPHS: Record<string, readonly [number, string]> = {
 
 const GAP = 1.9;
 
-export function glyphRun(word: string): { width: number; parts: { x: number; d: string }[] } {
+function glyphRun(word: string): { width: number; parts: { x: number; d: string }[] } {
   let x = 0;
   const parts: { x: number; d: string }[] = [];
   for (const ch of word.toUpperCase()) {

@@ -6,7 +6,7 @@ import type { GameEvent } from '../../shared/types';
 import { useUi } from '../context';
 import { useHudEffect } from './use-hud';
 
-export interface Toast { id: number; text: string; tone: 'info' | 'bad' | 'good' }
+interface Toast { id: number; text: string; tone: 'info' | 'bad' | 'good' }
 const LIFE_MS = 1900;
 const SHOWN = 3;
 

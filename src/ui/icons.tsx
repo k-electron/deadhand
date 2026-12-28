@@ -11,7 +11,7 @@ const SUIT_PATHS: Record<Suit, readonly string[]> = {
   D: ['M12 1L20.500 12L12 23L3.500 12Z'],
   C: [circle(12, 6.6, 4.8), circle(6.6, 14.2, 4.8), circle(17.4, 14.2, 4.8), 'M10.800 9h2.400l.300 7L15.500 22.500h-7L10.500 16Z'],
 };
-export const SUIT_NAME: Record<Suit, string> = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
+const SUIT_NAME: Record<Suit, string> = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
 
 const ICONS: Record<string, readonly string[]> = {
   anchor: [circle(12, 4, 3) + circle(12, 4, 1.2), 'M10.500 7h3v2h4v3h-4v7.500c3-.4 5-2 5.500-4L17 15l5-3v4c-1 4-5 6.500-10 7-5-.5-9-3-10-7v-4l5 3-2 .5c.5 2 2.500 3.600 5.500 4V12h-4V9h4Z'],

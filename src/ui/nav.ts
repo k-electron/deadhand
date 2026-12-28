@@ -4,7 +4,7 @@ export type Dir = 'up' | 'down' | 'left' | 'right';
 
 const FOCUSABLE = 'button, input, [href], [tabindex]:not([tabindex="-1"])';
 
-export function focusables(root: ParentNode): HTMLElement[] {
+function focusables(root: ParentNode): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
     (el) => !el.closest('[inert]') && !(el as HTMLButtonElement).disabled && el.tabIndex >= 0 && el.getClientRects().length > 0,
   );

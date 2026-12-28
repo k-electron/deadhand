@@ -321,7 +321,7 @@
 
 @media (max-width: 900px) {
   .deadhand .screen-map > .wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; }
-  .deadhand .dossier { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'head head vitals' 'vices vices vices' 'stat deck menu'; gap: 10px; align-items: center; padding: 12px 14px; }
+  .deadhand .dossier { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: 'head head vitals vitals' 'vices vices vices vices' 'stat . deck menu'; gap: 10px 8px; align-items: center; padding: 12px 14px; }
   .deadhand .dossier header { grid-area: head; }
   .deadhand .dossier .vitals { grid-area: vitals; }
   .deadhand .dossier .stat { grid-area: stat; padding-right: 8px; }
