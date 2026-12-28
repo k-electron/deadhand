@@ -387,7 +387,8 @@ describe('every contract, earned in play', () => {
 
 describe('with the second boss of an act in play', () => {
   const BOSS_CONTRACTS = ['counter', 'cheat', 'walkout', 'lastdeal', 'trouble', 'scratch', 'light', 'snake', 'clock', 'sharp'];
-  afterEach(() => { BOSS.alternates = false; });
+  const was = BOSS.alternates;
+  afterEach(() => { BOSS.alternates = was; });
 
   it.each([1, 2])('earns every boss contract whichever boss the seed brings (%s)', (offset) => {
     BOSS.alternates = true;
