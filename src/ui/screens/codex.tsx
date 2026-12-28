@@ -124,7 +124,7 @@ const TABS = ['Hands', 'Vices', 'Enemies', 'Runs'] as const;
 function Runs() {
   const { game } = useUi();
   const history = game.meta.value.history;
-  if (!history.length) return <p class="note">No runs on file yet. The last {HISTORY_KEPT} are kept here.</p>;
+  if (!history.length) return <p class="note">Your next run will be the first on file. The last {HISTORY_KEPT} are kept here.</p>;
   return (
     <ol class="run-log">
       {history.map((r, i) => (
