@@ -4,3 +4,4 @@ dist
 *.log
 .playtest
 test-results
+.game-loop
