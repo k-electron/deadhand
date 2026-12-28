@@ -1,0 +1,166 @@
+/* Letterpress casino poster: flat ink, bone stock, one red, a little gold. */
+.deadhand {
+  --ink: #140c0e;
+  --ink-2: #221518;
+  --ink-3: #3d2a2f;
+  --bone: #efe6d2;
+  --bone-2: #dccfb0;
+  --bone-dim: #bcae94;
+  --mute: #5a463f;
+  --red: #e0322b;
+  --red-deep: #b0201a;
+  --red-hi: #ff6f63;
+  --gold: #e8b23a;
+  --cold: #a9cbe0;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Cpath fill='%23140c0e' fill-opacity='.09' d='M4 7h2v1H4zM23 3h1v2h-1zM47 11h2v2h-2zM13 22h1v1h-1zM34 19h3v1h-3zM55 29h1v2h-1zM7 41h2v2H7zM28 36h1v1h-1zM41 47h2v1h-2zM18 53h1v2h-1zM52 55h2v1h-2zM37 6h1v1h-1z'/%3E%3C/svg%3E");
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--bone);
+  font: 500 16px/1.4 'Avenir Next', 'Segoe UI', Inter, system-ui, -apple-system, Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.deadhand *, .deadhand *::before, .deadhand *::after { box-sizing: border-box; }
+.deadhand :where(h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset) { margin: 0; padding: 0; }
+.deadhand :where(ul, ol) { list-style: none; }
+.deadhand :where(fieldset) { border: 0; min-width: 0; }
+.deadhand :where(h1, h2, h3) { font-size: inherit; font-weight: inherit; line-height: 1; }
+.deadhand :where(button, input) { font: inherit; color: inherit; }
+.deadhand :where(button) { cursor: pointer; background: none; border: 0; padding: 0; touch-action: manipulation; }
+.deadhand :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.deadhand .layer { position: absolute; inset: 0; pointer-events: none; }
+
+/* Cut lettering: font-size is the cap height. */
+.deadhand .cut { display: inline-flex; flex-wrap: wrap; gap: .3em .42em; vertical-align: -.02em; line-height: 1; max-width: 100%; }
+.deadhand .cut svg { display: block; height: 1em; max-width: 100%; fill: currentColor; fill-rule: evenodd; overflow: visible; }
+
+.deadhand .icon { width: 1.25em; height: 1.25em; fill: currentColor; flex: none; vertical-align: -.25em; }
+.deadhand .suit-S { color: var(--suit-s, #8fb7d9); }
+.deadhand .suit-H { color: var(--suit-h, #f0647c); }
+.deadhand .suit-D { color: var(--suit-d, #e8b23a); }
+.deadhand .suit-C { color: var(--suit-c, #6fbf73); }
+
+/* ---------- Printed stock ---------- */
+
+.deadhand .sheet {
+  --focus: var(--red-deep);
+  color: var(--ink);
+  background: var(--bone) var(--grain);
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 3px var(--bone), inset 0 0 0 5px var(--ink), 5px 5px 0 #060304;
+  --suit-s: #1b4a73;
+  --suit-h: #ac0f38;
+  --suit-d: #7a4d00;
+  --suit-c: #17602e;
+}
+
+/* ---------- Buttons ---------- */
+
+.deadhand .btn {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .2em .5em;
+  min-height: 44px;
+  padding: 9px 18px;
+  color: var(--ink);
+  background: var(--bone);
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  box-shadow: 4px 4px 0 #060304, inset 0 0 0 2px var(--bone), inset 0 0 0 3px var(--ink);
+  font-weight: 750;
+  letter-spacing: .02em;
+  text-align: center;
+  transition: translate .06s, box-shadow .06s;
+}
+@media (hover: hover) {
+  .deadhand .btn:not(.off):hover { translate: -1px -1px; box-shadow: 6px 6px 0 #060304, inset 0 0 0 2px var(--bone), inset 0 0 0 3px var(--red); }
+}
+.deadhand .btn:not(.off):active { translate: 3px 3px; box-shadow: 1px 1px 0 #060304, inset 0 0 0 2px var(--bone), inset 0 0 0 3px var(--ink); }
+.deadhand .btn.primary { background: var(--red-deep); color: var(--bone); border-color: var(--bone); box-shadow: 4px 4px 0 #060304, inset 0 0 0 2px var(--red-deep), inset 0 0 0 3px var(--bone); }
+.deadhand .btn.primary:hover { background: #99150f; box-shadow: 6px 6px 0 #060304, inset 0 0 0 2px #99150f, inset 0 0 0 3px var(--bone); }
+.deadhand .btn.quiet { background: transparent; color: var(--bone); border-color: var(--ink-3); box-shadow: none; }
+.deadhand .btn.quiet:hover { background: var(--ink-2); box-shadow: none; border-color: var(--bone-dim); }
+.deadhand .sheet .btn.quiet { color: var(--ink); border-color: var(--ink); }
+.deadhand .sheet .btn.quiet:hover { background: var(--bone-2); }
+.deadhand .btn.off { background: transparent; color: var(--bone-dim); border-style: dashed; border-color: var(--bone-dim); box-shadow: none; cursor: not-allowed; }
+.deadhand .sheet .btn.off { color: var(--mute); border-color: var(--mute); }
+.deadhand .btn.big { font-size: 20px; min-height: 52px; }
+.deadhand .btn small { display: block; width: 100%; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+
+.deadhand kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font: 700 11px/1.45 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  text-align: center;
+  white-space: nowrap;
+}
+.deadhand.touch kbd { display: none; }
+
+/* ---------- Playing cards ---------- */
+
+.deadhand .face {
+  --cw: 72px;
+  --suit-s: #1b4a73;
+  --suit-h: #ac0f38;
+  --suit-d: #7a4d00;
+  --suit-c: #17602e;
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--cw);
+  height: calc(var(--cw) * 1.4);
+  overflow: hidden;
+  background: var(--bone) var(--grain);
+  border: 2px solid var(--ink);
+  border-radius: calc(var(--cw) * .08);
+  box-shadow: inset 0 0 0 2px var(--bone), inset 0 0 0 3px currentColor;
+  text-align: left;
+}
+.deadhand .face.s-S { color: var(--suit-s); }
+.deadhand .face.s-H { color: var(--suit-h); }
+.deadhand .face.s-D { color: var(--suit-d); }
+.deadhand .face.s-C { color: var(--suit-c); }
+.deadhand .face .corner { position: absolute; top: calc(var(--cw) * .11); left: calc(var(--cw) * .11); display: flex; flex-direction: column; align-items: center; gap: calc(var(--cw) * .06); font-size: calc(var(--cw) * .3); line-height: 1; min-width: calc(var(--cw) * .28); }
+.deadhand .face .corner .icon { width: calc(var(--cw) * .25); height: calc(var(--cw) * .25); color: inherit; }
+.deadhand .face .art { position: absolute; right: calc(var(--cw) * .09); bottom: calc(var(--cw) * .13); width: calc(var(--cw) * .55); height: calc(var(--cw) * .55); }
+.deadhand .face .art .icon { display: block; width: 100%; height: 100%; color: inherit; }
+.deadhand .face.ace .art { right: calc(var(--cw) * .11); width: calc(var(--cw) * .68); height: calc(var(--cw) * .68); }
+.deadhand .big-suits .face .corner .icon, .deadhand.big-suits .face .corner .icon { width: calc(var(--cw) * .38); height: calc(var(--cw) * .38); }
+.deadhand.big-suits .face .art { width: calc(var(--cw) * .7); height: calc(var(--cw) * .7); right: calc(var(--cw) * .05); }
+
+/* Foils: a named band plus a change to the stock, so colour is never the only sign. */
+.deadhand .face .foil-tag { position: absolute; left: 0; right: 0; bottom: 0; padding: calc(var(--cw) * .025) 0; color: var(--ink); background: var(--bone-2); border-top: 2px solid var(--ink); font-size: max(9px, calc(var(--cw) * .15)); font-weight: 800; line-height: 1.15; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+.deadhand .face.foil .art { bottom: calc(var(--cw) * .3); }
+.deadhand .face.foil.ace .art { width: calc(var(--cw) * .58); height: calc(var(--cw) * .58); }
+.deadhand .face.f-gilded { box-shadow: inset 0 0 0 3px var(--gold), inset 0 0 0 4px var(--ink); }
+.deadhand .face.f-gilded .foil-tag { background: var(--gold); }
+.deadhand .face.f-loaded { box-shadow: inset 0 0 0 3px var(--red), inset 0 0 0 4px var(--ink); }
+.deadhand .face.f-loaded .foil-tag { background: var(--red-deep); color: var(--bone); }
+.deadhand .face.f-lead { background-color: #c4bdae; box-shadow: inset 0 0 0 3px #55505a; }
+.deadhand .face.f-lead .foil-tag { background: #4a454f; color: var(--bone); }
+.deadhand .face.f-wild { background-image: repeating-linear-gradient(135deg, transparent 0 9px, rgb(20 12 14 / .11) 9px 14px); }
+.deadhand .face.f-wild .foil-tag { background: var(--ink); color: var(--bone); }
+.deadhand .face.f-glass { background-color: #dfe9e8; background-image: linear-gradient(62deg, transparent 0 38%, #fff 38% 44%, transparent 44% 52%, #fff 52% 54%, transparent 54%); }
+.deadhand .face.f-glass .foil-tag { background: var(--cold); }
+.deadhand .face.f-ghost { border-style: dashed; box-shadow: none; }
+.deadhand .face.f-ghost .art { opacity: .5; }
+
+.deadhand .back-face { background: var(--red-deep); border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--bone), inset 0 0 0 5px var(--ink); color: var(--bone); }
+.deadhand .back-face .icon { position: absolute; inset: 0; margin: auto; width: 58%; height: 58%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .deadhand *, .deadhand *::before, .deadhand *::after { animation: none !important; transition: none !important; }
+}
+.deadhand.rm *, .deadhand.rm *::before, .deadhand.rm *::after { animation: none !important; transition: none !important; }

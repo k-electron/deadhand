@@ -16,17 +16,17 @@ export interface HandSpec {
 }
 
 export const HAND_SPECS: Record<HandType, HandSpec> = {
-  high: { name: 'High Card', chips: 8, mult: 1, levelChips: 8, levelMult: 1, scale: 1, attack: 'One thrown card that pierces 1.' },
+  high: { name: 'High Card', chips: 6, mult: 1, levelChips: 8, levelMult: 1, scale: 1, attack: 'One thrown card that pierces 1.' },
   pair: { name: 'Pair', chips: 12, mult: 2, levelChips: 10, levelMult: 1, scale: 0.7, attack: 'Two homing cards.' },
-  twoPair: { name: 'Two Pair', chips: 20, mult: 2, levelChips: 14, levelMult: 1, scale: 0.4, attack: 'Four cards that ricochet between enemies.' },
-  three: { name: 'Three of a Kind', chips: 28, mult: 3, levelChips: 16, levelMult: 1, scale: 0.28, attack: 'A wide shotgun cone.' },
-  straight: { name: 'Straight', chips: 32, mult: 4, levelChips: 20, levelMult: 2, scale: 0.75, attack: 'A rail beam across the arena that pierces everything.' },
-  flush: { name: 'Flush', chips: 36, mult: 4, levelChips: 18, levelMult: 2, scale: 0.6, attack: 'An expanding nova that clears bullets.' },
-  fullHouse: { name: 'Full House', chips: 42, mult: 4, levelChips: 22, levelMult: 2, scale: 0.12, attack: 'Drops a House turret for 8 seconds.' },
-  four: { name: 'Four of a Kind', chips: 60, mult: 7, levelChips: 26, levelMult: 3, scale: 0.5, attack: 'Four meteors on the target area.' },
-  straightFlush: { name: 'Straight Flush', chips: 100, mult: 8, levelChips: 36, levelMult: 4, scale: 0.35, attack: 'A sweeping beam for 2.5 seconds.' },
-  royal: { name: 'Royal Flush', chips: 140, mult: 12, levelChips: 45, levelMult: 5, scale: 0.7, attack: 'Everything on screen is hit and bullets are wiped.' },
-  five: { name: 'Five of a Kind', chips: 120, mult: 12, levelChips: 40, levelMult: 4, scale: 0.8, attack: 'A black hole that drags enemies in, then bursts.' },
+  twoPair: { name: 'Two Pair', chips: 24, mult: 3, levelChips: 14, levelMult: 1, scale: 0.4, attack: 'Four cards that ricochet between enemies.' },
+  three: { name: 'Three of a Kind', chips: 32, mult: 4, levelChips: 16, levelMult: 1, scale: 0.28, attack: 'A wide shotgun cone.' },
+  straight: { name: 'Straight', chips: 44, mult: 6, levelChips: 20, levelMult: 2, scale: 0.75, attack: 'A rail beam across the arena that pierces everything.' },
+  flush: { name: 'Flush', chips: 46, mult: 6, levelChips: 18, levelMult: 2, scale: 0.6, attack: 'An expanding nova that clears bullets.' },
+  fullHouse: { name: 'Full House', chips: 54, mult: 7, levelChips: 22, levelMult: 2, scale: 0.12, attack: 'Drops a House turret for 8 seconds.' },
+  four: { name: 'Four of a Kind', chips: 70, mult: 10, levelChips: 26, levelMult: 3, scale: 0.5, attack: 'Four meteors on the target area.' },
+  straightFlush: { name: 'Straight Flush', chips: 120, mult: 14, levelChips: 36, levelMult: 4, scale: 0.35, attack: 'A sweeping beam for 2.5 seconds.' },
+  royal: { name: 'Royal Flush', chips: 160, mult: 20, levelChips: 45, levelMult: 5, scale: 0.7, attack: 'Everything on screen is hit and bullets are wiped.' },
+  five: { name: 'Five of a Kind', chips: 150, mult: 20, levelChips: 40, levelMult: 4, scale: 0.8, attack: 'A black hole that drags enemies in, then bursts.' },
 };
 
 /** Weakest first. */

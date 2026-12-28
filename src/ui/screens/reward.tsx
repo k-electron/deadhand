@@ -1,0 +1,55 @@
+import { useEffect } from 'preact/hooks';
+import { describeOffer } from '../../run/run';
+import type { Screen as ScreenState } from '../../game/contracts';
+import { useUi } from '../context';
+import { Cut } from '../glyphs';
+import { OfferFace } from '../offer';
+import { Button, Screen, ViceBar } from '../widgets';
+
+export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward' }> }) {
+  const { game } = useUi();
+  void game.rev.value;
+  const run = game.run.value;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const n = Number(e.key);
+      if (!e.repeat && n >= 1 && n <= 3) game.takeReward(n - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [game]);
+
+  if (!run) return null;
+  return (
+    <Screen name="reward" title="Take one" sub={screen.gold > 0 ? `The room paid ${screen.gold} gold.` : 'No charge.'}>
+      <div class="offers">
+        {screen.choices.map((offer, i) => {
+          const info = describeOffer(run, offer);
+          return (
+            <button
+              key={i}
+              type="button"
+              class={`sheet offer kind-${offer.kind}${info.rarity ? ` r-${info.rarity}` : ''}`}
+              data-autofocus={i === 0 || undefined}
+              disabled={screen.taken}
+              aria-label={`${info.title}. ${info.text}`}
+              onClick={() => game.takeReward(i)}
+            >
+              <OfferFace offer={offer} info={info} />
+              <kbd>{i + 1}</kbd>
+            </button>
+          );
+        })}
+      </div>
+      <p class="message" role="status">{screen.message}</p>
+      <div class="foot">
+        <div class="foot-vices">
+          <span>Vices {run.vices.length}/{run.viceSlots}</span>
+          <ViceBar run={run} />
+        </div>
+        <Button class="big" onClick={() => game.leave()}><Cut text={screen.taken ? 'Continue' : 'Skip reward'} /></Button>
+      </div>
+    </Screen>
+  );
+}

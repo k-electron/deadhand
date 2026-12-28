@@ -1,0 +1,73 @@
+import type { Card } from '../../shared/types';
+import { CardBack, CardFace } from '../card';
+import { useUi } from '../context';
+import { Cut } from '../glyphs';
+import { Button, Screen } from '../widgets';
+
+/** Aces and eights, the hand you die holding. */
+const DEAD_HAND: (Card | null)[] = [
+  { id: 1, rank: 14, suit: 'S', foil: null },
+  { id: 2, rank: 14, suit: 'C', foil: null },
+  null,
+  { id: 3, rank: 8, suit: 'S', foil: null },
+  { id: 4, rank: 8, suit: 'C', foil: null },
+];
+
+const RAYS = Array.from({ length: 18 }, (_, i) => {
+  const a = (i / 18) * Math.PI * 2;
+  const b = a + Math.PI / 24;
+  return `M0 0L${Math.cos(a) * 200} ${Math.sin(a) * 200}L${Math.cos(b) * 200} ${Math.sin(b) * 200}Z`;
+}).join('');
+
+export function Title() {
+  const { game, open } = useUi();
+  const saved = game.hasSavedRun.value;
+  const meta = game.meta.value;
+  const today = new Date().toISOString().slice(0, 10);
+  const best = meta.daily[today];
+
+  return (
+    <Screen name="title">
+      <svg class="rays" viewBox="-100 -100 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d={RAYS} /></svg>
+      <div class="poster">
+        <div class="masthead">
+          <p class="kicker">You died at the card table</p>
+          <h1 class="wordmark"><Cut text="Dead" /><Cut text="Hand" /></h1>
+          <p class="tagline">Time only moves when you move.</p>
+          <div class="fan" aria-hidden="true">
+            {DEAD_HAND.map((card, i) => <span key={i} class="fan-card">{card ? <CardFace card={card} /> : <CardBack />}</span>)}
+          </div>
+        </div>
+        <nav class="sheet menu" aria-label="Main menu">
+          {saved && (
+            <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text="Continue" /></Button>
+          )}
+          <Button kind={saved ? undefined : 'primary'} class="big" autofocus={!saved} onClick={() => game.goto('setup')}>
+            <Cut text={saved ? 'New run' : 'Play'} />
+          </Button>
+          <Button
+            class="big daily"
+            onClick={() => {
+              const start = () => game.startRun({ character: 'gunslinger', stake: 0, daily: true });
+              if (saved) open({ id: 'confirm', title: 'Daily run', text: 'Your saved run will be abandoned.', yes: 'Start daily', onYes: start });
+              else start();
+            }}
+          >
+            <Cut text="Daily run" />
+            <small>{best === undefined ? `Same seed for everyone. ${today}` : `Today's best: ${best} rooms`}</small>
+          </Button>
+          <div class="menu-row">
+            <Button onClick={() => game.goto('perks')}>Perks</Button>
+            <Button onClick={() => game.goto('codex')}>Codex</Button>
+            <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
+          </div>
+          <p class="record">
+            <span>Runs <b>{meta.runs}</b></span>
+            <span>Wins <b>{meta.wins}</b></span>
+            <span>Markers <b>{meta.markers}</b></span>
+          </p>
+        </nav>
+      </div>
+    </Screen>
+  );
+}

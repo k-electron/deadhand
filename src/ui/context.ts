@@ -1,0 +1,38 @@
+import { signal, type Signal } from '@preact/signals';
+import { createContext } from 'preact';
+import { useContext } from 'preact/hooks';
+import type { GameController } from '../game/contracts';
+
+/** Overlays the UI owns itself. Pause and card picks come from the controller. */
+export type Overlay =
+  | { id: 'settings' }
+  | { id: 'deck' }
+  | { id: 'menu' }
+  | { id: 'confirm'; title: string; text: string; yes: string; onYes(): void };
+
+export interface Ui {
+  game: GameController;
+  overlays: Signal<readonly Overlay[]>;
+  open(o: Overlay): void;
+  close(): void;
+  closeAll(): void;
+}
+
+export function createUi(game: GameController): Ui {
+  const overlays = signal<readonly Overlay[]>([]);
+  return {
+    game,
+    overlays,
+    open(o) { game.uiSound('click'); overlays.value = [...overlays.value, o]; },
+    close() { game.uiSound('click'); overlays.value = overlays.value.slice(0, -1); },
+    closeAll() { if (overlays.peek().length) overlays.value = []; },
+  };
+}
+
+export const UiContext = createContext<Ui | null>(null);
+
+export function useUi(): Ui {
+  const ui = useContext(UiContext);
+  if (!ui) throw new Error('UI context missing');
+  return ui;
+}
