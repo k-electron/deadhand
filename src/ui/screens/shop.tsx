@@ -4,6 +4,7 @@ import { MIN_DECK, unsellable } from '../../run/shop';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { useColumns } from '../columns';
 import { useUi } from '../context';
+import { Say } from '../describe';
 import { Cut } from '../glyphs';
 import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
@@ -25,7 +26,7 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
       name="shop"
       title="Shop"
       sub="Everything has a price. Yours was low."
-      aside={<><HpPips hp={run.hp} max={run.maxHp} /><Stat icon="coin" value={run.gold} label="gold" /></>}
+      aside={<><HpPips hp={run.hp} max={run.maxHp} term="health" /><Stat icon="coin" value={run.gold} label="gold" term="gold" /></>}
     >
       {/* Above the stock: under it, a line is below the fold. */}
       <Tip at="shop" />
@@ -68,14 +69,14 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
           {!shop.removalUsed && !thin && run.gold < shop.removalPrice && <small>You need {shop.removalPrice - run.gold} more gold.</small>}
         </Button>
         <Button off={run.gold < shop.rerollPrice} onClick={() => game.reroll()}>
-          Reroll stock: <span class="nowrap">{shop.rerollPrice} gold</span>
+          <span data-term="reroll">Reroll stock:</span> <span class="nowrap">{shop.rerollPrice} gold</span>
           {run.gold < shop.rerollPrice && <small>You need {shop.rerollPrice - run.gold} more gold.</small>}
         </Button>
         <Button onClick={() => open({ id: 'deck' })}>View deck: {run.deck.length}</Button>
         <Button kind="primary" class="big leave" onClick={() => game.leave()}><Cut text="Leave shop" /></Button>
       </div>
       <section class="shop-vices">
-        <h2>Your vices {run.vices.length}/{run.viceSlots}</h2>
+        <h2><Say text="Your [vice|vices]" /> {run.vices.length}/{run.viceSlots}</h2>
         <ViceBar run={run} onSell={(i) => game.sellVice(i)} />
       </section>
     </Screen>

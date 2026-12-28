@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { context, entry, marksIn, parse, tell, type Told } from '../codex';
 import { device } from '../game/input';
 import { useUi } from './context';
+import { claimed } from './hints/tap';
 import { topLayer } from './nav';
 import { place, type Box } from './place';
 import './term.css';
@@ -22,7 +23,7 @@ const focused = signal<Open | null>(null);
 const deeper = signal<readonly string[]>([]);
 
 /** The Codex screen registers here; until it does, no note offers a way in. */
-export const codexOpener = signal<((id: string) => void) | null>(null);
+export const codexOpener = signal<((id?: string) => void) | null>(null);
 
 /** Long enough to cross from a word to its note. */
 const GRACE_MS = 260;
@@ -49,10 +50,10 @@ const forget = (at: Element): void => {
   for (const slot of [pointed, focused]) if (slot.peek()?.at === at) slot.value = null;
 };
 
-/** Spread onto the thing described. A click handler of its own is left to it. */
-export function describes(says: ComponentChildren) {
+/** Spread onto the thing described. A click handler of its own is left to it. `terms` are added under what it says. */
+export function describes(says: ComponentChildren, terms?: readonly string[]) {
   const open = (slot: Signal<Open | null>, at: EventTarget | null, how: Open['how']): void => {
-    const next: Open = { at: at as HTMLElement, says, how };
+    const next: Open = { at: at as HTMLElement, says, how, ...(terms ? { terms } : {}) };
     if (slot === pointed) point(next);
     else { deeper.value = []; slot.value = next; }
   };
@@ -108,9 +109,11 @@ const AFTER_MS = 700;
 /** What a tap or a long press is inside of: its terms answer for it, and no other's. */
 const TICKET = 'button, [role="button"], .tip-body';
 /** The parts of a ticket a press is surely meant for: a finger on one is never taken as meaning a word nearby. */
-const SOLID = '.offer-title, .offer-art, .price, .choice > strong';
+const SOLID = '.offer-title, .offer-art, .price, .choice > strong, .character .emblem, .character .who';
 
 const termOf = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>('[data-term]') : null);
+/** A soft term is a drawn thing, such as a card's band: a finger on it asks, and a mouse's click goes to what it lies on. */
+const soft = (el: Element): boolean => el.hasAttribute('data-soft');
 const idsIn = (el: Element): string[] =>
   [...new Set([...el.querySelectorAll<HTMLElement>('[data-term]')].map((t) => t.dataset.term!))];
 
@@ -123,7 +126,8 @@ function near(list: Iterable<HTMLElement>, x: number, y: number, finger: boolean
     for (const r of el.getClientRects()) {
       const dx = Math.max(0, r.left - x, x - r.right);
       const dy = Math.max(0, r.top - y, y - r.bottom);
-      if (dx > (finger ? AROUND : 0) || dy > (finger ? Math.max(0, REACH - r.height) / 2 : 0)) continue;
+      // A soft term has no wide reach: the thing it lies on is what a near miss means.
+      if (dx > (finger ? AROUND : 0) || dy > (finger ? (soft(el) ? AROUND : Math.max(0, REACH - r.height) / 2) : 0)) continue;
       const d = dx + dy;
       if (d < least) { least = d; best = el; }
     }
@@ -134,6 +138,9 @@ function near(list: Iterable<HTMLElement>, x: number, y: number, finger: boolean
 /** The term a press at this point means. A mouse means the word under it; a finger means one it is close to. */
 function meant(e: PointerEvent): HTMLElement | null {
   const on = termOf(e.target);
+  // Nothing drawn on a button of the fight may take its press.
+  if (on?.closest('.hud button')) return null;
+  if (on && soft(on) && e.pointerType !== 'touch') return null;
   if (on || e.pointerType !== 'touch' || !(e.target instanceof Element)) return on;
   // The price and the reason a ticket cannot be had are for taking it, however near a word they sit.
   if (e.target.closest('.price, .why')) return null;
@@ -148,7 +155,7 @@ const inFight = (x: number, y: number, finger: boolean): HTMLElement | null =>
 function useTerms(note: { current: HTMLDivElement | null }): void {
   useEffect(() => {
     /** The press under way: where it began, what it was on, and what a click from it must not reach. */
-    let press: { id: number; x: number; y: number; term: HTMLElement | null; ticket: Element | null; moved: boolean; held: boolean } | null = null;
+    let press: { id: number; x: number; y: number; term: HTMLElement | null; ticket: Element | null; moved: boolean; held: boolean; idle: HTMLElement | null } | null = null;
     /** What the next click from a press must not reach, and until when. */
     const eats = new Map<Element, number>();
     let hold = 0;
@@ -190,9 +197,12 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
         }
       }
       const ticket = e.target instanceof Element ? e.target.closest(TICKET) : null;
-      press = { id: e.pointerId, x: e.clientX, y: e.clientY, term, ticket, moved: false, held: false };
+      // Read before the button has its own say: a discard that goes through leaves it with nothing to do.
+      const idle = e.target instanceof Element ? e.target.closest<HTMLElement>('.hud [data-idle]') : null;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, term, ticket, moved: false, held: false, idle };
       if (ticket) eats.delete(ticket);
       if (term) {
+        claimed.add(e);
         // Not the button's press, and not a second finger's click on it either.
         e.stopPropagation();
         if (e.pointerType !== 'touch') e.preventDefault();
@@ -205,6 +215,16 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
           press.held = true;
           eats.set(ticket, Infinity);
           point({ at: ticket as HTMLElement, terms: idsIn(ticket), how: 'tap' });
+        }, HOLD_MS);
+      }
+      // A card or a button of the fight does its work as the finger lands, as ever. Held there, it is explained too.
+      if (e.pointerType === 'touch' && ticket?.matches('.hud .hand-card, .hud .act[data-term]')) {
+        const own = (ticket as HTMLElement).dataset.term;
+        const terms = own ? [own] : idsIn(ticket);
+        if (terms.length) hold = window.setTimeout(() => {
+          if (!press || press.moved || !ticket.isConnected) return;
+          press.held = true;
+          point({ at: ticket as HTMLElement, terms, how: 'tap' });
         }, HOLD_MS);
       }
     };
@@ -233,6 +253,8 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       settleEat(p);
       if (p.moved || p.held) return;
       if (p.term?.isConnected) open(p.term, 'tap');
+      // A button with nothing to do says what it is for.
+      else if (e.pointerType === 'touch' && p.idle?.isConnected) open(p.idle, 'tap');
       // A finger on the note itself puts it away, and the click that follows lands on nothing under it.
       else if (e.pointerType === 'touch' && note.current?.contains(e.target as Node) && !(e.target as Element).closest('button')) {
         shut();
@@ -253,7 +275,8 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       press = null;
     };
     const click = (e: MouseEvent): void => {
-      let eaten = !!termOf(e.target);
+      const on = termOf(e.target);
+      let eaten = !!on && !soft(on) && !on.closest('.hud button');
       for (const [el, until] of eats) {
         if (performance.now() >= until) eats.delete(el);
         else if (e.target instanceof Node && el.contains(e.target)) { eaten = true; eats.delete(el); }
@@ -269,9 +292,11 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       clearTimeout(swap);
       if (note.current?.contains(e.target as Node)) stay();
       const term = termOf(e.target);
-      if (!term) return;
+      // The fight's own words wait for the mouse to rest on them (see `move`).
+      if (!term || term.closest('.hud')) return;
       const now = pointed.peek();
-      if (now?.how !== 'hover' || !now.terms || now.at === term || note.current?.contains(term)) open(term, 'hover');
+      // Any note under the mouse waits: the way to it may cross another marked thing, such as the gold above the vices.
+      if (now?.how !== 'hover' || now.at === term || note.current?.contains(term)) open(term, 'hover');
       else swap = window.setTimeout(() => { if (term.isConnected) open(term, 'hover'); }, SWAP_MS);
     };
     const out = (e: PointerEvent): void => {
@@ -335,6 +360,24 @@ function inView(at: HTMLElement, box: DOMRect): boolean {
   return (right - left) * (bottom - top) >= (box.width * box.height) / 2;
 }
 
+/** The sentence a word stands in, or null where there is none to keep readable. */
+function sentenceOf(at: HTMLElement, bounds: DOMRect): Box | null {
+  if (!at.matches('[data-term]')) return null;
+  let el = at.parentElement;
+  while (el?.parentElement && getComputedStyle(el).display.startsWith('inline')) el = el.parentElement;
+  if (!el) return null;
+  // Its lines, not its box: a ticket stretches a short sentence, and a note below would stand off from the word.
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const r = range.getBoundingClientRect();
+  // A box as big as half the window is a whole panel, not a sentence.
+  return r.width && r.width * r.height < (bounds.width * bounds.height) / 4 ? r : null;
+}
+
+/** The name and picture of the ticket a word stands on: better left in sight. */
+const faceOf = (at: HTMLElement): Box[] =>
+  [...at.closest('.offer, .sheet')?.querySelectorAll('.offer-art, .offer-title, h2') ?? []].map((el) => el.getBoundingClientRect());
+
 /** Everything that can be pressed around `at`, which the note should not lie on. */
 function pressable(at: HTMLElement): Box[] {
   const out: Box[] = [];
@@ -346,11 +389,13 @@ function pressable(at: HTMLElement): Box[] {
   return out;
 }
 
-function Lines({ told }: { told: Told }) {
+/** `full` adds the rest of the entry, where the short line leaves the thing's own rule unsaid. */
+function Lines({ told, full }: { told: Told; full?: boolean }) {
   return (
     <div class="term-entry" data-entry={told.id}>
       <strong>{told.name}</strong>
       <p><Say text={told.short} quiet /></p>
+      {full && told.long && <p><Say text={told.long} quiet /></p>}
     </div>
   );
 }
@@ -387,12 +432,20 @@ export function Descriptions() {
       const next = [around.x, around.y, around.width, around.height, bounds.width, bounds.height, width, height].map(Math.round).join();
       if (!seen || next === was) return;
       // While it is being read from, it must not jump as it grows.
-      if (was && el.matches(':hover')) {
+      if (was && (el.matches(':hover') || deeper.peek().length)) {
         const own = el.getBoundingClientRect();
-        if (own.bottom <= bounds.bottom) { was = next; return; }
+        // One standing above its thing grows away from it, not down over it, unless a word inside was opened:
+        // that word must stay under the hand.
+        const over = el.dataset.side === 'above' && !deeper.peek().length ? Math.max(0, own.bottom - (around.top - 10)) : 0;
+        if (own.bottom - over <= bounds.bottom && own.top - over >= bounds.top) {
+          if (over) el.style.translate = `${Math.round(own.left - bounds.left)}px ${Math.round(own.top - over - bounds.top)}px`;
+          was = next;
+          return;
+        }
       }
       was = next;
-      const spot = place(around, width, height, bounds, pressable(at));
+      const sentence = sentenceOf(at, bounds);
+      const spot = place(around, width, height, bounds, pressable(at), undefined, undefined, sentence ? { read: sentence, spare: faceOf(at) } : undefined);
       el.dataset.side = spot.side;
       el.style.setProperty('--arrow', `${Math.round(spot.arrow)}px`);
       el.style.translate = `${Math.round(spot.left - bounds.left)}px ${Math.round(spot.top - bounds.top)}px`;
@@ -420,7 +473,7 @@ export function Descriptions() {
         <div class={`tip${list.length ? ' tip-terms' : ''}`} role="tooltip" ref={note}>
           <div class="tip-body">
             {now.says}
-            {list.map((t) => <Lines key={t.id} told={t} />)}
+            {list.map((t, i) => <Lines key={t.id} told={t} full={i === 0 && now?.at.hasAttribute('data-full')} />)}
             {live && opener && last && (
               <button type="button" class="term-more" tabIndex={-1} onClick={() => { shut(); opener(last.id); }}>More in the Codex</button>
             )}

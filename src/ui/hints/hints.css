@@ -35,7 +35,7 @@
 .deadhand .hud.coached .dashes::after { content: 'Dash'; }
 .deadhand .hud.coached .gold-counter::after { content: 'Gold'; }
 .deadhand .hud.coached .vice-strip:not(:empty)::before { content: 'Vices'; align-self: center; }
-.deadhand .hud.coached .sidearm-hud small::before { content: 'Auto gun: '; color: var(--bone); }
+.deadhand .hud.coached .sidearm-hud small::before { content: 'Sidearm: '; color: var(--bone); }
 .deadhand .hud.coached .wave > span:not(.cut) { letter-spacing: .12em; }
 .deadhand .hud.coached .wave > span:not(.cut)::before { content: 'Enemy '; }
 .deadhand .hud.coached .pile::after { content: 'cards\A left'; white-space: pre; position: absolute; left: 0; width: 56px; bottom: 6px; font-size: 8px; font-weight: 900; line-height: 1.05; text-align: center; text-transform: uppercase; color: var(--bone); text-shadow: 1px 1px 0 var(--ink); }

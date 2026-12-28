@@ -32,7 +32,7 @@ export const PERKS: readonly Perk[] = [
     apply(run, level) { addMod(run, 'moveSpeed', BASE_STATS.moveSpeed * 0.04 * level); },
   },
   {
-    id: 'quick_heels', name: 'Quick Heels', text: 'Dashes recharge 7% faster.', costs: [10, 22, 36],
+    id: 'quick_heels', name: 'Quick Heels', text: '[dash|Dashes] recharge 7% faster.', costs: [10, 22, 36],
     apply(run, level) { addMod(run, 'dashRecharge', -BASE_STATS.dashRecharge * 0.07 * level); },
   },
   {
@@ -40,15 +40,15 @@ export const PERKS: readonly Perk[] = [
     apply(run, level) { run.maxHp += level; run.hp += level; },
   },
   {
-    id: 'spare_card', name: 'Spare Sleeve', text: '+1 discard per room.', costs: [20, 50],
+    id: 'spare_card', name: 'Spare Sleeve', text: '+1 [discard] per room.', costs: [20, 50],
     apply(run, level) { addMod(run, 'discards', level); },
   },
   {
-    id: 'killer_instinct', name: 'Killer Instinct', text: 'Crits deal 10% more of the base damage.', costs: [12, 26, 44],
+    id: 'killer_instinct', name: 'Killer Instinct', text: '[crit|Crits] deal 10% more of the base damage.', costs: [12, 26, 44],
     apply(run, level) { addMod(run, 'critMult', 0.1 * level); },
   },
   {
-    id: 'old_flame', name: 'Old Flame', text: 'Start each run with a random common vice.', costs: [40],
+    id: 'old_flame', name: 'Old Flame', text: 'Start each run with a random common [vice].', costs: [40],
     apply(run) {
       const pool = VICES.filter((v) => v.rarity === 'common' && !run.locked.includes(`vice:${v.id}`) && !run.vices.some((o) => o.id === v.id));
       if (pool.length && run.vices.length < run.viceSlots) run.vices.push({ id: pick(run, pool).id, n: 0 });

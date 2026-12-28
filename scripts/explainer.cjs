@@ -1,6 +1,6 @@
 // The explainer through real input: mouse, fingers and a stand-in pad. Words explain; they never take, buy or play.
 // Usage: node scripts/explainer.cjs [url] [shotDir] [only]. Needs ?debug (added here), so a build works too.
-// `only` is one of: phone, landscape, desktop.
+// `only` is one of: phone, landscape, desktop, phone-screens, desktop-screens, screens.
 const { chromium } = require('playwright');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
@@ -29,7 +29,7 @@ const SHOP = {
   removalPrice: 30, removalUsed: false, rerollPrice: 10,
 };
 
-async function open(browser, viewport, touch) {
+async function open(browser, viewport, touch, meta) {
   const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
   // A pad nobody has touched until the script presses something on it.
   await context.addInitScript(() => {
@@ -40,6 +40,14 @@ async function open(browser, viewport, touch) {
     navigator.getGamepads = () => (pad.connected ? [pad] : [null]);
     window.fakePad = pad;
   });
+  // A career already under way, so that every screen has something on it. Seeded once, not on a reload.
+  if (meta) {
+    await context.addInitScript((m) => {
+      if (sessionStorage.getItem('seeded')) return;
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('deadhand.meta', JSON.stringify(m));
+    }, meta);
+  }
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -84,6 +92,8 @@ async function open(browser, viewport, touch) {
     const tip = document.querySelector('.tip');
     return tip && getComputedStyle(tip).visibility !== 'hidden' ? tip.innerText.replace(/\s+/g, ' ') : '';
   });
+  /** The Codex entries the open note is showing, whatever their wording. */
+  const entries = () => ev(() => [...document.querySelectorAll('.tip [data-entry]')].map((e) => e.dataset.entry).join(' '));
   const state = () => ev(() => {
     const d = window.deadhand;
     const s = d.screen.value;
@@ -109,11 +119,19 @@ async function open(browser, viewport, touch) {
   };
   /** Nothing that reads like a mark may ever be on screen. */
   const noRaw = async (where) => {
-    const bad = await ev(() => (document.getElementById('ui').innerText.match(/\[[a-z][^\]]*\]/gi) || []).join(' '));
+    const bad = await ev(() => {
+      const ui = document.getElementById('ui');
+      const said = [ui.innerText];
+      // What a screen reader or a resting mouse is told counts as said.
+      for (const attr of ['aria-label', 'aria-valuetext', 'title', 'placeholder', 'alt']) {
+        for (const el of ui.querySelectorAll(`[${attr}]`)) said.push(el.getAttribute(attr));
+      }
+      return (said.join('\n').match(/\[[a-z][^\]\n]*\]/gi) || []).join(' ');
+    });
     check(!bad, `${where}: raw marks on screen ${bad}`);
   };
 
-  return { context, page, ev, ready, finger, tap, hold, word, middle, note, state, start, show, shot, noRaw };
+  return { context, page, ev, ready, finger, tap, hold, word, middle, note, entries, state, start, show, shot, noRaw };
 }
 
 async function fingers(browser, name, viewport) {
@@ -286,8 +304,8 @@ async function desktop(browser) {
       if (inner) {
         await page.mouse.move(inner.x, inner.y, { steps: 8 });
         await sleep(500);
-        const both = await note();
-        check(both.includes('The second damage number') && both.includes('base damage'), at(`${screen}: a word in the note opens under it, got "${both}"`));
+        const both = await s.entries();
+        check(both === 'mult chips', at(`${screen}: a word in the note opens under it, got "${both}"`));
         await s.shot(`desktop-${screen}-nested`);
       }
       await page.mouse.move(5, 5);
@@ -356,7 +374,7 @@ async function desktop(browser) {
   if (inside) {
     await page.mouse.move(inside.x, inside.y, { steps: 8 });
     await sleep(500);
-    check((await note()).includes('The second damage number'), at(`map: a word in the vice note opens, got "${await note()}"`));
+    check((await s.entries()) === 'mult', at(`map: a word in the vice note opens, got "${await note()}"`));
     await s.shot('desktop-vice-nested');
   }
   await page.mouse.move(5, 5);
@@ -409,15 +427,201 @@ async function desktop(browser) {
   await s.context.close();
 }
 
+const CAREER = {
+  version: 3, runs: 4, markers: 80, totals: { played: 4, losses: 3 }, contracts: ['sore'], unlocked: ['vice:grudge'],
+};
+
+/** Every screen for raw marks, and what a newcomer pressed in vain: a room, the A, a band, the fight's own figures. */
+async function screens(browser, name, viewport, touch) {
+  const s = await open(browser, viewport, touch, CAREER);
+  const { page, ev, ready, tap, middle, note, state } = s;
+  const at = (what) => `${name}: ${what}`;
+  const settle = async (ms = 250) => { await ready(); await sleep(ms); };
+  // Halfway down the edge: the corner is the pause button in a fight.
+  const away = async () => { if (touch) await tap(viewport.width - 3, viewport.height / 2); else await page.mouse.move(3, 3); await sleep(500); };
+  /** Asks about a thing: a tap, or a mouse resting on it. */
+  const ask = async (selector, nth = 0) => {
+    await away();
+    const p = await middle(selector, nth);
+    if (touch) await tap(p.x, p.y);
+    else await page.mouse.move(p.x, p.y, { steps: 4 });
+    await sleep(700);
+    return note();
+  };
+
+  for (const id of ['title', 'setup', 'board', 'parlour', 'perks', 'bar', 'gunsmith', 'codex']) {
+    await ev((i) => window.deadhand.goto(i), id);
+    await settle();
+    await s.noRaw(at(id));
+  }
+
+  // The map. A seed whose first act has marked doors.
+  const toMap = () => ev(() => {
+    const d = window.deadhand;
+    d.startRun({ character: 'gunslinger', stake: 0, seed: 'marks', daily: false, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false });
+    d.run.value.hp = d.run.value.maxHp = 30;
+  });
+  /** Stands under the first marked door, so it is in reach. */
+  const underDoor = async () => {
+    await toMap();
+    await settle();
+    const id = Number(await page.locator('button.marked-door').first().getAttribute('data-door'));
+    await ev((door) => {
+      const d = window.deadhand;
+      const r = d.run.value;
+      const from = r.map.nodes.find((n) => n.next.includes(door));
+      r.nodeId = from.id;
+      r.visited = [from.id];
+      d.screen.value = { id: 'title' };
+      setTimeout(() => { d.screen.value = { id: 'map' }; }, 60);
+    }, id);
+    await sleep(200);
+    await settle();
+    return id;
+  };
+
+  await toMap();
+  await settle();
+  await s.noRaw(at('map'));
+  const before = await state();
+  const elite = await ask('span.node.k-elite');
+  check(elite.includes('Elite') && elite.includes('vice'), at(`map: an elite room out of reach says what it is, got "${elite}"`));
+  check((await state()) === before, at('map: asking about a room goes nowhere'));
+  await s.noRaw(at('room note'));
+
+  let door = await underDoor();
+  await s.noRaw(at('map with a door in reach'));
+  const room = `button.node[data-node="${door}"]`;
+  await page.locator(room).click();
+  const dialog = page.getByRole('dialog', { name: 'Which fight?' });
+  check(await dialog.isVisible(), at('a room with a door in reach asks which fight'));
+  check((await ev(() => window.deadhand.screen.value.id)) === 'map', at('and goes nowhere yet'));
+  await s.noRaw(at('door question'));
+  await s.shot(`${name}-door-ask`);
+  await settle(500);
+  await dialog.getByRole('button', { name: /Ordinary fight/ }).click();
+  await settle(600);
+  check(await ev((id) => window.deadhand.screen.value.id === 'combat' && !window.deadhand.world.marked && window.deadhand.run.value.nodeId === id, door), at('"Ordinary fight" is the ordinary fight'));
+
+  door = await underDoor();
+  await page.locator(room).click();
+  await settle(500);
+  await dialog.getByRole('button', { name: /Marked door/ }).click();
+  await settle(900);
+  check(await ev(() => window.deadhand.screen.value.id === 'combat' && window.deadhand.world.marked), at('"Marked door" is the marked fight'));
+  check(await page.locator('.hud .ace-room').isVisible(), at('the marked fight says it is the Ace room'));
+  await s.noRaw(at('marked fight'));
+
+  // The fight's figures answer, and nothing about the fight changes for it.
+  const fight = () => ev(() => {
+    const w = window.deadhand.world;
+    return JSON.stringify([window.deadhand.paused.value, w.hand.selected.length, w.hand.discardsLeft, document.activeElement.tagName]);
+  });
+  const calm = await fight();
+  for (const [selector, say] of [['.hud .ace-room', 'Marked door'], ['.hud .pips', 'Health'], ['.hud .dashes', 'Dash'], ['.hud .sidearm-hud', 'gun'], ['.hud .wave', 'Wave']]) {
+    const told = await ask(selector);
+    check(told.toLowerCase().includes(say.toLowerCase()), at(`fight: ${selector} explains itself, got "${told}"`));
+  }
+  check((await fight()) === calm, at('fight: none of that pauses, picks, throws or takes focus'));
+  await s.noRaw(at('fight note'));
+  // Time is nearly still, so the elite of the first wave needs a moment of movement to appear.
+  await away();
+  await page.keyboard.down('d');
+  await page.waitForTimeout(2500);
+  await page.keyboard.up('d');
+  const power = page.locator('.hud .powers b').first();
+  check(await power.count() > 0, at('an elite in the room has its power named'));
+  if (await power.count()) {
+    const told = await ask('.hud .powers b');
+    check(told.includes('elite power'), at(`fight: the power's name explains it, got "${told}"`));
+  }
+  await s.shot(`${name}-marked-fight`);
+
+  // The buttons of the fight say what they are for: a tap where a tap does nothing, a long press where it only picks.
+  await away();
+  const discards = () => ev(() => window.deadhand.world.hand.discardsLeft);
+  await ev(() => { window.deadhand.world.hand.selected.length = 0; });
+  await settle(300);
+  const spare = await discards();
+  await ask('.hud .act.discard');
+  check((await s.entries()) === 'discard' && (await note()).includes('you kill give you 1 back'), at(`fight: an idle Discard says how discards come back, got "${await note()}"`));
+  check((await discards()) === spare, at('fight: asking spends nothing'));
+  await away();
+  if (touch) {
+    const b = await s.middle('.hud .act.best');
+    await s.hold(b.x, b.y);
+  } else await ask('.hud .act.best');
+  check((await s.entries()) === 'pick-best', at(`fight: Pick best says what it does, got "${await note()}"`));
+  await away();
+
+  // What a thief took is written under the gold, and a discard coming back is said.
+  await ev(() => { const w = window.deadhand.world; w.enemies.find((e) => !e.dead).data.stolen = 6; w.hand.discardsLeft++; });
+  await settle(400);
+  check((await ev(() => document.querySelector('.hud .stolen')?.textContent ?? '')).includes('6 gold'), at('fight: stolen gold is written under the gold'));
+  check((await ev(() => document.querySelector('.hud .toasts').textContent)).includes('+1 discard'), at('fight: a discard that comes back is said'));
+  await s.noRaw(at('fight buttons'));
+
+  await ev(() => window.deadhand.setPaused(true));
+  await settle();
+  await s.noRaw(at('pause'));
+  await ev(() => window.deadhand.setPaused(false));
+
+  // Winning behind the door shows the Ace; a band on a card says what it does.
+  await toMap();
+  await settle();
+  await ev((card) => {
+    const d = window.deadhand;
+    const r = d.run.value;
+    r.aces = [1];
+    r.door = r.nodeId = 9;
+    d.screen.value = { id: 'reward', gold: 10, taken: false, choices: [{ kind: 'card', card }, { kind: 'vice', viceId: 'knuckles' }, { kind: 'trick', hand: 'pair' }] };
+  }, CARD);
+  await settle(900);
+  check(await page.locator('.ace-won').isVisible(), at('winning behind a door shows the Ace'));
+  await s.noRaw(at('reward with an Ace'));
+  await s.shot(`${name}-ace-won`);
+  const untaken = await state();
+  const band = await ask('.offer .foil-tag');
+  check(band.includes('Gilded'), at(`a card's foil band explains itself, got "${band}"`));
+  check((await state()) === untaken, at('asking about a band takes nothing'));
+  if (!touch) {
+    const p = await middle('.offer .foil-tag');
+    await page.mouse.click(p.x, p.y);
+    await sleep(300);
+    check((await state()) !== untaken, at("a mouse's click on the band still takes the card"));
+  }
+
+  for (const [id, view] of [
+    ['shop', { id: 'shop', message: '', shop: SHOP }],
+    ['rest', { id: 'rest' }],
+    ['event', { id: 'event', event: { id: 'furnace', title: 'The Furnace Room', text: 'The stoker feeds the fire.', choices: [{ label: 'Reach in', detail: 'Give two cards a [glass|Glass foil].' }] } }],
+    ['end', { id: 'end', won: false, markers: 19, unlocked: [], done: ['sore'], mastery: { character: 'gunslinger', gained: 75, from: 1, to: 2, xp: 75, prizes: ['10 markers'] } }],
+  ]) {
+    await toMap();
+    await settle();
+    await ev((v) => { window.deadhand.screen.value = structuredClone(v); }, view);
+    await settle(600);
+    await s.noRaw(at(id));
+  }
+  await toMap();
+  await settle();
+  await page.locator('.deck-button').click();
+  await settle();
+  await s.noRaw(at('deck'));
+  await s.context.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const runs = {
+    'phone-screens': () => screens(browser, 'phone-screens', { width: 390, height: 844 }, true),
+    'desktop-screens': () => screens(browser, 'desktop-screens', { width: 1280, height: 720 }, false),
     phone: () => fingers(browser, 'phone', { width: 390, height: 844 }),
     landscape: () => fingers(browser, 'landscape', { width: 844, height: 390 }),
     desktop: () => desktop(browser),
   };
   for (const [name, run] of Object.entries(runs)) {
-    if (only && only !== name) continue;
+    if (only && only !== name && !(only === 'screens' && name.endsWith('-screens'))) continue;
     try { await run(); } catch (e) { failures.push(`${name}: stopped by ${String(e).split('\n')[0]}`); }
   }
   await browser.close();

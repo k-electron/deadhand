@@ -69,7 +69,7 @@ export function useLayerFocus() {
 }
 
 export function Screen({ name, title, sub, onBack, aside, foot, children }: {
-  name: string; title?: string; sub?: string; onBack?(): void; aside?: ComponentChildren; children: ComponentChildren;
+  name: string; title?: string; sub?: ComponentChildren; onBack?(): void; aside?: ComponentChildren; children: ComponentChildren;
   /** Kept in view under the rest, which scrolls above it rather than beneath it. */
   foot?: ComponentChildren;
 }) {
@@ -138,9 +138,10 @@ export function Modal({ title, onClose, class: cls, children }: {
   );
 }
 
-export function Stat({ icon, value, label }: { icon: string; value: string | number; label: string }) {
+/** `term` is the Codex entry that a hover or a tap on the figure explains. */
+export function Stat({ icon, value, label, term }: { icon: string; value: string | number; label: string; term?: string }) {
   return (
-    <div class={`stat stat-${icon}`}>
+    <div class={`stat stat-${icon}`} data-term={term}>
       <Icon name={icon} />
       <b>{value}</b>
       <span>{label}</span>
@@ -148,10 +149,10 @@ export function Stat({ icon, value, label }: { icon: string; value: string | num
   );
 }
 
-export function HpPips({ hp, max, label }: { hp: number; max: number; label?: string }) {
+export function HpPips({ hp, max, label, term }: { hp: number; max: number; label?: string; term?: string }) {
   return (
     // Eight across; more than that break into two even rows.
-    <div class="pips" role="img" aria-label={label ?? `Health ${hp} of ${max}`} style={{ '--pips': columns(max, 8) }}>
+    <div class="pips" data-term={term} role="img" aria-label={label ?? `Health ${hp} of ${max}`} style={{ '--pips': columns(max, 8) }}>
       {Array.from({ length: max }, (_, i) => <i key={i} class={i < hp ? 'on' : ''}><Icon name="heart" /></i>)}
     </div>
   );

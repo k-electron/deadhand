@@ -4,6 +4,9 @@
 const TAP_MS = 300;
 const TAP_PX = 12;
 
+/** Presses the explainer has taken as asking about a word: they wave nothing away. */
+export const claimed = new WeakSet<Event>();
+
 /** Calls `wave` for a short, still press that starts and ends inside `target`. Returns the way to stop listening. */
 export function onTapOver(target: () => Element | null, wave: () => void): () => void {
   const downs = new Map<number, { x: number; y: number; at: number }>();
@@ -12,7 +15,7 @@ export function onTapOver(target: () => Element | null, wave: () => void): () =>
     return !!b && b.width > 0 && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
   };
   const down = (e: PointerEvent): void => {
-    if (over(e)) downs.set(e.pointerId, { x: e.clientX, y: e.clientY, at: e.timeStamp });
+    if (over(e) && !claimed.has(e)) downs.set(e.pointerId, { x: e.clientX, y: e.clientY, at: e.timeStamp });
   };
   const up = (e: PointerEvent): void => {
     const d = downs.get(e.pointerId);

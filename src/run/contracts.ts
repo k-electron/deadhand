@@ -1,5 +1,6 @@
 // Contracts: specific goals, checked from run and room facts, each unlocking one named thing.
 // The data is the whole feature: add an entry and the board, the pools and the saves pick it up.
+import { plain } from '../codex/mark';
 import type { HandType, MetaState, NodeKind, RunState } from '../shared/types';
 
 /** What happened in the room being fought, gathered from its events. */
@@ -35,10 +36,18 @@ export interface Facts {
 type RewardKind = 'character' | 'sidearm' | 'vice' | 'event' | 'foil' | 'deck' | 'drink';
 export type RewardKey = `${RewardKind}:${string}`;
 
+/** What sort of thing a contract opens, as said to a player: `[marks]` and all. */
+const KINDS: Record<RewardKind, string> = {
+  character: 'a character', sidearm: 'a [sidearm|gun]', vice: 'a [vice]', event: 'an event', foil: 'a [foil|card foil]', deck: 'a deck', drink: 'a drink',
+};
+export const rewardKind = (x: Pick<Contract, 'reward'>): string => KINDS[x.reward.split(':')[0] as RewardKind];
+
 export interface Contract {
   id: string;
   name: string;
   goal: string;
+  /** The goal with its words marked, for where they can be asked about. */
+  marked: string;
   reward: RewardKey;
   /** The thing unlocked, by name. */
   prize: string;
@@ -65,7 +74,7 @@ export const played = (run: RunState): boolean => run.stats.roomsCleared > 0 || 
 const c = (
   id: string, name: string, goal: string, reward: RewardKey, prize: string, markers: number, target: number,
   value: (f: Facts) => number,
-): Contract => ({ id, name, goal, reward, prize, markers, target, value });
+): Contract => ({ id, name, goal: plain(goal), marked: goal, reward, prize, markers, target, value });
 
 /** Posted from the first run: who else can sit down, and the goal of the whole game. */
 const ALWAYS: Contract[] = [
@@ -74,7 +83,7 @@ const ALWAYS: Contract[] = [
   c('cheat', 'Five Aces', 'Reach act 3.', 'character:cheat', 'The Cheat', 20, 3, (f) => f.run?.act ?? f.meta.bestAct),
   c('undertaker', 'Plots Sold', 'Kill 400 enemies, over any number of runs.', 'character:undertaker', 'The Undertaker', 20, 400,
     (f) => (f.meta.totals.kills ?? 0) + (f.run?.stats.kills ?? 0)),
-  c('heiress', 'Old Money', 'Earn 200 gold in one run.', 'character:heiress', 'The Dealer’s Daughter', 20, 200,
+  c('heiress', 'Old Money', 'Earn 200 [gold] in one run.', 'character:heiress', 'The Dealer’s Daughter', 20, 200,
     (f) => f.run?.stats.goldEarned ?? 0),
   c('walkout', 'Walk Out', 'Win a run.', 'deck:shaved', 'Shaved Deck (Cheat)', 30, 1,
     (f) => (f.end === 'won' ? 1 : f.meta.wins > 0 ? 1 : 0)),
@@ -85,13 +94,13 @@ const ALWAYS: Contract[] = [
  * early enough that it is still ahead of the player when they first see it.
  */
 const QUEUE: Contract[] = [
-  c('spent', 'Nothing Left', 'Use every discard in one fight.', 'vice:sunk_cost', 'Sunk Cost', 6, 1,
+  c('spent', 'Nothing Left', 'Use every [discard] in one fight.', 'vice:sunk_cost', 'Sunk Cost', 6, 1,
     (f) => (f.room && f.room.discards > 0 && f.room.discardsLeft === 0 ? 1 : 0)),
   c('sore', 'Sore Loser', 'Lose a run.', 'vice:grudge', 'Grudge', 5, 1,
     (f) => (f.end === 'lost' && f.run && played(f.run) ? 1 : 0)),
   c('mixed', 'Mixed Bag', 'Play 4 different hand types in one fight.', 'vice:variety_act', 'Variety Act', 6, 4,
     (f) => inRoom(f, (r) => new Set(r.hands).size)),
-  c('regular', 'A Regular', 'Sit down for 3 runs.', 'event:tailor', 'The Undertaker’s Tailor', 8, 3,
+  c('regular', 'A Regular', 'Play 3 [run|runs].', 'event:tailor', 'The Undertaker’s Tailor', 8, 3,
     (f) => (f.meta.totals.played ?? 0) + (f.run && played(f.run) ? 1 : 0)),
   c('busy', 'Fast Talker', 'Play 6 hands in one fight.', 'sidearm:derringer', 'Derringer', 8, 6,
     (f) => inRoom(f, (r) => r.hands.length)),
@@ -99,11 +108,11 @@ const QUEUE: Contract[] = [
     (f) => (f.meta.totals.kills ?? 0) + (f.run?.stats.kills ?? 0)),
   c('lastword', 'Six Feet of Markers', 'Lose 6 runs.', 'drink:lastword', 'Last Word', 10, 6,
     (f) => (f.meta.totals.losses ?? 0) + (f.end === 'lost' && f.run && played(f.run) ? 1 : 0)),
-  c('mail', 'Return to Sender', 'Discard 25 cards in one run.', 'sidearm:letter', 'Dead Letter', 10, 25,
+  c('mail', 'Return to Sender', '[discard|Discard] 25 cards in one run.', 'sidearm:letter', 'Dead Letter', 10, 25,
     (f) => count(f, 'discarded')),
-  c('feet', 'Light Feet', 'Dash 8 times in one fight.', 'sidearm:twins', 'Twin Snubs', 8, 8,
+  c('feet', 'Light Feet', '[dash|Dash] 8 times in one fight.', 'sidearm:twins', 'Twin Snubs', 8, 8,
     (f) => inRoom(f, (r) => r.dashes)),
-  c('slate', 'Clean Slate', 'Discard 5 cards at once.', 'vice:burn_evidence', 'Burn the Evidence', 6, 5,
+  c('slate', 'Clean Slate', '[discard|Discard] 5 cards at once.', 'vice:burn_evidence', 'Burn the Evidence', 6, 5,
     (f) => inRoom(f, (r) => r.bigDiscard)),
   c('untouched', 'Untouched', 'Win 4 fights without being hit, over any number of runs.', 'sidearm:rifle', 'Long Rifle', 10, 4,
     (f) => career(f, 'clean')),
@@ -121,53 +130,53 @@ const QUEUE: Contract[] = [
     (f) => wonWith(f, (r) => r.seconds < 25)),
   c('blind', 'Colour Blind', 'Play 15 Flushes, over any number of runs.', 'vice:two_faced', 'Two-Faced Dealer', 15, 15,
     (f) => (f.meta.totals.flushes ?? 0) + flushes(f)),
-  c('lastdeal', 'Last Deal', 'Beat the act 1 boss in 2 runs.', 'vice:stopped_watch', 'The Stopped Watch', 12, 2,
+  c('lastdeal', 'Last Deal', 'Beat the act 1 [boss] in 2 runs.', 'vice:stopped_watch', 'The Stopped Watch', 12, 2,
     (f) => career(f, 'dealer')),
   c('across', 'Across the Room', 'Play a Straight.', 'vice:long_con', 'Long Con', 10, 1,
     (f) => hands(f, 'straight', 'straightFlush', 'royal')),
-  c('rooted', 'Stand Your Ground', 'Win a fight without dashing.', 'vice:cold_sweat', 'Cold Sweat', 8, 1,
+  c('rooted', 'Stand Your Ground', 'Win a fight without [dash|dashing].', 'vice:cold_sweat', 'Cold Sweat', 8, 1,
     (f) => wonWith(f, (r) => r.dashes === 0)),
   c('chain', 'Chain Reaction', 'Kill 5 enemies with one hand.', 'vice:powder_trail', 'Powder Trail', 10, 5,
     (f) => inRoom(f, (r) => r.bestMulti)),
-  c('pocket', 'Pocket Money', 'Earn 120 gold in one run.', 'event:monte', 'Three-Card Monte', 8, 120,
+  c('pocket', 'Pocket Money', 'Earn 120 [gold] in one run.', 'event:monte', 'Three-Card Monte', 8, 120,
     (f) => f.run?.stats.goldEarned ?? 0),
-  c('trouble', 'Regular Trouble', 'Beat the act 1 boss in 4 runs.', 'drink:absinthe', 'Absinthe', 12, 4,
+  c('trouble', 'Regular Trouble', 'Beat the act 1 [boss] in 4 runs.', 'drink:absinthe', 'Absinthe', 12, 4,
     (f) => career(f, 'dealer')),
-  c('scratch', 'Not a Scratch', 'Beat a boss and be hit no more than once.', 'vice:silk_glove', 'Silk Glove', 15, 1,
+  c('scratch', 'Not a Scratch', 'Beat a [boss] and be hit no more than once.', 'vice:silk_glove', 'Silk Glove', 15, 1,
     (f) => beatBoss(f, (r) => r.hits <= 1)),
-  c('dance', 'Dance Floor', 'Win an elite fight without being hit.', 'vice:cutthroat_waltz', 'Cutthroat Waltz', 15, 1,
+  c('dance', 'Dance Floor', 'Win an [elite] fight without being hit.', 'vice:cutthroat_waltz', 'Cutthroat Waltz', 15, 1,
     (f) => wonWith(f, (r) => r.kind === 'elite' && r.hits === 0)),
-  c('rack', 'Full Pockets', 'Hold 4 vices at once.', 'event:notary', 'The Devil’s Notary', 10, 4,
+  c('rack', 'Full Pockets', 'Have 4 [vice|vices] at once.', 'event:notary', 'The Devil’s Notary', 10, 4,
     (f) => f.run?.vices.length ?? 0),
   c('habit', 'Known Habit', 'Play one hand type 25 times in one run.', 'event:bookie', 'The Bookie', 12, 25,
     (f) => Math.max(0, ...Object.values(f.run?.stats.handCounts ?? {}))),
-  c('light', 'Travel Light', 'Beat a boss holding 2 vices or fewer.', 'vice:empty_chair', 'The Empty Chair', 15, 1,
+  c('light', 'Travel Light', 'Beat a [boss] holding 2 [vice|vices] or fewer.', 'vice:empty_chair', 'The Empty Chair', 15, 1,
     (f) => beatBoss(f, () => (f.run?.vices.length ?? 9) <= 2)),
-  c('bleeding', 'Bleeding Heart', 'Score 20 Hearts in one run.', 'vice:heart_on_back', 'Heart on Your Back', 10, 20,
+  c('bleeding', 'Bleeding Heart', 'Score 20 [hearts|Hearts] in one run.', 'vice:heart_on_back', 'Heart on Your Back', 10, 20,
     (f) => count(f, 'hearts')),
-  c('elites', 'Staff Turnover', 'Win 2 elite fights in one run.', 'event:revolver', 'The Gentleman’s Game', 10, 2,
+  c('elites', 'Staff Turnover', 'Win 2 [elite] fights in one run.', 'event:revolver', 'The Gentleman’s Game', 10, 2,
     (f) => count(f, 'elites')),
-  c('envelope', 'Fat Envelope', 'Hold 110 gold.', 'vice:fat_wallet', 'Fat Wallet', 8, 110,
+  c('envelope', 'Fat Envelope', 'Have 110 [gold] at once.', 'vice:fat_wallet', 'Fat Wallet', 8, 110,
     (f) => f.room?.gold ?? f.run?.gold ?? 0),
-  c('hired', 'Let the Gun Work', 'Make 30 kills with your sidearm in one run.', 'vice:hired_gun', 'Hired Gun', 10, 30,
+  c('hired', 'Let the Gun Work', 'Make 30 kills with your [sidearm] in one run.', 'vice:hired_gun', 'Hired Gun', 10, 30,
     (f) => count(f, 'gunKills')),
   c('heater', 'On a Heater', 'Win 3 fights in a row without being hit.', 'vice:hot_streak', 'Hot Streak', 12, 3,
     (f) => count(f, 'streakBest')),
-  c('snake', 'Double or Nothing', 'Beat the act 2 boss.', 'foil:ghost', 'Ghost cards', 15, 1,
+  c('snake', 'Double or Nothing', 'Beat the act 2 [boss].', 'foil:ghost', 'Ghost cards', 15, 1,
     (f) => beatBoss(f, (r) => r.act === 2)),
-  c('clock', 'Against the Clock', 'Beat a boss within 75 seconds of your own time.', 'vice:borrowed_time', 'Borrowed Time', 15, 1,
+  c('clock', 'Against the Clock', 'Beat a [boss] within 75 seconds of your own time.', 'vice:borrowed_time', 'Borrowed Time', 15, 1,
     (f) => beatBoss(f, (r) => r.seconds <= 75)),
   c('longnight', 'The Long Night', 'Clear 12 rooms in one run.', 'deck:pinochle', 'Pinochle Deck (Gunslinger)', 12, 12,
     (f) => f.run?.stats.roomsCleared ?? 0),
-  c('sharp', 'The Sharp End', 'Land the last blow on a boss with a High Card.', 'vice:needle', 'The Needle', 15, 1,
+  c('sharp', 'The Sharp End', 'Make the killing hit on a [boss] with a [high-card|High Card].', 'vice:needle', 'The Needle', 15, 1,
     (f) => count(f, 'bossHigh')),
-  c('bignumber', 'A Big Number', 'Deal 600 damage in one hit.', 'foil:glass', 'Glass cards', 12, 600,
+  c('bignumber', 'A Big Number', 'Deal 600 [damage] in one hit.', 'foil:glass', 'Glass cards', 12, 600,
     (f) => f.run?.stats.bestHit ?? f.meta.bestHit),
   c('cuts', 'Thinning the Herd', 'Remove 3 cards from your deck in one run.', 'event:marked_deck', 'The Marked Deck', 12, 3,
     (f) => count(f, 'removed')),
   c('potters', 'Deep Work', 'As the Undertaker, reach act 3.', 'deck:potters', 'Potter’s Field (Undertaker)', 15, 3,
     (f) => (f.run?.character === 'undertaker' ? f.run.act : 0)),
-  c('dowry', 'Come Into Money', 'As the Dealer’s Daughter, hold 200 gold.', 'deck:dowry', 'The Dowry (Daughter)', 15, 200,
+  c('dowry', 'Come Into Money', 'As the Dealer’s Daughter, have 200 [gold] at once.', 'deck:dowry', 'The Dowry (Daughter)', 15, 200,
     (f) => (f.run?.character === 'heiress' ? f.room?.gold ?? f.run.gold : 0)),
 ];
 

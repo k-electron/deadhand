@@ -165,9 +165,9 @@ export type Objective = 'hold' | 'hunt' | 'debt';
 /** As stored in w.director.objective; 0 is a room that only wants clearing. */
 const OBJECTIVE_IDS: readonly (Objective | null)[] = [null, 'hold', 'hunt', 'debt'];
 const BANNERS: Record<Objective, { name: string; text: (left: number) => string }> = {
-  hold: { name: 'Hold the light', text: (left) => `Stand in the spotlight. Time runs there even when you do not. ${left}s to go.` },
-  hunt: { name: 'Hunt the mark', text: () => 'Catch the marked croupier. It slips away twice before you can finish it.' },
-  debt: { name: 'Run out the debt', text: (left) => `Survive. The clock only runs while time does. ${left}s owed.` },
+  hold: { name: 'Hold the light', text: (left) => `Stand in the light. Time does not stop there, even when you stand still. ${left}s to go.` },
+  hunt: { name: 'Hunt the mark', text: () => 'Kill the croupier under the gold arrow. It slips away twice before you can finish it.' },
+  debt: { name: 'Survive the count', text: (left) => `Stay alive. Standing still all but stops the count. ${left}s to go.` },
 };
 
 /** What a room asks for besides clearing it. Fixed by the seed and the room, so a map may show it beforehand. */
@@ -318,7 +318,7 @@ export const director: DirectorModule = {
     const pending = stepBlasts(w, api, dt);
     if (w.kind === 'boss') return bossRoom(w, api, dt);
     if (w.director.objective) return objectiveRoom(w, api, dt);
-    if (w.marked && !w.rule) setRule(w, { id: 'obj:door', name: 'Marked door', text: 'Clear the room and the Ace is yours.', t: 0 });
+    if (w.marked && !w.rule) setRule(w, { id: 'obj:door', name: 'Marked door', text: 'This is the Ace room. Clear it and the Ace is yours.', t: 0 });
     // Elites that mend faster than a thin hand can cut would otherwise hold a player here for good.
     lastOrders(w);
     const alive = living(w);

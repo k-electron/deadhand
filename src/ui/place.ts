@@ -25,10 +25,13 @@ const apart = (a: Box, b: Box): number =>
 /**
  * A `width` by `height` note beside `target`, inside `bounds`. The first side in `order` that stays on screen and
  * hides none of `others` wins; failing that, the one that hides least, neighbours of the target counting most.
+ * With `keep`, the note may also stand beside `keep.read` (the sentence the target is in), which it hides only when
+ * there is nowhere else on screen, and it would rather not hide `keep.spare`. Its pointer still aims at the target.
  */
 export function place(
   target: Box, width: number, height: number, bounds: Box, others: readonly Box[] = [],
   order: readonly Side[] = ['above', 'below', 'right', 'left'], gap = 10,
+  keep?: { read: Box; spare?: readonly Box[] },
 ): Placed {
   const midX = (target.left + target.right) / 2;
   const midY = (target.top + target.bottom) / 2;
@@ -36,13 +39,25 @@ export function place(
   const down = (): number => clamp(midY - height / 2, bounds.top, bounds.bottom - height);
   let best: Placed | null = null;
   let least = Infinity;
-  for (const side of order) {
-    const left = side === 'left' ? target.left - gap - width : side === 'right' ? target.right + gap : across();
-    const top = side === 'above' ? target.top - gap - height : side === 'below' ? target.bottom + gap : down();
+  const anchors: Box[] = [target];
+  if (keep) {
+    anchors.push({
+      left: Math.min(target.left, keep.read.left), top: Math.min(target.top, keep.read.top),
+      right: Math.max(target.right, keep.read.right), bottom: Math.max(target.bottom, keep.read.bottom),
+    });
+  }
+  for (const [side, from] of anchors.flatMap((a) => order.map((s) => [s, a] as const))) {
+    const left = side === 'left' ? from.left - gap - width : side === 'right' ? from.right + gap : across();
+    const top = side === 'above' ? from.top - gap - height : side === 'below' ? from.bottom + gap : down();
     const box: Box = { left, top, right: left + width, bottom: top + height };
     const over = Math.max(0, bounds.left - left) + Math.max(0, box.right - bounds.right)
       + Math.max(0, bounds.top - top) + Math.max(0, box.bottom - bounds.bottom);
     let cost = over > 0.5 ? 1e12 + over : 0;
+    if (keep) {
+      const lost = area(box, keep.read);
+      if (lost > 0) cost += 1e9 + lost * 100;
+      for (const face of keep.spare ?? []) cost += area(box, face) * 3;
+    }
     for (const other of others) {
       const hidden = area(box, other);
       if (hidden > 0) cost += apart(other, target) <= NEXT_TO ? 1e7 + hidden * 100 : hidden;

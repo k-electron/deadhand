@@ -9,7 +9,7 @@ export type DeviceKind = 'keys' | 'pad';
 
 export const ACTION_NAMES: Record<Action, string> = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right', dash: 'Dash', play: 'Play hand',
-  discard: 'Discard', best: 'Best hand', clear: 'Clear picks', cardPrev: 'Card cursor left',
+  discard: 'Discard', best: 'Pick best hand', clear: 'Clear picks', cardPrev: 'Card cursor left',
   cardNext: 'Card cursor right', cardToggle: 'Pick card at cursor', sortRank: 'Sort by rank',
   sortSuit: 'Sort by suit', pause: 'Pause',
 };

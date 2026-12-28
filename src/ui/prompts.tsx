@@ -46,7 +46,7 @@ export function movePrompt(): string {
 
 const HELP: readonly [Action, string][] = [
   ['dash', 'dash'], ['cardPrev', 'card left'], ['cardNext', 'card right'], ['cardToggle', 'pick'], ['play', 'play'],
-  ['discard', 'discard'], ['best', 'best hand'], ['clear', 'clear'], ['sortRank', 'sort by rank'], ['sortSuit', 'sort by suit'],
+  ['discard', 'discard'], ['best', 'pick best'], ['clear', 'clear'], ['sortRank', 'sort by rank'], ['sortSuit', 'sort by suit'],
   ['pause', 'pause'],
 ];
 

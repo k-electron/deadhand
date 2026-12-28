@@ -1,155 +1,232 @@
-import { useSignal } from '@preact/signals';
-import { plain, SUIT_GIVES } from '../../codex';
+// The Codex: what every word means, filling in as things are met. It lies over whatever screen it was opened from,
+// one layer to a page (front, topic, entry), so going back finds each page, and the game, as it was left.
+import { useEffect, useState } from 'preact/hooks';
+import { context, GROUPS, plain, sections, tell, unread, type Group } from '../../codex';
 import { characterById } from '../../run/characters';
-import { contractFor, posted } from '../../run/contracts';
 import { HISTORY_KEPT } from '../../run/save';
 import { sidearmById } from '../../run/sidearms';
-import { VICES } from '../../run/vices';
-import { ENEMY_INFO } from '../../sim/enemies';
-import { TUNING } from '../../sim/config';
-import { biteDamage, HAND_ORDER, HAND_SPECS, HOLE_BITES, hitOf } from '../../sim/hands';
-import { playerStats } from '../../run/stats';
-import type { Card, HandType, Rank, Suit } from '../../shared/types';
-import { CardFace } from '../card';
+import { viceById } from '../../run/vices';
+import { HAND_SPECS } from '../../sim/hands';
+import type { HandType } from '../../shared/types';
+import { runHeadline } from '../cause';
+import { closeCodex, openCodex } from '../codex/door';
+import { blanks, parts, sample, search, type CodexView, type Known } from '../codex/model';
+import { Cards, HAND_OF, Picture } from '../codex/pictures';
 import { useColumns } from '../columns';
 import { useUi } from '../context';
-import { Cut } from '../glyphs';
-import { Icon, SuitIcon, ViceIcon } from '../icons';
-import { runHeadline } from '../cause';
-import { Screen } from '../widgets';
+import { Say } from '../describe';
+import { Button, Screen } from '../widgets';
+import '../codex/codex.css';
 
-const EXAMPLES: Record<HandType, string> = {
-  high: 'AS',
-  pair: 'KH KS',
-  twoPair: 'JC JD 4S 4H',
-  three: '9S 9H 9C',
-  straight: '5S 6H 7C 8D 9S',
-  flush: '2H 6H 9H JH KH',
-  fullHouse: 'QS QH QD 3C 3S',
-  four: '7S 7H 7C 7D',
-  straightFlush: '5C 6C 7C 8C 9C',
-  royal: 'TS JS QS KS AS',
-  five: 'AS AH AD AC AS',
+/** Each topic's picture is of something anybody may see. */
+const TOPIC_PICTURE: Record<Group, string> = {
+  start: 'time', cards: 'hand', damage: 'chips', hands: 'pair', suits: 'spades', health: 'health', vices: 'vice',
+  map: 'fight', floor: 'warning', enemies: 'staff', people: 'gun:peacemaker', between: 'run', upstairs: 'act',
 };
-const FACES: Record<string, Rank> = { T: 10, J: 11, Q: 12, K: 13, A: 14 };
-const example = (hand: HandType): Card[] =>
-  EXAMPLES[hand].split(' ').map((s, id) => ({ id, rank: FACES[s[0]!] ?? (Number(s[0]) as Rank), suit: s[1] as Suit, foil: null }));
 
-function Hands() {
+function useCodex() {
   const { game } = useUi();
-  const run = game.run.value;
-  const levels = run?.handLevels;
-  const damageMult = run ? playerStats(run).damageMult : 1;
+  void game.rev.value;
+  return context(game.meta.value, game.run.value);
+}
+
+/** One entry in a list: enough to answer the question without opening it. */
+function Row({ row, fresh, first }: { row: Known; fresh: boolean; first?: boolean }) {
+  const ui = useUi();
+  const hand = HAND_OF[row.id];
   return (
-    <>
-      <p class="note">(Hand chips + card chips) × mult, then each hit takes its hand’s share of that: the number is what one enemy loses, or less through armour or a shield. A crit multiplies it by {run ? Math.round(playerStats(run).critMult * 10) / 10 : 2}.</p>
-      <ul class="suit-help" aria-label="What each scoring suit does">
-        {(['S', 'H', 'D', 'C'] as const).map((suit) => <li key={suit}><SuitIcon suit={suit} />{SUIT_GIVES[suit]}</li>)}
-      </ul>
-      <ol class="hand-list">
-        {HAND_ORDER.map((hand) => {
-          const spec = HAND_SPECS[hand];
-          const level = levels?.[hand] ?? 1;
-          const chips = spec.chips + (level - 1) * spec.levelChips;
-          const mult = spec.mult + (level - 1) * spec.levelMult;
-          const share = `${Math.round(spec.share * 100)}%`;
-          const hit = hitOf(chips, mult, spec.share, damageMult);
-          return (
-            <li key={hand} class="sheet hand-row" tabIndex={0}>
-              <h2><Cut text={spec.name} /></h2>
-              <span class="example" aria-hidden="true">{example(hand).map((c) => <CardFace key={c.id} card={c} />)}</span>
-              <span class="score">
-                <b class="chips"><Cut text={chips} /></b>
-                <Cut text="×" />
-                <b class="mult"><Cut text={mult} /></b>
-              </span>
-              <p>
-                {spec.attack}
-                <small>
-                  Each hit is {share} of chips × mult{damageMult === 1 ? '' : ` × ${Math.round(damageMult * 100) / 100}`}; {spec.hits} {spec.unit}
-                  {hand === 'five' ? ` and ${HOLE_BITES} pulls of ${biteDamage(hit)}` : ''}.
-                  {hand === 'high' && ` From Act ${TUNING.score.repeatFromAct}, one thrown straight after another High Card deals ${Math.round(TUNING.score.repeatHigh * 100)}%: play something else in between, or hold the Needle.`}
-                  {' '}Level {level}: {hit} a hit before cards and vices. Each Trick adds +{spec.levelChips} chips, +{spec.levelMult} mult.
-                </small>
-              </p>
-            </li>
-          );
-        })}
-      </ol>
-    </>
+    <li>
+      <button type="button" class={`sheet codex-row${hand ? ' of-cards' : ''}`} data-entry={row.id} data-autofocus={first || undefined} onClick={() => openCodex(ui, row.id)}>
+        {hand ? <Cards hand={hand} /> : <Picture id={row.id} />}
+        <span class="codex-row-name">{row.name}{fresh && <em class="codex-new">New</em>}</span>
+        <span class="codex-row-short">{plain(row.short)}</span>
+      </button>
+    </li>
   );
 }
 
-function Vices() {
-  const { game } = useUi();
-  const meta = game.meta.value;
-  const seen = new Set(meta.seenVices);
-  const up = posted(meta);
-  /** The contract that still stands between the player and this vice. */
-  const lock = (id: string) => (meta.unlocked.includes(`vice:${id}`) ? undefined : contractFor(`vice:${id}`));
+function List({ rows, fresh, first }: { rows: readonly Known[]; fresh: ReadonlySet<string>; first?: boolean }) {
   const grid = useColumns<HTMLUListElement>();
   return (
-    <>
-      <p class="note">
-        {VICES.filter((v) => seen.has(v.id)).length} of {VICES.length} seen. A vice appears here once it has been offered to you.
-        Some must be earned on the contracts board first.
-      </p>
-      <ul class="vice-grid" ref={grid}>
-        {VICES.map((v) => seen.has(v.id) ? (
-          <li key={v.id} class={`sheet entry r-${v.rarity}`} tabIndex={0}>
-            <ViceIcon icon={v.icon} rarity={v.rarity} />
-            <h2>{v.name}</h2>
-            <em>{v.rarity}</em>
-            <p>{plain(v.desc.replace('{n}', '0'))}</p>
-          </li>
-        ) : lock(v.id) ? (
-          <li key={v.id} class="entry unseen locked-vice" tabIndex={0}>
-            <Icon name="lock" />
-            <p><b>{v.name}</b>{up.includes(lock(v.id)!) ? `Contract: ${lock(v.id)!.goal}` : 'Its contract is not up yet.'}</p>
-          </li>
-        ) : (
-          <li key={v.id} class="entry unseen" aria-label="Vice not yet seen"><Icon name="lock" /></li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-const BOSSES = new Set(['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house', 'founder']);
-
-function Enemies() {
-  const { game } = useUi();
-  const { upstairs, history } = game.meta.value;
-  // Nobody is told about the man upstairs before they have met him.
-  const met = upstairs > 0 || history.some((r) => r.beyond !== undefined);
-  const grid = useColumns<HTMLUListElement>();
-  return (
-    <ul class="enemy-grid" ref={grid}>
-      {Object.entries(ENEMY_INFO).filter(([kind]) => kind !== 'founder' || met).map(([kind, info]) => (
-        <li key={kind} class={`sheet entry${BOSSES.has(kind) ? ' boss' : ''}`} tabIndex={0}>
-          <Icon name={BOSSES.has(kind) ? 'boss' : 'skull'} />
-          <h2>{info.name}</h2>
-          {BOSSES.has(kind) && <em>Boss</em>}
-          <p>{info.hint}</p>
-        </li>
-      ))}
+    <ul class="codex-list" ref={grid}>
+      {rows.map((row, i) => <Row key={row.id} row={row} fresh={fresh.has(row.id)} first={!!first && i === 0} />)}
     </ul>
   );
 }
 
-const TABS = ['Hands', 'Vices', 'Enemies', 'Runs'] as const;
+function Topics() {
+  const ui = useUi();
+  const { game } = ui;
+  const c = useCodex();
+  const fresh = new Set(unread(c.meta));
+  const grid = useColumns<HTMLUListElement>();
+  const go = (view: CodexView) => (): void => ui.open({ id: 'codex', view });
+  const runs = game.meta.value.history.length;
+  return (
+    <ul class="codex-topics" ref={grid}>
+      {sections(c).map((s, i) => {
+        const n = s.rows.filter((r) => r.state === 'known' && fresh.has(r.id)).length;
+        return (
+          <li key={s.group}>
+            <button type="button" class="sheet codex-topic" data-topic={s.group} data-autofocus={i === 0 || undefined} onClick={go({ k: 'section', group: s.group })}>
+              <Picture id={TOPIC_PICTURE[s.group]} />
+              <b>{s.title}</b>
+              <small>{sample(s)}</small>
+              {n > 0 && <em class="codex-new">{n} new</em>}
+            </button>
+          </li>
+        );
+      })}
+      <li>
+        <button type="button" class="sheet codex-topic" data-topic="runs" onClick={go({ k: 'runs' })}>
+          <Picture id="run" />
+          <b>Your past runs</b>
+          <small>{runs ? `${runs} kept` : 'None finished yet'}</small>
+        </button>
+      </li>
+    </ul>
+  );
+}
+
+function Front() {
+  const ui = useUi();
+  const c = useCodex();
+  const [query, setQuery] = useState('');
+  const asked = query.trim().length >= 2;
+  const found = asked ? search(c, query) : [];
+  return (
+    <>
+      <label class="codex-find">
+        <span>Find a word</span>
+        <input
+          type="search" value={query} autocomplete="off" autocapitalize="off" spellcheck={false} enterKeyHint="search"
+          onInput={(e) => setQuery(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) openCodex(ui, found[0].id); }}
+        />
+      </label>
+      {!asked ? <Topics />
+        : found.length ? <List rows={found} fresh={new Set(unread(c.meta))} />
+          : <p class="note" role="status">No entry has that word yet. Some turn up as you play.</p>}
+    </>
+  );
+}
+
+/** What was new when a page was opened keeps its mark while the page is up; the door's count drops at once. */
+function useReading(ids: readonly string[]): ReadonlySet<string> {
+  const { game } = useUi();
+  const [fresh] = useState(() => new Set(unread(game.meta.peek())));
+  useEffect(() => { game.readCodex(ids); }, [game, ids.join()]);
+  return fresh;
+}
+
+function Topic({ group }: { group: Group }) {
+  const c = useCodex();
+  const section = sections(c).find((s) => s.group === group);
+  const under = section ? parts(section) : [];
+  const fresh = useReading(under.flatMap((p) => p.rows.map((r) => r.id)));
+  const unmet = section ? blanks(section) : [];
+  const grid = useColumns<HTMLUListElement>();
+  return (
+    <>
+      {under.map((p, i) => (
+        <section key={p.heading ?? ''} class="codex-part">
+          {p.heading && <h2>{p.heading}</h2>}
+          <List rows={p.rows} fresh={fresh} first={i === 0} />
+        </section>
+      ))}
+      {unmet.length > 0 && (
+        <section class="codex-part">
+          <h2>Not met yet</h2>
+          <ul class="codex-list" ref={grid}>
+            {unmet.map((line) => (
+              <li key={line} class="codex-blank" tabIndex={0}>
+                <span class="codex-pic" aria-hidden="true">?</span>
+                <span class="codex-row-name">Something not met yet</span>
+                <span class="codex-row-short">{line}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** A hand's arithmetic, kept behind a button: what it does comes first, in words. */
+function Numbers({ hand, long }: { hand: HandType; long: string }) {
+  const { game } = useUi();
+  const [open, setOpen] = useState(false);
+  const spec = HAND_SPECS[hand];
+  const level = game.run.value?.handLevels[hand] ?? 1;
+  return (
+    <div class="codex-numbers">
+      <button type="button" class="btn quiet" aria-expanded={open} onClick={() => { game.uiSound('click'); setOpen(!open); }}>
+        {open ? 'Hide the numbers' : 'Show the numbers'}
+      </button>
+      {open && (
+        <>
+          <p class="codex-score">
+            <span class="codex-box chips">{spec.chips + (level - 1) * spec.levelChips}</span> chips ×
+            <span class="codex-box mult">{spec.mult + (level - 1) * spec.levelMult}</span> mult
+          </p>
+          <p><Say text={long} quiet /></p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Entry({ id, direct }: { id: string; direct: boolean }) {
+  const ui = useUi();
+  const c = useCodex();
+  const told = tell(id, c);
+  useReading(told ? [id] : []);
+  if (!told) return <p class="note">That has not turned up yet.</p>;
+  const hand = HAND_OF[id];
+  const vice = id.startsWith('vice:') ? viceById(id.slice(5)) : undefined;
+  return (
+    <>
+      <article class="sheet codex-entry" data-entry={id}>
+        <header>
+          {!hand && <Picture id={id} />}
+          <div>
+            <h2>{told.name}</h2>
+            {vice && <p class="codex-kind">{vice.rarity} vice</p>}
+          </div>
+        </header>
+        {hand && <Cards hand={hand} />}
+        <p class="codex-short"><Say text={told.short} quiet /></p>
+        {told.long && !hand && <p><Say text={told.long} quiet /></p>}
+        {hand && told.long && <Numbers hand={hand} long={told.long} />}
+        {told.see.length > 0 && (
+          <nav class="codex-see" aria-label="Related entries">
+            <h3>Related</h3>
+            {told.see.map((other) => (
+              <Button key={other.id} kind="quiet" onClick={() => openCodex(ui, other.id)}>{other.name}</Button>
+            ))}
+          </nav>
+        )}
+      </article>
+      {direct && (
+        <Button class="codex-up" onClick={() => ui.open({ id: 'codex', view: { k: 'section', group: told.group } })}>
+          All of: {GROUPS[told.group]}
+        </Button>
+      )}
+    </>
+  );
+}
 
 function Runs() {
   const { game } = useUi();
   const history = game.meta.value.history;
   const grid = useColumns<HTMLOListElement>();
-  if (!history.length) return <p class="note">Your next run will be the first on file. The last {HISTORY_KEPT} are kept here.</p>;
+  if (!history.length) return <p class="note">Your next run will be the first kept here. The last {HISTORY_KEPT} are kept.</p>;
   return (
     <ol class="run-log" ref={grid}>
       {history.map((r, i) => (
-        <li key={i} tabIndex={0}>
+        <li key={i} tabIndex={0} data-autofocus={i === 0 || undefined}>
           <b>{runHeadline(r)}</b>
-          <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}, stake {r.stake}{r.daily ? ', daily' : ''}{r.weekly ? ', weekly' : ''}{r.beyond ? `, ${r.beyond} rooms past the House` : ''}.</span>
+          <span>{characterById(r.character).name}, {sidearmById(r.sidearm).name}{r.stake ? `, stake ${r.stake}` : ''}{r.daily ? ', daily' : ''}{r.weekly ? ', weekly' : ''}{r.beyond ? `, ${r.beyond} rooms past the House` : ''}.</span>
           <span>Act {r.act}, {r.rooms} {r.rooms === 1 ? 'room' : 'rooms'}. Best hit {r.bestHit}. Seed {r.seed}</span>
         </li>
       ))}
@@ -157,29 +234,36 @@ function Runs() {
   );
 }
 
-export function Codex() {
-  const { game } = useUi();
-  const tab = useSignal<(typeof TABS)[number]>('Hands');
+export function Codex({ view = { k: 'home' } }: { view?: CodexView }) {
+  const ui = useUi();
+  const { game } = ui;
+  const c = useCodex();
+  const open = ui.overlays.value.filter((o) => o.id === 'codex');
+  const laid = open.length > 0;
+  // A number typed here must not reach the screen underneath: the reward screen takes a prize on 1, 2 or 3.
+  useEffect(() => {
+    if (!laid) return;
+    const hold = (e: KeyboardEvent): void => { if (/^[0-9]$/.test(e.key)) e.stopPropagation(); };
+    window.addEventListener('keydown', hold, true);
+    return () => window.removeEventListener('keydown', hold, true);
+  }, [laid]);
+  const sub = view.k === 'section' ? GROUPS[view.group]
+    : view.k === 'runs' ? 'Your past runs'
+      : view.k === 'entry' ? GROUPS[tell(view.id, c)?.group ?? 'start']
+        : 'What words and things mean. More fills in as you play.';
   return (
-    <Screen name="codex" title="Library" onBack={() => game.goto('parlour')}>
-      <div class="tabs" role="tablist" aria-label="Library section">
-        {TABS.map((t, i) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            class={`btn${tab.value === t ? ' on' : ''}`}
-            aria-selected={tab.value === t}
-            data-autofocus={i === 0 || undefined}
-            onClick={() => { game.uiSound('click'); tab.value = t; }}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" aria-label={tab.value}>
-        {tab.value === 'Hands' ? <Hands /> : tab.value === 'Vices' ? <Vices /> : tab.value === 'Runs' ? <Runs /> : <Enemies />}
-      </div>
+    <Screen
+      name={`codex codex-at-${view.k}`}
+      title="Codex"
+      sub={sub}
+      // The game's own route has nothing under it, so from there Back goes to the Parlour.
+      onBack={laid ? () => ui.close() : () => game.goto('parlour')}
+      aside={open.length > 1 ? <Button kind="quiet" class="codex-close" onClick={() => closeCodex(ui)}>Close</Button> : undefined}
+    >
+      {view.k === 'home' ? <Front />
+        : view.k === 'section' ? <Topic group={view.group} />
+          : view.k === 'entry' ? <Entry key={view.id} id={view.id} direct={open.length === 1} />
+            : <Runs />}
     </Screen>
   );
 }

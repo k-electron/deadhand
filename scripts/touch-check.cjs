@@ -241,7 +241,8 @@ const CASES = {
     // And exactly once: the sheet opened by one press must not have opened twice.
     await s.finger.tap(2, await s.at('.pause-button'));
     await s.page.waitForSelector('.pause .btn.primary');
-    await s.finger.tap(2, await s.at('.pause .btn:nth-of-type(3)'));
+    // Settings: after Resume, the Codex and View deck.
+    await s.finger.tap(2, await s.at('.pause .btn:nth-of-type(4)'));
     await s.page.waitForTimeout(150);
     want((await s.page.locator('.modal.settings').count()) === 1, `${await s.page.locator('.modal.settings').count()} settings sheets`);
     await s.finger.up(1);

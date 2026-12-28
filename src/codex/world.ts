@@ -14,8 +14,8 @@ import type { BossKind, CharacterId, EnemyKind, SidearmId } from '../shared/type
 import { TUNING } from '../sim/config';
 import { AI, BOSS, CHARACTER_RULES, DOOR, OBJECTIVES } from '../sim/enemyConfig';
 import { ENEMY_INFO } from '../sim/enemies';
-import { pct } from './play';
-import type { Ctx, Entry } from './types';
+import { num, pct, stats } from './play';
+import type { Ctx, Entry, Text } from './types';
 
 const act = (c: Ctx): number => c.run?.act ?? 1;
 const rest = (c: Ctx): number => (c.run ? healAfterStake(c.run, REST_HEAL) : REST_HEAL);
@@ -23,14 +23,14 @@ const rest = (c: Ctx): number => (c.run ? healAfterStake(c.run, REST_HEAL) : RES
 const UPGRADES: Entry[] = [
   {
     id: 'vice', name: 'Vice', group: 'vices', known: 'start', words: ['vice', 'vices'],
-    short: 'A lasting power. It works by itself for the rest of the run.',
-    long: `You win or buy them. You can hold ${VICE_SLOTS}. You can sell one for half its price in a shop, or when a reward comes and your slots are full.`,
+    short: 'A useful power you keep until the run ends. It works by itself.',
+    long: `In this game a vice is a good thing. You win vices as rewards or buy them in shops, and you can hold ${VICE_SLOTS}. You can sell one for half its price in a shop, or when a reward comes and all your places are full.`,
     see: ['rarity'],
   },
   {
     id: 'trick', name: 'Trick', group: 'vices', known: 'start', words: ['trick'],
-    short: 'Makes one kind of poker hand hit harder for the whole run.',
-    long: 'Each Trick raises the [hand-level|level] of one hand: more chips and more mult every time you play it.',
+    short: 'An upgrade that makes one poker hand hit harder until the run ends.',
+    long: 'Each Trick raises the [hand-level|level] of its hand by 1: more chips and more mult every time you play that hand.',
     see: ['hand-level'],
   },
   {
@@ -45,8 +45,8 @@ const UPGRADES: Entry[] = [
     see: ['shop'],
   },
   ...VICES.map((v): Entry => ({
-    id: `vice:${v.id}`, name: v.name, group: 'vices', known: 'met', each: true,
-    shroud: 'A vice you have not seen. Vices turn up as rewards and in shops.',
+    id: `vice:${v.id}`, name: v.name, group: 'vices', known: 'met',
+    shroud: 'Vices you have not seen yet. They turn up as rewards and in shops.',
     short: (c) => v.desc.replace('{n}', String(c.run?.vices.find((o) => o.id === v.id)?.n ?? 0)),
     see: ['vice'],
   })),
@@ -55,93 +55,93 @@ const UPGRADES: Entry[] = [
 const MAP: Entry[] = [
   {
     id: 'act', name: 'Act', group: 'map', known: 'start',
-    short: 'A run has 3 acts. Each is a map of rooms with a boss at the end.',
+    short: 'One of the 3 parts of a run. Each is a map of rooms with a boss at the end.',
   },
   {
     id: 'fight', name: 'Fight room', group: 'map', known: 'start',
-    short: 'Beat the waves of enemies to win gold and pick one reward.', see: ['wave'],
+    short: 'A room with enemies. Beat them all to get gold and pick one reward.', see: ['wave'],
   },
   {
-    id: 'wave', name: 'Wave', group: 'map', known: 'start', words: ['wave', 'waves'],
-    short: 'Enemies arrive in groups. The counter shows which group you are on.',
-    long: 'Red dashed circles on the floor show where enemies are about to appear.',
+    id: 'wave', name: 'Wave', group: 'floor', known: 'start', words: ['wave', 'waves'],
+    short: 'Enemies arrive in groups, called waves. A counter shows which one you are in.',
+    long: 'A red dashed circle on the floor shows where an enemy is about to appear.',
   },
   {
-    id: 'own-ring', name: 'The ring under your feet', group: 'map', known: 'start',
-    short: 'The ring of small lines marks you. It turns gold while nothing can hurt you.',
-    long: 'A white ring round you means enemies are very close.',
+    id: 'own-ring', name: 'The ring under your feet', group: 'floor', known: 'start',
+    short: 'A ring of small lines marks you. It turns gold while nothing can hurt you.',
+    long: 'A white glow around you means several enemies are very close.',
   },
   {
-    id: 'warning', name: 'Red marks on the floor', group: 'map', known: 'start',
-    short: 'A red line or ring shows where an attack is about to land. Step off it.',
+    id: 'warning', name: 'Red marks on the floor', group: 'floor', known: 'start',
+    short: 'A red line or ring shows where an attack is about to land. Step out of it.',
   },
   {
-    id: 'cover', name: 'Stacks of casino chips', group: 'map', known: 'start',
-    short: 'Walls on the floor. They stop enemy shots and your gun, and break when shot enough.',
-    long: 'Your cards go through them.',
+    id: 'cover', name: 'Stacks of casino chips', group: 'floor', known: 'start',
+    short: 'Walls on the floor. They stop enemy shots and your gun, until you break them.',
+    long: 'Your gun can break them if it hits them enough. Your played cards fly straight through.',
   },
   {
-    id: 'elite', name: 'Elite', group: 'map', known: 'met', shroud: 'A kind of enemy you will see on the map.', words: ['elite', 'elites'],
-    short: 'A much tougher enemy with a gold rim and a special power. Elite rooms give a [vice].',
-    long: 'The small sign over its head shows its power.',
+    id: 'elite', name: 'Elite', group: 'map', known: 'met', shroud: 'A tougher kind of enemy, with a room of its own on the map.', words: ['elite', 'elites'],
+    short: 'A much tougher enemy with a gold outline and a special power.',
+    long: 'On the map, a horned skull marks its room, and winning there gives a [vice]. A small round sign over its head shows the power.',
     see: ['swift', 'armoured', 'splitting', 'vampiric', 'volatile'],
   },
   {
     id: 'shop', name: 'Shop', group: 'map', known: 'start',
-    short: 'Spend gold on vices, cards and Tricks, heal, or pay to remove a card.', see: ['gold', 'reroll'],
+    short: 'Spend [gold] on vices, cards, Tricks and healing, or pay to remove a card.', see: ['gold', 'reroll'],
   },
   {
     id: 'rest', name: 'Rest room (candle)', group: 'map', known: 'start',
-    short: (c) => `Pick one: heal ${rest(c)} health, remove a card, or add a foil band to a card.`,
+    short: (c) => `A candle room. Pick one: heal ${rest(c)} health, remove a card, or add a foil band.`,
     see: ['remove-card', 'foil'],
   },
   {
     id: 'event', name: 'Event', group: 'map', known: 'start',
-    short: 'A short story with a choice. It may cost health or gold, and always leaves you alive.',
+    short: 'A short story with a choice. It may cost health or gold, and you always survive.',
   },
   {
     id: 'treasure', name: 'Treasure', group: 'map', known: 'start',
-    short: 'A room with no fight: some gold and a reward to pick.',
+    short: 'A room with no enemies: you get some gold and pick a reward.',
   },
   {
     id: 'boss', name: 'Boss', group: 'map', known: 'start', words: ['boss', 'bosses'],
-    short: `A big enemy that ends an act. Beating one heals up to ${BOSS_BREATHER} health.`,
+    short: `A very strong enemy at the end of an act. Beating it heals up to ${BOSS_BREATHER} health.`,
   },
   {
     id: 'marked-door', name: 'Marked door (red A)', group: 'map', known: 'met', shroud: 'Something that can show up on the map.', words: ['marked door'],
-    short: 'A harder fight marked with a red A. The prize is an [ace-prize|Ace].',
-    long: `It is a second way into a room, and you choose it. ${DOOR.waves} waves, led by elites. Winning pays a vice you pick, ${DOOR.gold} times the gold and this act’s [ace-prize|Ace].`,
+    short: 'A harder way into a room, marked with a red A. Prize: an [ace-prize|Ace].',
+    long: `You choose whether to take it. Inside are ${DOOR.waves} waves led by elites. Winning gives a vice you pick, ${DOOR.gold} times the gold and this act’s [ace-prize|Ace].`,
     see: ['ace-prize', 'elite'],
   },
   {
     id: 'ace-prize', name: 'Ace (the prize)', group: 'map', known: 'met', shroud: 'A prize from a harder fight.',
-    short: 'A prize from a marked door, one in each act.',
+    short: 'A prize you win at a marked door. Each act has one.',
     long: `Hold all ${ACES} when the last boss falls and something waits upstairs.`,
     see: ['marked-door'],
   },
   {
-    id: 'hold', name: 'Hold the light', group: 'map', known: 'met', shroud: 'Some rooms have a different goal.', words: ['hold the light'],
-    short: 'Stand in the gold circle until its ring fills. The circle keeps moving.',
+    id: 'hold', name: 'Hold the light', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['hold the light'],
+    short: 'A goal: stand in the gold circle until its ring is full. The circle moves.',
     long: (c) => `You need ${OBJECTIVES.hold.goal[act(c) - 1]} seconds of [game-time|game time] inside it, added up over every visit. Time runs while you stand in it. It moves every ${OBJECTIVES.hold.move} seconds.`,
   },
   {
-    id: 'hunt', name: 'Hunt the mark', group: 'map', known: 'met', shroud: 'Some rooms have a different goal.', words: ['hunt the mark'],
-    short: 'Kill the croupier under the gold arrow to clear the room.',
+    id: 'hunt', name: 'Hunt the mark', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['hunt the mark'],
+    short: 'A goal: kill the croupier under the gold arrow to clear the room.',
     long: `It slips away and turns up elsewhere as you hurt it, so you have to catch it ${OBJECTIVES.hunt.legs} times.`,
   },
   {
-    id: 'debt-room', name: 'Debt room (survive the clock)', group: 'map', known: 'met', shroud: 'Some rooms have a different goal.', words: ['debt', 'run out the debt'],
-    short: 'Stay alive until the count ends. It only counts down while you move.',
+    id: 'debt-room', name: 'Debt room (survive the clock)', group: 'floor', known: 'met', shroud: 'Some rooms have a different goal.', words: ['debt', 'run out the debt'],
+    short: 'A goal: stay alive until the count ends. It only counts down while you move.',
     long: (c) => `The count is ${OBJECTIVES.debt.goal[act(c) - 1]} seconds of [game-time|game time], drawn as a gold ring round you. Staying alive is enough.`,
   },
   {
-    id: 'last-orders', name: 'Last orders', group: 'map', known: 'met', shroud: 'Something that happens in very long fights.', words: ['last orders'],
-    short: 'In a very long fight your attacks and vices grow stronger, so it can end.',
-    long: `After ${BOSS.overtime.from} seconds of [game-time|game time], damage grows by ${pct(BOSS.overtime.perSecond)} for each further second.`,
+    id: 'last-orders', name: 'Last orders', group: 'floor', known: 'met', shroud: 'Something that happens in very long fights.', words: ['last orders'],
+    short: 'In a very long fight your hands and vices grow stronger, so it can end.',
+    long: `It starts after ${BOSS.overtime.from} seconds of [game-time|game time]. Then their damage grows by ${pct(BOSS.overtime.perSecond)} for each further second. A bar calls “last orders” just before it closes.`,
   },
   {
-    id: 'house-rule', name: 'House rule', group: 'map', known: 'met', words: ['house rule'],
-    short: 'A rule in force right now, shown in a banner. For example, one suit may not score.',
+    id: 'house-rule', name: 'House rule', group: 'floor', known: 'met', words: ['house rule'],
+    short: 'A rule for one fight, shown in a banner. For example, one suit may stop scoring.',
     long: 'A card of a banned suit can still be played. It adds no chips and no suit bonus, but its foil still works. A banned kind of hand cannot be played at all.',
   },
 ];
@@ -149,40 +149,40 @@ const MAP: Entry[] = [
 interface Foe { short: string; long?: string; act?: 2 }
 
 const FOES: Record<EnemyKind, Foe> = {
-  chip: { short: 'Small and runs at you. Weak alone, dangerous in a crowd.' },
-  die: { short: 'A die that stops, aims, then rushes in a straight line. Step to the side.' },
-  croupier: { short: 'Keeps its distance and throws slow cards at you.' },
+  chip: { short: 'A walking casino chip that runs at you. Weak alone, dangerous in a crowd.' },
+  die: { short: 'A walking die. It stops, aims, then rushes in a straight line. Step aside.' },
+  croupier: { short: 'A card dealer. It stays away from you and throws slow cards.' },
   cherry: { short: 'Runs at you and bursts into a ring of shots. Killing it also sets it off.' },
-  bouncer: { short: 'A heavy brute that charges. Make it hit a wall and it is stunned.' },
-  cutpurse: { short: 'Steals your gold and runs. Kill it quickly to get back double.' },
-  shark: { short: 'Circles you, then lunges.' },
-  roulette: { short: 'A wheel that never moves. Walk between the arms of its spiral of shots.' },
-  shill: { short: 'Shields the enemies round it. Kill it first.', act: 2, long: 'A [shield|shielded] enemy takes much less damage.' },
-  collector: { short: 'Aims a thin line at you, then fires one very fast shot.', act: 2 },
-  ante: { short: 'A slow stack that fires rings of shots and breaks into 4 Chips when killed.', act: 2 },
-  cooler: { short: 'You draw no new cards while you stand near it.', act: 2 },
+  bouncer: { short: 'Big and heavy. It charges at you, and stops, dizzy, if it hits a wall.' },
+  cutpurse: { short: 'A thief. It takes your gold and runs. Kill it fast to get back double.' },
+  shark: { short: 'Circles around you, then suddenly jumps at you.' },
+  roulette: { short: 'A wheel that stays in place and shoots in a spiral. Walk in the gaps.' },
+  shill: { short: 'Protects the enemies near it. Kill it first.', act: 2, long: 'The protected ones are [shield|shielded].' },
+  collector: { short: 'Points a thin line at you, then fires one very fast shot along it.', act: 2 },
+  ante: { short: 'A slow stack that shoots in rings and breaks into 4 Chips when it dies.', act: 2 },
+  cooler: { short: 'You get no new cards while you stand near it.', act: 2 },
 };
 
 const BOSS_TEXT: Record<Exclude<BossKind, 'founder'>, { short: string; act?: 2 | 3 }> = {
-  dealer: { short: 'Deals fans and rings of cards. Some hang in the air, then come for you.' },
-  pilot: { short: 'Sends walls of shots across the room. Go through the gap.' },
-  snakeEyes: { short: 'Two big dice. Each face is a different attack.', act: 2 },
-  bookmaker: { short: 'Fills every lane but one. Find the free lane, then watch for his charge.', act: 2 },
-  house: { short: 'Makes up rules as it goes. Each wall of shots has a doorway.', act: 3 },
+  dealer: { short: 'Throws cards in fans and rings. Some wait in the air, then fly at you.' },
+  pilot: { short: 'Sends walls of shots across the room. Walk through the gap.' },
+  snakeEyes: { short: 'Two big dice. The number each one shows decides its attack.', act: 2 },
+  bookmaker: { short: 'Attacks every lane but one. Stand in the free lane, then dodge his charge.', act: 2 },
+  house: { short: 'The casino itself. It makes new rules mid-fight. Each wall of shots has a gap.', act: 3 },
 };
 
 const AFFIX: Record<string, { name: string; short: string }> = {
   swift: { name: 'Swift', short: `An elite power: it moves ${pct(AI.swift - 1)} faster.` },
-  armoured: { name: 'Armoured', short: `An elite power: your gun does ${pct(TUNING.damage.armourGun)} damage to it, your cards ${pct(TUNING.damage.armourOther)}.` },
+  armoured: { name: 'Armoured', short: `An elite power: it takes ${pct(TUNING.damage.armourGun)} damage from your gun and ${pct(TUNING.damage.armourOther)} from your cards.` },
   splitting: { name: 'Splitting', short: `An elite power: it breaks into ${AI.splitChips} Chips when it dies.` },
-  vampiric: { name: 'Vampiric', short: 'An elite power: it heals itself while you stand near it.' },
-  volatile: { name: 'Volatile', short: 'An elite power: it explodes a moment after it dies. Get away from the body.' },
+  vampiric: { name: 'Vampiric', short: 'An elite power: it gets health back while you stand near it.' },
+  volatile: { name: 'Volatile', short: 'An elite power: it explodes a moment after it dies. Move away from it.' },
 };
 
 const ENEMIES: Entry[] = [
   {
     id: 'staff', name: 'Staff', group: 'enemies', known: 'start', words: ['staff'],
-    short: 'What the game calls your enemies. They all work for the casino.',
+    short: 'The casino’s word for your enemies. They all work there.',
   },
   ...(Object.keys(FOES) as EnemyKind[]).map((kind): Entry => ({
     id: `foe:${kind}`, name: ENEMY_INFO[kind].name, group: 'enemies', known: 'met',
@@ -201,12 +201,13 @@ const ENEMIES: Entry[] = [
     long: 'His gold shot moves even while you stand still.',
   },
   ...Object.entries(AFFIX).map(([id, a]): Entry => ({
-    id, name: a.name, group: 'enemies', known: 'met', shroud: 'A power some elite enemies have.', words: [id],
+    id, name: a.name, group: 'enemies', known: 'met', shroud: 'A power some of the toughest enemies have.', words: [id],
     short: a.short, see: ['elite'],
   })),
   {
     id: 'shield', name: 'Shielded', group: 'enemies', known: 'met', shroud: 'A protection some enemies give.', words: ['shielded'], act: 2,
-    short: `A shielded enemy takes only ${pct(TUNING.damage.shielded)} damage. Kill whoever shields it.`,
+    short: `A protected enemy takes only ${pct(TUNING.damage.shielded)} damage. Kill the one protecting it.`,
+    long: 'It wears a gold ring, with a chain to the enemy protecting it.',
   },
 ];
 
@@ -219,8 +220,8 @@ const CHAR: Record<CharacterId, string> = {
   heiress: `A hit costs ${CHARACTER_RULES.heiress.price} gold or more instead of health while you can pay. 3 health.`,
 };
 
-const GUN: Record<SidearmId, { short: string; long?: string }> = {
-  peacemaker: { short: 'Steady single shots. Every 6th shot is a crit, for double damage.' },
+const GUN: Record<SidearmId, { short: Text; long?: string }> = {
+  peacemaker: { short: (c) => `Steady single shots. Every 6th is a [crit], doing ${num(stats(c).critMult)} times the damage.` },
   sawedoff: { short: 'Five pellets at once, short reach. A kill right next to you draws a card.' },
   derringer: { short: 'One heavy shot, then a long reload. Playing a hand reloads it at once.' },
   rifle: { short: 'Slow shots that go through 3 enemies, and hit much harder from far away.' },
@@ -230,13 +231,13 @@ const GUN: Record<SidearmId, { short: string; long?: string }> = {
 
 const PEOPLE: Entry[] = [
   ...CHARACTERS.map((who): Entry => ({
-    id: `char:${who.id}`, name: who.name, group: 'people', known: who.id === 'gunslinger' ? 'start' : 'met', each: true,
-    shroud: 'A character you have not unlocked yet.',
+    id: `char:${who.id}`, name: who.name, group: 'people', known: who.id === 'gunslinger' ? 'start' : 'met',
+    shroud: 'Characters you have not unlocked yet.',
     short: CHAR[who.id],
   })),
   ...SIDEARMS.map((gun): Entry => ({
     id: `gun:${gun.id}`, name: gun.name, group: 'people', known: gun.id === 'peacemaker' || gun.id === 'sawedoff' ? 'start' : 'met',
-    shroud: 'A gun you have not unlocked.', words: [gun.name.toLowerCase()],
+    shroud: 'Guns you have not unlocked yet.', words: [gun.name.toLowerCase()],
     short: GUN[gun.id].short, long: GUN[gun.id].long, see: ['sidearm'],
   })),
 ];
@@ -246,71 +247,71 @@ const unlockedStakes = (c: Ctx): number => Math.min(MAX_STAKE, Math.max(c.run?.s
 const BETWEEN: Entry[] = [
   {
     id: 'markers', name: 'Markers', group: 'between', known: 'met', words: ['markers'],
-    short: 'Money you keep after a run ends. Spend it in the [parlour|Parlour].',
-    long: 'Every run you play pays some, more the further you get. [contracts|Contracts] and character levels pay too. Spend them in the [parlour|Parlour] between runs.',
+    short: 'Money you keep after a run ends. You spend it in the [parlour|Parlour].',
+    long: 'Every run pays some, more the further you get. Contracts and character levels pay too. You spend them between runs.',
     see: ['parlour', 'perks'],
   },
   {
     id: 'parlour', name: 'The Parlour', group: 'between', known: 'met', words: ['parlour'],
-    short: 'The place between runs. Spend your markers there.',
+    short: 'The room you visit between runs, to spend your markers.',
   },
   {
     id: 'story-debt', name: 'Your debt (the story)', group: 'between', known: 'met', words: ['bought down'],
-    short: 'In the story, you owe the casino. It is part of why you are at the table.',
-    long: 'When the game says it can be "bought down", it means: spend markers on upgrades and go further next time.',
+    short: 'The story: you owe the casino money, and that keeps you at its table.',
+    long: 'When a run ends, the game may say the debt “can be bought down”. It means: spend [markers] on upgrades, and your next run can go further.',
     see: ['markers'],
   },
   {
     id: 'contracts', name: 'Contract', group: 'between', known: 'met', words: ['contracts', 'contract'],
-    short: 'An optional goal that unlocks something new and pays [markers].',
-    long: 'You meet it by playing. Every contract on the board counts, all the time, though some must be done in one run or one fight. Pinning picks which 3 are shown while you play. More are put up as you play more runs.',
+    short: 'An optional goal you meet by playing. It unlocks something new and pays [markers].',
+    long: 'Every contract on the board counts, all the time, though some must be done within one run or one fight. The 3 pinned ones are shown while you play. More are put up as you play more runs.',
     see: ['unlock'],
   },
   {
     id: 'unlock', name: 'Unlocking', group: 'between', known: 'met',
-    short: 'Something new can now turn up in your runs, or be chosen before one.',
+    short: 'Opening something new for good: it can now turn up in runs, or be picked.',
   },
   {
     id: 'perks', name: 'Perks (the Ledger)', group: 'between', known: 'met', words: ['perks', 'perk', 'ledger'],
-    short: 'Small lasting upgrades bought with markers.',
-    long: 'They work in every run from then on, but not at the weekly table.',
+    short: 'Small upgrades you buy with markers. They stay for good.',
+    long: (c) => `They work in every run from then on${c.met.has('weekly') ? ', but not at the weekly table' : ''}.`,
     see: ['markers'],
   },
   {
     id: 'bar', name: ROOMS.bar.name, group: 'between', known: 'met',
-    short: `Restore it for ${ROOMS.bar.cost} markers, then pick a drink that lasts a whole run.`,
-    long: `There are ${DRINKS.length} drinks. Each gives something and takes something.`,
+    short: `Restore it for ${ROOMS.bar.cost} markers. Then pick a drink that changes your runs.`,
+    long: `There are ${DRINKS.length} drinks. Each gives something and takes something. The one you pick is poured at the start of every run until you change it.`,
     see: ['markers'],
   },
   {
     id: 'gunsmith', name: ROOMS.gunsmith.name, group: 'between', known: 'met', words: ['gunsmith', 'grip'],
-    short: `Restore it for ${ROOMS.gunsmith.cost} markers, then pick a grip that changes your gun.`,
+    short: `Restore it for ${ROOMS.gunsmith.cost} markers. Then pick a grip, a part that changes your gun.`,
     see: ['sidearm'],
   },
   {
     id: 'character-level', name: 'Character level and XP', group: 'between', known: 'met', words: ['xp'],
-    short: 'Each character earns XP in every run. New levels open new ways to start.',
-    long: `There are ${LEVEL_XP.length} levels. Levels 3 and 7 give a new deck, level ${SIDEGRADE_LEVEL} a [side-grade], the others markers. Losing earns XP too.`,
+    short: 'Each character earns XP (experience points) by playing, and grows in level.',
+    long: `There are ${LEVEL_XP.length} levels. Levels 3 and 7 give a new deck, level ${SIDEGRADE_LEVEL} a [side-grade], and the others give markers. A lost run earns XP too.`,
     see: ['side-grade', 'alt-deck'],
   },
   {
     id: 'side-grade', name: 'Side-grade', group: 'between', known: 'met', words: ['side-grade'],
-    short: 'An optional twist for one character: one thing better, another worse.',
+    short: 'An optional change to one character: one thing gets better, another worse.',
     long: (c) => `You switch it on before a run.${c.meta.characters.includes('counter') ? ` "${SIDEGRADES.counter.name}" shows the next 3 cards of your deck.` : ''}`,
   },
   {
     id: 'alt-deck', name: 'Other decks', group: 'between', known: 'met',
-    short: 'A different set of starting cards for a character, chosen before a run.',
+    short: 'Another set of starting cards for a character. You choose it before a run.',
     long: `Each character has ${EXTRA_DECKS.gunslinger.length} of them, from levels and [contracts].`,
   },
   {
     id: 'stake', name: 'Stake (difficulty)', group: 'between', known: 'met', words: ['stake', 'stakes'],
-    short: 'Difficulty. Each higher stake adds one more rule against you.',
+    short: 'How hard a run is. Each higher stake adds one more rule against you.',
     long: (c) => `A stake keeps all the rules below it. Win to open the next one. ${STAKES.slice(1, unlockedStakes(c) + 1).map((s) => `${s.level}, ${s.name}: ${s.text}`).join(' ')}`.trim(),
   },
   {
     id: 'daily', name: 'Daily run', group: 'between', known: 'met', words: ['daily run'],
-    short: 'One seed for everyone each day, so players can compare.',
+    short: 'A run with the same luck for everyone that day, so players can compare.',
     see: ['seed'],
   },
   {
@@ -324,16 +325,16 @@ const BETWEEN: Entry[] = [
 const UPSTAIRS: Entry[] = [
   {
     id: 'house-law', name: 'House law', group: 'upstairs', known: 'met', words: ['house law'],
-    short: 'A rule change for a whole run. It takes something and gives something back.',
+    short: 'A rule for a whole run. It takes something away and gives something back.',
   },
   {
     id: 'stairs', name: 'The stairs', group: 'upstairs', known: 'met', words: ['stairs', 'upstairs'],
-    short: `Beat the House holding ${ACES} Aces and you may climb to a fourth floor.`,
+    short: `Beat the House while holding ${ACES} Aces and you may climb to a fourth floor.`,
     see: ['ace-prize'],
   },
   {
     id: 'endless', name: 'Staying at the table', group: 'upstairs', known: 'met',
-    short: 'Floors that go on for as long as you live. Before each you take a new House law.',
+    short: 'Playing on after the last boss: floor after floor, as long as you live.',
     see: ['house-law'],
   },
 ];

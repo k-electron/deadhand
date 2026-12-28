@@ -1,4 +1,5 @@
 import { useRef } from 'preact/hooks';
+import { entry } from '../../codex';
 import { sidearmById } from '../../run/sidearms';
 import { viceById } from '../../run/vices';
 import { TUNING } from '../../sim/config';
@@ -9,7 +10,6 @@ import type { Rank, Suit } from '../../shared/types';
 import { useSignalEffect } from '@preact/signals';
 import { useUi } from '../context';
 import { worthShowing } from '../disclose';
-import { useHintMode } from '../hints/prefs';
 import { Cut } from '../glyphs';
 import { Icon, SuitIcon, ViceIcon } from '../icons';
 import { columns } from '../place';
@@ -23,7 +23,7 @@ const PER_HEAL = TUNING.blood.perHeal;
 function Health() {
   const key = useHud((w) => `${w.player.hp}/${w.player.maxHp}`, '0/0');
   const [hp, max] = key.value.split('/').map(Number) as [number, number];
-  return <HpPips hp={hp} max={max} />;
+  return <HpPips hp={hp} max={max} term="health" />;
 }
 
 /** The Dealer's Daughter: how many more hits her gold will cover before her hearts are next. */
@@ -35,7 +35,7 @@ function GoldSkin() {
   const n = covers.value;
   if (n < 0) return null;
   return (
-    <div class={`gold-skin${n ? '' : ' bare'}`}>
+    <div class={`gold-skin${n ? '' : ' bare'}`} data-term="gold">
       <Icon name="coin" />
       <span>{n === 0 ? 'Next hit costs health' : `Gold covers ${n} hit${n === 1 ? '' : 's'}`}</span>
     </div>
@@ -47,7 +47,7 @@ function Blood() {
   const blood = useHud((w) => Math.min(PER_HEAL, Math.floor(w.player.blood)), 0);
   if (!worthShowing(game.meta.value, game.learned.value, 'blood', blood.value > 0)) return null;
   return (
-    <div class="blood" role="img" aria-label={`Blood ${blood.value} of ${PER_HEAL}. A full meter heals 1.`}>
+    <div class="blood" data-term="blood" role="img" aria-label={`Blood ${blood.value} of ${PER_HEAL}. A full meter heals 1.`}>
       <SuitIcon suit="H" />
       <span class="segments">
         {Array.from({ length: PER_HEAL }, (_, i) => <i key={i} class={i < blood.value ? 'on' : ''} />)}
@@ -74,7 +74,7 @@ function Dashes() {
   });
 
   return (
-    <div class="dashes" ref={ref} role="img" aria-label={`Dash ${charges} of ${max}`}>
+    <div class="dashes" data-term="dash" ref={ref} role="img" aria-label={`Dash ${charges} of ${max}`}>
       <Icon name="dash" />
       {Array.from({ length: max }, (_, i) => <i key={i} class={i < charges ? 'on' : ''}><b /></i>)}
     </div>
@@ -95,7 +95,7 @@ function Sidearm() {
   });
 
   return (
-    <div class="sidearm-hud" role="img" aria-label={`Sidearm: ${gun.name}${gun.mag ? `, ${Math.max(0, rounds.value)} of ${gun.mag} volleys` : ''}`}>
+    <div class="sidearm-hud" data-term="sidearm" role="img" aria-label={`Sidearm: ${gun.name}${gun.mag ? `, ${Math.max(0, rounds.value)} of ${gun.mag} volleys` : ''}`}>
       <Icon name={gun.icon} />
       {gun.mag && rounds.value >= 0 ? (
         <span class="rounds">{Array.from({ length: gun.mag }, (_, i) => <i key={i} class={i < rounds.value ? 'on' : ''} />)}</span>
@@ -119,7 +119,7 @@ function NextCards() {
   if (!run?.sidegrade || run.character !== 'counter' || !next.value) return null;
   const cards = next.value.split(' ').map((c) => ({ rank: Number(c.slice(0, -1)) as Rank, suit: c.slice(-1) as Suit }));
   return (
-    <p class="next-cards" aria-label={`Next cards: ${cards.map((c) => `${RANKS[c.rank] ?? c.rank} of ${SUITS[c.suit]}`).join(', ')}`}>
+    <p class="next-cards" data-term="deck" aria-label={`Next cards: ${cards.map((c) => `${RANKS[c.rank] ?? c.rank} of ${SUITS[c.suit]}`).join(', ')}`}>
       <small>Next</small>
       {cards.map((c, i) => <span key={i} aria-hidden="true">{RANKS[c.rank] ?? c.rank}<SuitIcon suit={c.suit} /></span>)}
     </p>
@@ -147,7 +147,7 @@ function ViceStrip() {
       {vices.map((v) => {
         const def = viceById(v.id);
         if (!def) return null;
-        return <li key={v.id} data-vice={v.id} class={`r-${def.rarity}`} aria-label={def.name}><ViceIcon icon={def.icon} rarity={def.rarity} /></li>;
+        return <li key={v.id} data-vice={v.id} data-term={`vice:${v.id}`} class={`r-${def.rarity}`} aria-label={def.name}><ViceIcon icon={def.icon} rarity={def.rarity} /></li>;
       })}
     </ul>
   );
@@ -191,12 +191,27 @@ function BossBar({ name }: { name: string }) {
   });
 
   return (
-    <div class="boss">
+    <div class="boss" data-term="boss">
       <h2><Cut text={name} /></h2>
       <div class="boss-bar" ref={bar} role="progressbar" aria-label={`${name} health`} aria-valuemin={0} aria-valuemax={100}>
         <i ref={fill} />
       </div>
     </div>
+  );
+}
+
+/** What a banner is explained as, by the rule it announces. */
+const RULE_TERM: Record<string, string> = { 'obj:hold': 'hold', 'obj:hunt': 'hunt', 'obj:debt': 'debt-room', 'obj:lastorders': 'last-orders' };
+
+/** The names of the powers the elites in the room carry: the signs over their heads say nothing by themselves. */
+function Powers() {
+  const key = useHud((w) => [...new Set(w.enemies.flatMap((e) => (e.dead || e.boss ? [] : e.affixes)))].sort().join(' '), '');
+  if (!key.value) return null;
+  return (
+    <p class="powers">
+      <span>Elite:</span>
+      {key.value.split(' ').map((id) => <b key={id} class="term" data-term={id}>{entry(id)?.name ?? id}</b>)}
+    </p>
   );
 }
 
@@ -206,19 +221,24 @@ export function WaveOrBoss() {
   const rule = useHud((w) => (w.rule ? `${w.rule.id}|${w.rule.name}|${w.rule.text}` : ''), '');
   const [ruleId = '', ruleName, ruleText = ''] = rule.value.split('|');
   const objective = ruleId.startsWith('obj:');
-  // "Marked" means nothing to a newcomer; the gold arrow over its head does.
-  const said = useHintMode() === 'teach' ? ruleText.replace('marked croupier', 'gold-arrow croupier') : ruleText;
+  // The marked door's own line is the small tag under the wave, which no other banner can push out.
+  const marked = useHud((w) => !!w.marked, false);
+  const banner = rule.value && ruleId !== 'obj:door';
   // The count at the end of an objective must never break across two lines.
-  const [, lead = said, count = ''] = /^(.*?)\s*(\d+s (?:to go|owed)\.)$/.exec(said) ?? [];
+  const [, lead = ruleText, count = ''] = /^(.*?)\s*(\d+s to go\.)$/.exec(ruleText) ?? [];
   const name = boss.value ? ENEMY_INFO[boss.value as keyof typeof ENEMY_INFO].name : '';
 
   return (
     <>
       {name ? <BossBar name={name} /> : wave.value && (
-        <div class="wave"><span>Wave</span><Cut text={wave.value} /></div>
+        <div class="wave" data-term="wave"><span>Wave</span><Cut text={wave.value} /></div>
       )}
-      {rule.value && (
-        <div class={`rule${objective ? ' objective' : ''}${count ? ' counted' : ''}`} role={objective ? 'status' : 'alert'}>
+      {marked.value && (
+        <p class="ace-room" data-term="marked-door" role="status"><i aria-hidden="true">A</i> Ace room: clear it to win the Ace</p>
+      )}
+      <Powers />
+      {banner && (
+        <div class={`rule${objective ? ' objective' : ''}${count ? ' counted' : ''}`} data-term={RULE_TERM[ruleId] ?? 'house-rule'} role={objective ? 'status' : 'alert'}>
           <b>{objective ? 'Objective' : 'House rule'}: {ruleName}</b>
           <span><span class="lead">{lead}</span>{count && <> <em>{count}</em></>}</span>
         </div>
@@ -231,15 +251,18 @@ export function Purse() {
   const { game } = useUi();
   const gold = useHud((w) => Math.max(0, w.run.gold + w.goldEarned), 0);
   const discards = useHud((w) => w.hand.discardsLeft, 0);
+  // What thieves still on the table are holding: killing one gives it back.
+  const stolen = useHud<number>((w) => w.enemies.reduce((n, e) => n + (e.dead ? 0 : e.data.stolen ?? 0), 0), 0);
   const finger = useRef(false);
   const pause = (): void => { game.uiSound('click'); game.setPaused(true); };
   return (
     <div class="purse">
-      <div class="counter gold-counter" role="img" aria-label={`Gold ${gold.value}`}>
+      <div class={`counter gold-counter${stolen.value ? ' robbed' : ''}`} data-term="gold" role="img" aria-label={`Gold ${gold.value}`}>
         <Icon name="coin" />
         <Cut text={gold.value} />
+        {stolen.value > 0 && <span class="stolen" role="status">Thief took {stolen.value} gold. Kill it.</span>}
       </div>
-      <div class="counter discard-counter" role="img" aria-label={`Discards left ${discards.value}`}>
+      <div class="counter discard-counter" data-term="discard" data-full role="img" aria-label={`Discards left ${discards.value}`}>
         <span>Discards</span>
         <Cut text={discards.value} />
       </div>

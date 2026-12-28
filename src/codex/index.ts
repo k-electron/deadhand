@@ -60,9 +60,9 @@ export function sections(c: Ctx): Section[] {
       const state = stateOf(e, c);
       if (state === 'known') rows.push({ state, unread: fresh.has(e.id), ...tell(e.id, c)! });
       else if (state === 'shrouded') {
-        const key = e.each ? e.id : e.shroud!;
-        if (!blanks.has(key)) rows.push({ state, key: `blank-${blanks.size}`, line: e.shroud! });
-        blanks.add(key);
+        // One row for all that share a line: a row for each would give their number away.
+        if (!blanks.has(e.shroud!)) rows.push({ state, key: `blank-${blanks.size}`, line: e.shroud! });
+        blanks.add(e.shroud!);
       }
     }
     return { group, title: GROUPS[group], rows };

@@ -1,6 +1,7 @@
-import { CONTRACTS, isDone, pinned, posted, type Contract } from '../../run/contracts';
+import { CONTRACTS, isDone, pinned, posted, rewardKind, type Contract } from '../../run/contracts';
 import { useColumns } from '../columns';
 import { useUi } from '../context';
+import { Say } from '../describe';
 import { Cut } from '../glyphs';
 import { Icon } from '../icons';
 import { Button, Screen, Stat } from '../widgets';
@@ -14,12 +15,17 @@ function useProgress(): (x: Contract) => number {
   return (x) => Math.min(x.target, Math.max(meta.progress[x.id] ?? 0, run ? x.value({ meta, run, room: null, end: null }) : 0));
 }
 
+/** Contracts counted as the furthest act reached, where "1 of 2" would say nothing. */
+const BY_ACT = new Set(['counter', 'cheat', 'potters']);
+const howFar = (x: Contract, at: number): string =>
+  (BY_ACT.has(x.id) ? `Furthest so far: ${at ? `act ${at}` : 'none'}` : `${at} of ${x.target}`);
+
 function Bar({ x, at }: { x: Contract; at: number }) {
-  if (x.target === 1) return null;
+  if (x.target === 1) return <p class="progress-none">Not done yet</p>;
   return (
-    <div class="progress" role="progressbar" aria-label={`${x.name} progress`} aria-valuemin={0} aria-valuemax={x.target} aria-valuenow={at}>
+    <div class="progress" role="progressbar" aria-label={`${x.name} progress`} aria-valuemin={0} aria-valuemax={x.target} aria-valuenow={at} aria-valuetext={howFar(x, at)}>
       <i style={{ transform: `scaleX(${at / x.target})` }} />
-      <span>{at} of {x.target}</span>
+      <span>{howFar(x, at)}</span>
     </div>
   );
 }
@@ -35,9 +41,10 @@ export function Pinned() {
       {three.map((x) => (
         <li key={x.id}>
           <b>{x.name}</b>
-          <span>{x.goal}{x.target > 1 ? ` ${progress(x)} of ${x.target}.` : ''}</span>
+          <span>{x.goal}{x.target > 1 ? ` ${howFar(x, progress(x))}.` : ''}</span>
         </li>
       ))}
+      <li class="pinned-note">Unpinned contracts count too.</li>
     </ul>
   );
 }
@@ -56,16 +63,16 @@ export function Board() {
 
   /** The three in view are filled in for you until you choose; choosing one keeps it there. */
   const pinLabel = (x: Contract, on: boolean): string =>
-    (meta.pinned.includes(x.id) ? 'Unpin' : on ? 'Keep pinned' : 'Pin');
+    (meta.pinned.includes(x.id) ? 'Unpin' : on ? 'Keep here' : 'Pin');
 
   const card = (x: Contract, on: boolean, first: boolean) => (
     <li key={x.id} class={`sheet contract${on ? ' pinned' : ''}`}>
       <h2><Cut text={x.name} /></h2>
-      <p class="goal">{x.goal}</p>
+      <p class="goal"><Say text={x.marked} /></p>
       <Bar x={x} at={progress(x)} />
       <p class="prize">
         <Icon name="lock" />
-        <span>{meta.unlocked.includes(x.reward) ? `${x.prize} (already yours)` : x.prize}. +{x.markers} markers.</span>
+        <span><Say text={`Unlocks ${rewardKind(x)}: ${x.prize}${meta.unlocked.includes(x.reward) ? ' (already yours)' : ''}. +${x.markers} markers.`} /></span>
       </p>
       <Button
         kind="quiet"
@@ -82,9 +89,9 @@ export function Board() {
     <Screen
       name="board"
       title="Contracts"
-      sub="Every open contract counts. The pinned three stay in view."
+      sub={<Say text="Optional goals, met just by playing. All of them count, pinned or not. Each pays [markers]." />}
       onBack={() => game.goto('parlour')}
-      aside={<Stat icon="star" value={`${done.length}/${CONTRACTS.length}`} label="done" />}
+      aside={<Stat icon="star" value={`${done.length}/${CONTRACTS.length}`} label="done" term="contracts" />}
     >
       {three.length > 0 && <ul class="contract-grid pinned-three" aria-label="Pinned">{three.map((x, i) => card(x, true, i === 0))}</ul>}
       {rest.length > 0 && (
@@ -98,7 +105,7 @@ export function Board() {
         <>
           <h2 class="board-head">Done</h2>
           <ul class="done-grid" ref={doneGrid}>
-            {done.map((x) => <li key={x.id} tabIndex={0}><b>{x.name}</b><span>{x.prize}</span></li>)}
+            {done.map((x) => <li key={x.id} tabIndex={0}><b>{x.name}</b><span><Say text={`Unlocked ${rewardKind(x)}: ${x.prize}`} quiet /></span></li>)}
           </ul>
         </>
       )}

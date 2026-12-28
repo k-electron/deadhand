@@ -39,6 +39,10 @@
 
 .deadhand .wave { display: flex; align-items: center; gap: 10px; padding: 6px 16px; background: var(--ink); border: 2px solid var(--bone-dim); border-radius: 3px; font-size: 20px; }
 .deadhand .wave > span:not(.cut) { font-size: 11px; font-weight: 900; letter-spacing: .24em; text-transform: uppercase; }
+.deadhand :is(.ace-room, .powers) { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; margin: 0; padding: 3px 9px; background: var(--ink); border: 1.5px solid var(--bone-dim); border-radius: 3px; font-size: 12px; font-weight: 700; line-height: 1.3; }
+.deadhand .ace-room { border-color: var(--red); }
+.deadhand .ace-room i { display: inline-grid; place-items: center; width: 15px; height: 19px; background: var(--bone); color: var(--red-deep); border-radius: 2px; font-style: normal; font-weight: 900; font-size: 13px; }
+.deadhand .powers > span { color: var(--bone-dim); }
 .deadhand .boss { width: 100%; padding: 7px 10px 9px; background: var(--ink); border: 2px solid var(--red); border-radius: 3px; }
 .deadhand .boss h2 { display: flex; justify-content: center; font-size: 18px; margin-bottom: 7px; }
 .deadhand .boss-bar { height: 12px; background: var(--ink-3); overflow: hidden; }
@@ -70,7 +74,15 @@
 .deadhand .purse { justify-self: end; display: flex; align-items: center; gap: 8px; }
 .deadhand .counter { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: var(--ink); border: 2px solid var(--bone-dim); border-radius: 3px; font-size: 18px; }
 .deadhand .counter > span:not(.cut) { font-size: 10px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-dim); }
-.deadhand .gold-counter { color: var(--gold); }
+.deadhand .gold-counter { position: relative; color: var(--gold); }
+.deadhand .gold-counter.robbed { border-color: var(--red); }
+.deadhand .gold-counter .stolen { position: absolute; top: calc(100% + 4px); right: 0; padding: 2px 7px; background: var(--red-deep); color: var(--bone); border: 1px solid var(--bone); border-radius: 3px; font-size: 12px; font-weight: 800; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.deadhand .light-words { position: absolute; top: 0; left: 0; display: flex; align-items: center; justify-content: center; gap: 7px; max-width: min(240px, calc(100% - 12px)); padding: 3px 9px; background: var(--ink); color: var(--gold); border: 1px solid var(--gold); border-radius: 3px; font-size: 13px; font-weight: 800; line-height: 1.25; text-align: center; pointer-events: none; }
+.deadhand .light-words[hidden] { display: none; }
+/* A blinking dot while the player is in the light: the clock is going. */
+.deadhand .light-words i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); display: none; }
+.deadhand .light-words.lit i { display: block; animation: dh-tick 1s steps(2, jump-none) infinite; }
+@keyframes dh-tick { to { opacity: .2; } }
 .deadhand .pause-button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; background: var(--bone); color: var(--ink); border: 2px solid var(--ink); border-radius: 3px; box-shadow: 3px 3px 0 #060304; }
 
 /* ---------- Bottom: preview, draw pile, hand, actions ---------- */
@@ -139,7 +151,8 @@
 /* Nothing picked: the first press only chooses. */
 .deadhand .act.play.idle { font-size: 14px; background: var(--ink); border-color: var(--red); }
 /* The longer label and the long key hint do not fit side by side. */
-.deadhand:not(.touch) .act.play.idle { flex-direction: column; justify-content: center; gap: 5px; }
+.deadhand:not(.touch) .act.play.idle { flex-direction: column; justify-content: center; gap: 2px; }
+.deadhand .act.play small { font-size: 10px; line-height: 1.1; color: var(--bone-dim); }
 .deadhand:not(.touch) .act .cut { flex-wrap: nowrap; }
 .deadhand .act.discard b { margin-left: -2px; margin-right: auto; padding: 0 6px; background: var(--bone); color: var(--ink); border-radius: 2px; font-size: 13px; }
 .deadhand .act.discard.off { border-style: dashed; border-color: var(--bone-dim); color: var(--bone-dim); box-shadow: none; }

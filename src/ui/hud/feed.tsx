@@ -2,8 +2,9 @@ import { useSignal, useSignalEffect, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { cardName } from '../../run/rewards';
 import { viceById } from '../../run/vices';
+import { TUNING } from '../../sim/config';
 import { hitPrice } from '../../sim/enemyConfig';
-import type { CharacterId, GameEvent } from '../../shared/types';
+import type { CharacterId, GameEvent, World } from '../../shared/types';
 import { comfort } from '../comfort';
 import { useUi } from '../context';
 import { characterHint, INTRO, stepHint, type Step } from '../disclose';
@@ -46,6 +47,15 @@ export function useToasts(): { list: Signal<readonly Toast[]>; push(t: Omit<Toas
     list.value = [...list.peek().filter((x) => x.text !== t.text), { ...t, id }].slice(-SHOWN);
     setTimeout(() => { list.value = list.peek().filter((x) => x.id !== id); }, LIFE_MS);
   };
+
+  // A discard that comes back is said as it comes, or its rule is never learned.
+  const held = useRef({ world: null as World | null, left: 0 });
+  useHudEffect((w) => {
+    const h = held.current;
+    if (h.world === w && w.hand.discardsLeft > h.left) push({ text: `+1 discard: one for every ${TUNING.hand.killsPerDiscard} kills`, tone: 'good' });
+    h.world = w;
+    h.left = w.hand.discardsLeft;
+  });
 
   useSignalEffect(() => {
     const events = game.events.value;

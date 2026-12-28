@@ -115,7 +115,8 @@ export const LINES: readonly Line[] = [
     ['Cards do the killing, mostly. The gun keeps you honest in between.'],
     ['Oil it, load it, lose it. That is the cycle.'],
     ['You flinch when it fires. You are dead. What is there to flinch about.'],
-    ['I fixed the Devil’s watch once. He has not paid.'],
+    // Held back until it can mean something: a player who has walked out knows there is somebody owed.
+    ['I fixed the Devil’s watch once. He has not paid.', (m) => m.wins >= 1],
     ['He lives over the shop. Marked doors, three of them, or the stair is just a wall.', downstairs],
     ['I have the watch. It runs when I move. Annoying.', (m) => m.upstairs >= 1],
     ['Shovel man. Keep shooting. Your cards are buried in them.', (m) => played(m, 'undertaker')],

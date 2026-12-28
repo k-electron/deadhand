@@ -2,6 +2,7 @@ import { signal, type Signal } from '@preact/signals';
 import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import type { GameController } from '../game/contracts';
+import type { CodexView } from './codex/model';
 
 /** Overlays the UI owns itself. Pause and card picks come from the controller. */
 export type Overlay =
@@ -11,6 +12,8 @@ export type Overlay =
   | { id: 'menu' }
   | { id: 'install' }
   | { id: 'transfer' }
+  | { id: 'codex'; view: CodexView }
+  | { id: 'door'; node: number }
   | { id: 'confirm'; title: string; text: string; yes: string; onYes(): void };
 
 export interface Ui {

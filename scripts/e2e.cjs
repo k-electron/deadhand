@@ -125,6 +125,9 @@ function assert(ok, what) {
       // Enough gold that every shop and event branch can be taken.
       await ev(() => { const r = window.deadhand.run.value; if (r.gold < 400) r.gold = 400; });
       await page.locator(`button[data-node="${next.id}"]`).click();
+      // A room with a marked door in reach asks which fight; the run takes the ordinary one.
+      const ask = page.getByRole('dialog', { name: 'Which fight?' });
+      if (await ask.count()) await ask.getByRole('button', { name: /Ordinary fight/ }).click();
     }
 
     const id = await screen();

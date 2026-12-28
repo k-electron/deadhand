@@ -2,6 +2,7 @@ import { characterById } from '../../run/characters';
 import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
 import { CardBack, CardFace } from '../card';
+import { CodexDoor } from '../codex/door';
 import { useUi } from '../context';
 import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
 import { Cut } from '../glyphs';
@@ -85,6 +86,7 @@ export function Title() {
           </Button>
           <div class="menu-row">
             <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
+            <CodexDoor />
             <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
           </div>
           <InstallRow />

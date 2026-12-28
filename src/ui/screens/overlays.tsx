@@ -1,14 +1,16 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useEffect } from 'preact/hooks';
 import { plain } from '../../codex';
 import { foilName, foilText } from '../../run/rewards';
 import { viceById } from '../../run/vices';
 import type { Card, CardPick, Settings, Suit } from '../../shared/types';
 import { CardFace, cardLabel } from '../card';
+import { CodexDoor } from '../codex/door';
+import { PauseHands } from '../codex/pause';
 import { useColumns } from '../columns';
 import { useUi, type Overlay } from '../context';
-import { describes } from '../describe';
-import { HandLadder } from '../hints/ladder';
+import { describes, Say } from '../describe';
 import { Cut } from '../glyphs';
 import { ViceIcon } from '../icons';
 import { KeyHelp } from '../prompts';
@@ -100,7 +102,7 @@ export function DeckModal() {
 }
 
 const abandonPrompt = (abandon: () => void): Overlay => ({
-  id: 'confirm', title: 'Abandon run', text: 'This run ends here. You keep any markers it earned.', yes: 'Abandon run', onYes: abandon,
+  id: 'confirm', title: 'Abandon run', text: 'This run ends here. You keep any [markers] it earned.', yes: 'Abandon run', onYes: abandon,
 });
 
 export function MenuModal() {
@@ -108,6 +110,7 @@ export function MenuModal() {
   return (
     <Modal title="Menu" onClose={close} class="list">
       <Button kind="primary" autofocus onClick={close}>Back to the map</Button>
+      <CodexDoor note="What words and things mean" />
       <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
       <Button onClick={() => game.goto('title')}>Save and quit to title</Button>
       <Button onClick={() => open(abandonPrompt(() => game.abandonRun()))}>Abandon run</Button>
@@ -118,13 +121,17 @@ export function MenuModal() {
 export function PauseModal() {
   const { game, open } = useUi();
   const run = game.run.value;
+  // The sheet lists the pinned contracts, so the word has been seen and the Codex may explain it.
+  useEffect(() => { if (run) game.meet(['contracts']); }, [game, !run]);
   return (
     <Modal title="Paused" class="list pause">
       <Button kind="primary" autofocus onClick={() => game.setPaused(false)}>Resume</Button>
+      {/* High up and in words: a pause button looks as if it only pauses. */}
+      <CodexDoor note="What words and things mean" />
       <Button onClick={() => open({ id: 'deck' })}>View deck</Button>
       <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
       <Button onClick={() => open(abandonPrompt(() => game.abandonRun()))}>Abandon run</Button>
-      <HandLadder />
+      <PauseHands />
       {!game.touch.value && <KeyHelp />}
       {run && <Pinned />}
       {run && run.vices.length > 0 && (
@@ -132,7 +139,7 @@ export function PauseModal() {
           {run.vices.map((v) => {
             const def = viceById(v.id);
             if (!def) return null;
-            return <li key={v.id}><ViceIcon icon={def.icon} rarity={def.rarity} /><b>{def.name}</b><span>{plain(viceText(v))}</span></li>;
+            return <li key={v.id}><ViceIcon icon={def.icon} rarity={def.rarity} /><b>{def.name}</b><span><Say text={viceText(v)} /></span></li>;
           })}
         </ul>
       )}
@@ -144,7 +151,7 @@ export function ConfirmModal({ title, text, yes, onYes }: Extract<Overlay, { id:
   const { close, closeAll } = useUi();
   return (
     <Modal title={title} class="list confirm">
-      <p>{text}</p>
+      <p><Say text={text} /></p>
       <Button autofocus onClick={close}>Cancel</Button>
       <Button kind="primary" onClick={() => { closeAll(); onYes(); }}>{yes}</Button>
     </Modal>
@@ -178,7 +185,7 @@ export function PickModal({ pick }: { pick: CardPick }) {
   return (
     <Modal title={title} class="deck pick">
       <p class="note">
-        {pick.foil ? `${foilName(pick.foil)}: ${plain(foilText(pick.foil))}. ` : ''}
+        {pick.foil && <>{foilName(pick.foil)}: <Say text={foilText(pick.foil)} />. </>}
         {pick.count > 1 ? `${pick.count} left to choose.` : 'Choose one.'}
         {cost && ` Costs ${cost}, paid when you confirm.`}
       </p>

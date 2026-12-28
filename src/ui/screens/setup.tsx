@@ -10,7 +10,7 @@ import { CHARACTERS, ownsSidearm, SIDEARMS, sidearmById, STAKES } from '../../ru
 import type { CharacterId, SidearmId } from '../../shared/types';
 import { useColumns } from '../columns';
 import { useUi } from '../context';
-import { describes } from '../describe';
+import { describes, Say } from '../describe';
 import { newcomer } from '../disclose';
 import { Cut } from '../glyphs';
 import { Intro } from '../intro';
@@ -81,7 +81,7 @@ export function Setup() {
                 <>
                   {!fresh && <span class="level">Level {levelOf(meta, c.id)}</span>}
                   <HpPips hp={c.hp} max={c.hp} label={`${c.hp} health`} />
-                  <span class="passive">{c.passive}</span>
+                  <span class="passive"><Say text={c.passive} /></span>
                   <span class="blurb">{c.blurb}</span>
                 </>
               )}
@@ -110,9 +110,9 @@ export function Setup() {
                   <>
                     <strong>{g.name}</strong>
                     {locked && <em>locked</em>}
-                    <p>{locked
-                      ? (up.some((x) => x.reward === `sidearm:${g.id}`) ? contractFor(`sidearm:${g.id}`)?.goal : 'Its contract goes up on the board as you play.')
-                      : `${g.desc} ${g.tip}`}</p>
+                    <p><Say text={locked
+                      ? (up.some((x) => x.reward === `sidearm:${g.id}`) ? contractFor(`sidearm:${g.id}`)!.marked : 'Its contract goes up on the board as you play.')
+                      : `${g.desc} ${g.tip}`} /></p>
                   </>,
                 )}
                 onClick={() => {
@@ -127,12 +127,12 @@ export function Setup() {
             );
           })}
         </div>
-        <p class="pick-text" aria-live="polite"><b>{gun.name}.</b> {gun.desc} <em>{gun.tip}</em></p>
+        <p class="pick-text" aria-live="polite"><b>{gun.name}.</b> <Say text={gun.desc} /> <em>{gun.tip}</em></p>
         {!fresh && SIDEARMS.some((g) => !ownsSidearm(meta, g.id)) && (
           <ul class="pick-locked">
-            {locked.map((g) => <li key={g.id}><b>{g.name}:</b> {contractFor(`sidearm:${g.id}`)?.goal}</li>)}
+            {locked.map((g) => <li key={g.id}><b>{g.name}:</b> <Say text={contractFor(`sidearm:${g.id}`)!.marked} /></li>)}
             {locked.length < SIDEARMS.filter((g) => !ownsSidearm(meta, g.id)).length && (
-              <li>{locked.length ? 'The rest go' : 'Locked ones go'} up on the contracts board as you play.</li>
+              <li><Say text={`${locked.length ? 'The rest go' : 'Locked ones go'} up on the [contracts|contracts] board as you play.`} /></li>
             )}
           </ul>
         )}
@@ -148,7 +148,7 @@ export function Setup() {
 
       <div class="setup-foot">
         {anyStake && <fieldset class="stakes">
-          <legend>Stake</legend>
+          <legend><Say text="[stake|Stake]" /></legend>
           <Intro id="stake" />
           <div class="stake-row">
             {STAKES.map((s) => (
@@ -178,10 +178,10 @@ export function Setup() {
 
         <div class="deal">
           {(drink || grip) && (
-            <p class="served">{[drink && `Drink: ${drink.name}.`, grip && `Grip: ${grip.name}.`].filter(Boolean).join(' ')}</p>
+            <p class="served"><Say text={[drink && `[bar|Drink]: ${drink.name}.`, grip && `[gunsmith|Grip]: ${grip.name}.`].filter(Boolean).join(' ')} /></p>
           )}
           <label class="seed">
-            <span>Seed (optional)</span>
+            <span><Say text="[seed|Seed] (optional)" /></span>
             <input
               type="text" value={seed.value} maxLength={24} autocomplete="off" spellcheck={false} placeholder="Random" enterkeyhint="go"
               onInput={(e) => { seed.value = e.currentTarget.value; }}
@@ -211,7 +211,7 @@ function Loadout(p: {
     const need = deckLevel(p.who, d);
     if (need) return `Reach level ${need}.`;
     const x = contractFor(`deck:${d.id}`);
-    return x && up.includes(x) ? x.goal : null;
+    return x && up.includes(x) ? x.marked : null;
   };
   const side = SIDEGRADES[p.who];
   const sideOpen = ownsSidegrade(meta, p.who);
@@ -221,10 +221,10 @@ function Loadout(p: {
 
   return (
     <fieldset class="loadout">
-      <legend>Level {level}: {characterById(p.who).name}</legend>
+      <legend><Say text={`[character-level|Level] ${level}: ${characterById(p.who).name}`} /></legend>
       <p class="mastery-line">
         {level < MAX_LEVEL
-          ? `${xp} of ${LEVEL_XP[level]} XP. Level ${level + 1} gives ${levelPrize(p.who, level + 1)}.`
+          ? <Say text={`${xp} of ${LEVEL_XP[level]} [character-level|XP]. Level ${level + 1} gives ${levelPrize(p.who, level + 1)}.`} />
           : 'Mastered.'}
       </p>
       {sideOpen && <Intro id="sidegrade" />}
@@ -239,7 +239,7 @@ function Loadout(p: {
               aria-pressed={p.deck === d.id}
               aria-disabled={shut || undefined}
               aria-label={`${d.name}${shut ? ', locked' : ''}`}
-              {...describes(<><strong>{d.name}</strong>{shut && <em>locked</em>}<p>{shut ? how(d) : d.desc}</p></>)}
+              {...describes(<><strong>{d.name}</strong>{shut && <em>locked</em>}<p><Say text={shut ? how(d)! : d.desc} /></p></>)}
               onClick={() => {
                 if (shut) { game.uiSound('deny'); return; }
                 game.uiSound('card');
@@ -256,7 +256,7 @@ function Loadout(p: {
           class={`pick-chip side${p.side ? ' on' : ''}`}
           aria-pressed={p.side}
           aria-label={`Side-grade ${side.name}`}
-          {...describes(<><strong>{side.name}</strong><em>side-grade</em><p>{side.desc}</p></>)}
+          {...describes(<><strong>{side.name}</strong><em>side-grade</em><p><Say text={side.desc} /></p></>)}
           onClick={() => {
             game.uiSound('card');
             p.onSide(!p.side);
@@ -267,12 +267,12 @@ function Loadout(p: {
         </button>}
       </div>
       <p class="pick-text" aria-live="polite">
-        <b>{shown.name}.</b> {shown.desc}
-        {sideOpen && <em> Side-grade {p.side ? 'on' : 'off'}: {side.desc}</em>}
+        <b>{shown.name}.</b> <Say text={shown.desc} />
+        {sideOpen && <em> <Say text={`[side-grade|Side-grade] ${p.side ? 'on' : 'off'}: ${side.desc}`} /></em>}
       </p>
       {locked.length > 0 && (
         <ul class="pick-locked">
-          {locked.map((d) => <li key={d.id}><b>{d.name}:</b> {how(d)}</li>)}
+          {locked.map((d) => <li key={d.id}><b>{d.name}:</b> <Say text={how(d)!} /></li>)}
         </ul>
       )}</>}
     </fieldset>

@@ -51,11 +51,11 @@ function giveVice(run: RunState, weights: RarityWeights): string {
     return '40 gold, since there is nothing left to give you';
   }
   run.vices.push({ id, n: 0 });
-  return viceById(id)!.name;
+  return `[vice:${id}|${viceById(id)!.name}]`;
 }
 const levelUp = (run: RunState, hand: HandType): string => {
   run.handLevels[hand] += 1;
-  return `${HAND_SPECS[hand].name} is now level ${run.handLevels[hand]}`;
+  return `${HAND_SPECS[hand].name} is now [hand-level|level] ${run.handLevels[hand]}`;
 };
 const favourite = (run: RunState): HandType =>
   HAND_ORDER.reduce((best, h) => ((run.stats.handCounts[h] ?? 0) > (run.stats.handCounts[best] ?? 0) ? h : best), 'pair');
@@ -123,11 +123,11 @@ export const EVENTS: readonly EventDef[] = [
     text: 'She inks cards, not skin. Skin, she says, never holds still.',
     choices: (run) => [
       {
-        label: 'Weight the ink', detail: 'Pay 30 gold. Give one card a Loaded foil.', disabled: needGold(run, 30),
+        label: 'Weight the ink', detail: 'Pay 30 gold. Give one card a [loaded|Loaded foil].', disabled: needGold(run, 30),
         resolve() { run.gold -= 30; return picking('Which card?', 'foil', 1, 'loaded'); },
       },
       {
-        label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a Glass foil.', disabled: needFoil(run, 'glass') ?? needHp(run, 1),
+        label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a [glass|Glass foil].', disabled: needFoil(run, 'glass') ?? needHp(run, 1),
         resolve() { bleed(run, 1); return picking('Which cards?', 'foil', 2, 'glass'); },
       },
       leave('Decline', '"Suit yourself," she says, and picks a suit.'),
@@ -138,7 +138,7 @@ export const EVENTS: readonly EventDef[] = [
     text: 'A tidy man with a tidy contract. The fine print is moving.',
     choices: (run) => [
       {
-        label: 'Sign', detail: 'Lose 1 maximum health. Gain a random rare vice.',
+        label: 'Sign', detail: 'Lose 1 maximum health. Gain a random rare [vice].',
         disabled: needMaxHp(run, 1) ?? needSlot(run),
         resolve() {
           loseMaxHp(run, 1);
@@ -165,7 +165,7 @@ export const EVENTS: readonly EventDef[] = [
           },
         },
         {
-          label: 'Buy from the sack', detail: 'Pay 55 gold. Gain a random uncommon vice.',
+          label: 'Buy from the sack', detail: 'Pay 55 gold. Gain a random uncommon [vice].',
           disabled: needGold(run, 55) ?? needSlot(run),
           resolve() {
             run.gold -= 55;
@@ -217,7 +217,7 @@ export const EVENTS: readonly EventDef[] = [
     text: 'A crate, three cards, and a crowd that works for him. Find the lady.',
     choices: (run) => [
       {
-        label: 'Play', detail: 'Pay 30 gold. 1 in 3: gain a random vice. 2 in 3: gain nothing.',
+        label: 'Play', detail: 'Pay 30 gold. 1 in 3: gain a random [vice]. 2 in 3: gain nothing.',
         disabled: needGold(run, 30) ?? needSlot(run),
         resolve() {
           run.gold -= 30;
@@ -226,7 +226,7 @@ export const EVENTS: readonly EventDef[] = [
         },
       },
       {
-        label: 'Pay for a lesson', detail: 'Pay 20 gold. High Card gains 2 Trick levels.', disabled: needGold(run, 20),
+        label: 'Pay for a lesson', detail: 'Pay 20 gold. High Card gains 2 [trick|Trick] levels.', disabled: needGold(run, 20),
         resolve() { run.gold -= 20; levelUp(run, 'high'); return { text: `${levelUp(run, 'high')}. He teaches well for a crook.` }; },
       },
       leave('Watch', 'You watch a tourist lose his hat.'),
@@ -266,7 +266,7 @@ export const EVENTS: readonly EventDef[] = [
         resolve() { run.gold -= 70; run.maxHp += 1; run.hp += 1; return { text: 'It stops more than the cold.' }; },
       },
       {
-        label: 'Sell your measurements', detail: 'Lose 1 maximum health. Gain 2 random Trick levels.', disabled: needMaxHp(run, 1),
+        label: 'Sell your measurements', detail: 'Lose 1 maximum health. Gain 2 random [trick|Trick] levels.', disabled: needMaxHp(run, 1),
         resolve() {
           loseMaxHp(run, 1);
           return { text: `He pays in secrets: ${levelUp(run, rollTrick(run))}; ${levelUp(run, rollTrick(run))}.` };
@@ -318,11 +318,11 @@ export const EVENTS: readonly EventDef[] = [
       const name = HAND_SPECS[hand].name;
       return [
         {
-          label: 'Back yourself', detail: `Pay 55 gold. ${name} gains 2 Trick levels.`, disabled: needGold(run, 55),
+          label: 'Back yourself', detail: `Pay 55 gold. ${name} gains 2 [trick|Trick] levels.`, disabled: needGold(run, 55),
           resolve() { run.gold -= 55; levelUp(run, hand); return { text: `${levelUp(run, hand)}. Now live up to it.` }; },
         },
         {
-          label: 'Sell your tell', detail: `Gain 45 gold. ${name} loses 1 Trick level.`,
+          label: 'Sell your tell', detail: `Gain 45 gold. ${name} loses 1 [trick|Trick] level.`,
           disabled: run.handLevels[hand] <= 1 ? `${name} is already level 1.` : undefined,
           resolve() { run.handLevels[hand] -= 1; gain(run, 45); return { text: 'Now everyone knows how you scratch your ear.' }; },
         },
@@ -335,11 +335,11 @@ export const EVENTS: readonly EventDef[] = [
     text: 'A dead man’s cards, nicked at every corner. His luck may or may not come with them.',
     choices: (run) => [
       {
-        label: 'Take his aces', detail: 'Lose 2 health. Give two cards a Wild foil.', disabled: needHp(run, 2),
+        label: 'Take his aces', detail: 'Lose 2 health. Give two cards a [wild|Wild foil].', disabled: needHp(run, 2),
         resolve() { bleed(run, 2); return picking('Mark two cards.', 'foil', 2, 'wild'); },
       },
       {
-        label: 'Take one back', detail: 'Pay 25 gold. Give one card a Ghost foil.', disabled: needFoil(run, 'ghost') ?? needGold(run, 25),
+        label: 'Take one back', detail: 'Pay 25 gold. Give one card a [ghost|Ghost foil].', disabled: needFoil(run, 'ghost') ?? needGold(run, 25),
         resolve() { run.gold -= 25; return picking('Choose the card that will not stay down.', 'foil', 1, 'ghost'); },
       },
       leave('Leave him to it', 'Let the man keep his hobbies.'),

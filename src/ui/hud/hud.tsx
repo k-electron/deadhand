@@ -5,6 +5,7 @@ import { emptyHandText } from '../disclose';
 import { useHintMode } from '../hints/prefs';
 import { Toasts, Tutorial, useToasts } from './feed';
 import { Actions, DrawPile, drawState, Hand, Preview, SortButtons } from './hand';
+import { LightWords } from './light';
 import { Purse, Vitals, WaveOrBoss } from './status';
 import { Stick } from './stick';
 
@@ -41,6 +42,7 @@ export function Hud() {
         <Purse />
       </div>
       {touch && !game.paused.value && <Stick />}
+      <LightWords />
       <div class="hud-bottom">
         <div class="preview-slot"><Preview /></div>
         <div class="table-row">

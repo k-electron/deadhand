@@ -5,6 +5,7 @@ import type { Screen } from '../game/contracts';
 import { padName } from '../game/bindings';
 import { capture, controls, device, listenPad, padStyle, type MenuCommand } from '../game/input';
 import { Hud } from './hud/hud';
+import { useCodexOpener } from './codex/door';
 import { ComfortRows, comfort } from './comfort';
 import { ControlsModal } from './controls';
 import { Descriptions } from './describe';
@@ -18,7 +19,7 @@ import { Parlour } from './screens/parlour';
 import { Bar, Gunsmith } from './screens/upstairs';
 import { Codex } from './screens/codex';
 import { End } from './screens/end';
-import { MapScreen } from './screens/map';
+import { DoorModal, MapScreen } from './screens/map';
 import { Perks } from './screens/perks';
 import { EventScreen, Rest } from './screens/rooms';
 import { Reward } from './screens/reward';
@@ -34,7 +35,9 @@ const ARROWS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLef
 function back(ui: Ui): void {
   const { game } = ui;
   const screen = game.screen.peek().id;
-  // The picker lies over everything; backing out of it costs nothing while it has not been confirmed.
+  // The Codex lies over even the picker, and steps back a page at a time.
+  if (ui.overlays.peek().at(-1)?.id === 'codex') { ui.close(); return; }
+  // The picker lies over everything else; backing out of it costs nothing while it has not been confirmed.
   if (game.pick.peek()) { game.cancelPick(); return; }
   if (ui.overlays.peek().length) ui.close();
   else if (game.paused.peek()) game.setPaused(false);
@@ -50,7 +53,8 @@ function onKey(ui: Ui, e: KeyboardEvent): void {
   // Mid-fight the keyboard belongs to the game's own input, and while rebinding, to the rebinding.
   if ((screen === 'combat' && !layered) || capture.peek()) return;
 
-  if (e.key === 'Escape' || (controls.peek().keys.pause.includes(e.code) && screen === 'combat')) {
+  // A letter typed into the Codex's search is not the pause key.
+  if (e.key === 'Escape' || (controls.peek().keys.pause.includes(e.code) && screen === 'combat' && !(e.target instanceof HTMLInputElement))) {
     // Stops the game's listener from pausing again the moment we resume.
     e.stopPropagation();
     e.preventDefault();
@@ -210,6 +214,8 @@ function OverlayView({ overlay }: { overlay: Overlay }) {
     case 'controls': return <ControlsModal />;
     case 'install': return <InstallModal />;
     case 'transfer': return <TransferModal />;
+    case 'codex': return <Codex view={overlay.view} />;
+    case 'door': return <DoorModal node={overlay.node} />;
   }
 }
 
@@ -220,6 +226,7 @@ export function App() {
   const settings = game.settings.value;
   const guarding = useInputGuard();
   useSystemBack(ui, back);
+  useCodexOpener();
 
   useSignalEffect(() => {
     void screenId.value;
@@ -241,8 +248,11 @@ export function App() {
   if (game.paused.value && screenId.value === 'combat') {
     layers.push({ key: 'pause', node: <PauseModal /> });
   }
-  ui.overlays.value.forEach((o, i) => layers.push({ key: `${o.id}-${i}`, node: <OverlayView overlay={o} /> }));
+  const over = ui.overlays.value.map((o, i) => ({ key: `${o.id}-${i}`, node: <OverlayView overlay={o} />, book: o.id === 'codex' }));
+  layers.push(...over.filter((l) => !l.book));
   if (game.pick.value) layers.push({ key: 'pick', node: <PickModal pick={game.pick.value} /> });
+  // Opened from a word on the picker, the Codex has to lie over it.
+  layers.push(...over.filter((l) => l.book));
 
   const pad = device.value === 'pad';
   const { text, thumb } = comfort.value;

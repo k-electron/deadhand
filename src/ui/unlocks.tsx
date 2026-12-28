@@ -1,6 +1,8 @@
 import { useSignal, useSignalEffect } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { plain } from '../codex';
 import type { Unlock } from '../game/contracts';
+import { contractById, rewardKind } from '../run/contracts';
 import { useUi } from './context';
 import { INTRO } from './disclose';
 import { Icon } from './icons';
@@ -79,15 +81,20 @@ export function Unlocks() {
   if (screen === 'end' || screen === 'combat') return null;
   return (
     <ol class="unlocks" aria-live="polite" ref={box}>
-      {shown.map((u) => (
-        <li key={u.key}>
-          <Icon name="star" />
-          <span>
-            <b>{u.name}</b>Unlocked {u.prize}. +{u.markers} markers.
-            {u.key === first.current && <em>{INTRO.contracts}</em>}
-          </span>
-        </li>
-      ))}
+      {shown.map((u) => {
+        const x = contractById(u.id);
+        return (
+          <li key={u.key}>
+            <Icon name="star" />
+            <span>
+              <b>Contract done: {u.name}</b>
+              {x && `${x.goal} `}
+              Unlocked {x ? `${plain(rewardKind(x))}: ` : ''}{u.prize}. +{u.markers} markers.
+              {u.key === first.current && <em>{INTRO.contracts}</em>}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

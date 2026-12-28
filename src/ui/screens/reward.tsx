@@ -1,8 +1,9 @@
 import { useEffect } from 'preact/hooks';
 import { plain } from '../../codex';
-import { describeOffer } from '../../run/run';
+import { describeOffer, markedDoors } from '../../run/run';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { useUi } from '../context';
+import { Say } from '../describe';
 import { worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
 import { Intro } from '../intro';
@@ -28,9 +29,21 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
   const paid = screen.gold > 0 ? `The room paid ${screen.gold} gold.` : 'No charge.';
   const offered = screen.choices.some((c) => c.kind === 'vice');
   const showVices = worthShowing(game.meta.value, game.learned.value, 'vices', offered || run.vices.length > 0);
-  const ace = run.door !== null && run.door === run.nodeId ? ` The act’s Ace is yours: ${run.aces.length} of 3.` : '';
+  const ace = run.door !== null && run.door === run.nodeId;
+  // All three newcomers who fought the ordinary way in believed they had won the door.
+  const missed = run.door === null && run.nodeId !== null && markedDoors(run).includes(run.nodeId);
   return (
-    <Screen name="reward" title="Take one" sub={paid + ace}>
+    <Screen name="reward" title="Take one" sub={paid}>
+      {/* Winning behind a marked door has to be seen to pay: the Ace lands among the three. */}
+      {ace && (
+        <div class="ace-won" role="status">
+          <span class="ace-slots" aria-hidden="true">
+            {[1, 2, 3].map((act) => <i key={act} class={act === run.act ? 'new' : run.aces.includes(act) ? 'held' : ''}>A</i>)}
+          </span>
+          <p><Say text={`You won this act’s [ace-prize|Ace]. ${run.aces.length} of 3 held.`} /></p>
+        </div>
+      )}
+      {missed && <p class="ace-missed" role="status">That was the ordinary fight, not the marked door: no Ace from this room.</p>}
       <div class="offers">
         {screen.choices.map((offer, i) => {
           const info = describeOffer(run, offer);
@@ -57,7 +70,7 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
       <div class="foot">
         {showVices && (
           <div class="foot-vices">
-            <span>Vices {run.vices.length}/{run.viceSlots}</span>
+            <span><Say text="[vice|Vices]" /> {run.vices.length}/{run.viceSlots}</span>
             <ViceBar run={run} onSell={full ? (i) => game.sellVice(i) : undefined} />
           </div>
         )}

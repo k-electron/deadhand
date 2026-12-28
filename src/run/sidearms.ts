@@ -40,12 +40,12 @@ export interface Sidearm {
 export const SIDEARMS: readonly Sidearm[] = [
   {
     id: 'peacemaker', name: 'Peacemaker', icon: 'bullet',
-    desc: 'Steady single shots. Every 6th shot crits.', tip: 'Plays well anywhere.',
+    desc: 'Steady single shots. Every 6th shot [crit|crits].', tip: 'Plays well anywhere.',
     damage: 0.9, interval: 1, ...TUNING.gun, pierce: 0, critEvery: 6,
   },
   {
     id: 'sawedoff', name: 'Sawed-off', icon: 'shell',
-    desc: 'Slow 5-pellet blast with short reach. A kill within 90px draws a card.', tip: 'Get in close.',
+    desc: 'Slow 5-pellet blast with short reach. A kill within about 3 of your widths draws a card.', tip: 'Get in close.',
     damage: 0.8, interval: 2.4, speed: 640, range: 210, radius: 4, knockback: 110, pierce: 0,
     pellets: 5, cone: 0.55, drawWithin: 90,
   },
@@ -56,18 +56,18 @@ export const SIDEARMS: readonly Sidearm[] = [
   },
   {
     id: 'rifle', name: 'Long Rifle', icon: 'needle',
-    desc: 'Slow shots that pierce 3. Damage triples from point blank to 480px.', tip: 'Keep your distance.',
+    desc: 'Slow shots that pierce 3. The farther the enemy, the harder they hit: up to three times as hard from a third of the room away.', tip: 'Keep your distance.',
     damage: 1.3, interval: 3, speed: 1250, range: 900, radius: 4, knockback: 60, pierce: 3, farDamage: 4, farAt: 480,
   },
   {
     id: 'twins', name: 'Twin Snubs', icon: 'knife',
-    desc: 'Fast weak shots at two enemies. Reload after 8 volleys; dashing reloads both.', tip: 'Dash to reload in a crowd.',
+    desc: 'Fast weak shots at two enemies. Reload after 8 volleys; [dash|dashing] reloads both.', tip: 'Dash to reload in a crowd.',
     damage: 0.6, interval: 0.55, speed: 780, range: 440, radius: 3, knockback: 18, pierce: 0,
     targets: 2, mag: 8, reload: 7,
   },
   {
     id: 'letter', name: 'Dead Letter', icon: 'card',
-    desc: 'Throws a random discard: higher cards hit harder. Spades may crit, Clubs burn, Heart kills give blood, Diamond kills give gold.',
+    desc: 'Throws a random discard: higher cards hit harder. Spades may [crit], Clubs [burn], Heart kills give [blood], Diamond kills give gold.',
     tip: 'Discard and play to feed it.',
     damage: 1.1, interval: 1.15, speed: 640, range: 520, radius: 6, knockback: 50, pierce: 0,
     cards: { spadeCrit: 0.35, heartBlood: 1, diamondGold: 1 },

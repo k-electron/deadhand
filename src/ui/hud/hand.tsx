@@ -61,7 +61,7 @@ export function DrawPile() {
   });
 
   return (
-    <div class="draw-pile" ref={root}>
+    <div class="draw-pile" data-term="draw" ref={root}>
       <div class="pile">
         <CardBack />
         <b ref={count} aria-label="cards in draw pile" />
@@ -257,7 +257,10 @@ function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
       onLostPointerCapture={lost}
       onClick={(e) => { if (e.detail === 0) game.playHand(); }}
     >
-      <Cut text={aim === 'aim' ? 'Release' : aim === 'cancel' ? 'Cancel' : picked || touch ? 'Play' : 'Pick best'} /><kbd aria-hidden="true">{playPrompt()}</kbd>
+      <Cut text={aim === 'aim' ? 'Release' : aim === 'cancel' ? 'Cancel' : picked || touch ? 'Play' : 'Play best'} />
+      {/* With nothing picked the first press only picks: say so, or it reads as the button beside it. */}
+      {!picked && !touch && aim === 'off' && <small aria-hidden="true">press twice</small>}
+      <kbd aria-hidden="true">{playPrompt()}</kbd>
     </button>
   );
 }
@@ -270,11 +273,11 @@ export function Actions({ touch }: { touch: boolean }) {
   const noDiscard = picked === 0 || discards <= 0;
   return (
     <div class="actions" role="group" aria-label="Actions">
-      <button type="button" class="act best" aria-label={`Pick best hand (${prompt('best')})`} {...press(() => game.bestHand())}>
-        <Cut text={touch ? 'Best' : 'Best hand'} /><Key action="best" />
+      <button type="button" class="act best" data-term="pick-best" data-full aria-label={`Pick best hand (${prompt('best')})`} {...press(() => game.bestHand())}>
+        <Cut text="Pick best" /><Key action="best" />
       </button>
       <PlayButton touch={touch} picked={picked} />
-      <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
+      <button type="button" class={`act discard${noDiscard ? ' off' : ''}`} data-term="discard" data-full data-idle={noDiscard || undefined} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
         <Cut text="Discard" /><b>{discards}</b><Key action="discard" />
       </button>
       {touch && (

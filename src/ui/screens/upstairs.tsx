@@ -3,6 +3,7 @@ import { DRINKS, GRIPS, served, stocked, type Pour } from '../../run/bar';
 import { contractFor } from '../../run/contracts';
 import { useColumns } from '../columns';
 import { useUi } from '../context';
+import { Say } from '../describe';
 import { Cut } from '../glyphs';
 import { Screen } from '../widgets';
 import { Says } from './parlour';
@@ -27,8 +28,8 @@ function Choices({ label, list, chosen, how, none, onPick }: {
         }}
       >
         <h2><Cut text={name} /></h2>
-        {lock ? <p><b>Not stocked.</b> {lock}</p> : (
-          <p>{up && <span class="up">{up}</span>}{down && <span class="down">{down}</span>}</p>
+        {lock ? <p><b>Not stocked.</b> <span><Say text={lock} /></span></p> : (
+          <p>{up && <span class="up"><Say text={up} /></span>}{down && <span class="down"><Say text={down} /></span>}</p>
         )}
       </button>
     </li>
@@ -45,11 +46,11 @@ export function Bar() {
   const { game } = useUi();
   const meta = game.meta.value;
   return (
-    <Screen name="bar" title="The Bar" sub="Poured at the start of every run until you change it. Not on daily runs." onBack={() => game.goto('parlour')}>
+    <Screen name="bar" title="The Bar" sub={<Say text="Poured at the start of every [run] until you change it. Not on [daily] runs." />} onBack={() => game.goto('parlour')}>
       <Says who="mags" />
       <Choices
         label="Drinks" list={DRINKS} chosen={served(meta).drink?.id ?? null} none="No drink"
-        how={(p) => (stocked(meta, p) ? null : `Contract: ${contractFor(`drink:${p.id}`)!.goal}`)}
+        how={(p) => (stocked(meta, p) ? null : `[contracts|Contract]: ${contractFor(`drink:${p.id}`)!.marked}`)}
         onPick={(id) => game.pour(id)}
       />
     </Screen>
@@ -60,7 +61,7 @@ export function Gunsmith() {
   const { game } = useUi();
   const meta = game.meta.value;
   return (
-    <Screen name="gunsmith" title="Gunsmith" sub="Fitted to whichever sidearm you carry. Not on daily runs." onBack={() => game.goto('parlour')}>
+    <Screen name="gunsmith" title="Gunsmith" sub={<Say text="Fitted to whichever [sidearm] you carry. Not on [daily] runs." />} onBack={() => game.goto('parlour')}>
       <Says who="ott" />
       <Choices
         label="Grips" list={GRIPS} chosen={served(meta).grip?.id ?? null} none="Stock grip"

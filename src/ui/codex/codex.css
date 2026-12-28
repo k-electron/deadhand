@@ -1,0 +1,89 @@
+/* The Codex: a layer of its own over whatever screen opened it, printed like the rest. */
+.deadhand .screen.screen-codex:not(.hud) { background: var(--ink) var(--grain); }
+.deadhand .screen-codex > .wrap { max-width: 980px; min-height: 0; padding-bottom: 8px; }
+.deadhand .screen-codex .head .sub { color: var(--bone); font-size: 17px; font-weight: 800; }
+.deadhand .screen-codex .head-aside { flex-basis: auto; }
+
+.deadhand .codex-find { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 750; }
+.deadhand .codex-find input { flex: 1; min-width: 0; max-width: 360px; min-height: 44px; padding: 8px 12px; color: var(--ink); background: var(--bone); border: 2px solid var(--ink); border-radius: 3px; font-size: 16px; user-select: text; -webkit-user-select: text; }
+
+.deadhand .codex-topics { --least: 250px; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 12px; padding: 0 6px 6px 0; }
+.deadhand .codex-list { --least: 280px; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 12px; padding: 0 6px 6px 0; }
+.deadhand .codex-topics > li, .deadhand .codex-list > li { display: flex; }
+
+.deadhand .codex-topic, .deadhand .codex-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 2px 12px; align-content: start; width: 100%; padding: 12px 14px; text-align: left; position: relative; }
+.deadhand button.sheet:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+@media (hover: hover) { .deadhand button.sheet.codex-topic:hover, .deadhand button.sheet.codex-row:hover { background-color: var(--bone-2); } }
+.deadhand .codex-topic > .codex-pic, .deadhand .codex-row > .codex-pic { grid-row: 1 / span 2; align-self: center; }
+.deadhand .codex-topic b { font-size: 16px; font-weight: 850; line-height: 1.2; }
+.deadhand .codex-topic small { font-size: 12.5px; color: var(--mute); font-weight: 600; }
+.deadhand .codex-topic .codex-new { position: absolute; top: -8px; right: 6px; }
+
+.deadhand .codex-part { display: flex; flex-direction: column; gap: 10px; }
+.deadhand .codex-part > h2 { font-size: 13px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: var(--bone-dim); }
+.deadhand .codex-row-name { font-size: 15px; font-weight: 850; line-height: 1.2; align-self: end; }
+.deadhand .codex-row-short { font-size: 13.5px; line-height: 1.35; }
+.deadhand .codex-new { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 2px; background: var(--red-deep); color: var(--bone); font-size: 10.5px; font-style: normal; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; vertical-align: 1px; white-space: nowrap; }
+
+/* A hand: its cards across the top. */
+.deadhand .codex-row.of-cards { grid-template-columns: minmax(0, 1fr); }
+.deadhand .codex-cards { display: flex; flex-wrap: wrap; gap: 3px; }
+.deadhand .codex-cards .face { --cw: 34px; }
+.deadhand .codex-cards .face .art, .deadhand .codex-mini .face .art { display: none; }
+.deadhand .codex-cards .face .corner, .deadhand .codex-mini .face .corner { left: 0; right: 0; top: 6px; font-size: 13px; }
+.deadhand .codex-cards .face .corner .icon, .deadhand .codex-mini .face .corner .icon { width: 14px; height: 14px; }
+
+.deadhand .codex-pic { display: grid; place-items: center; width: 44px; height: 44px; flex: none; }
+.deadhand .codex-pic > .icon { width: 30px; height: 30px; }
+.deadhand .codex-pic .codex-art { width: 44px; height: 44px; }
+.deadhand .codex-pic .codex-mini { display: flex; justify-content: center; gap: 2px; }
+.deadhand .codex-pic .codex-mini .face { --cw: 21px; }
+.deadhand .codex-pic .codex-mini .face:only-child { --cw: 30px; }
+.deadhand .codex-pic > .face { --cw: 36px; }
+.deadhand .codex-pic > .face .art { display: none; }
+.deadhand .codex-pic > .face .corner { top: 4px; }
+/* What is drawn on the dark table keeps the table behind it. */
+.deadhand :is(.p-foe-chip, .codex-pic:has(.codex-art)) { background: var(--ink-2); border-radius: 4px; }
+.deadhand .p-health > .icon, .deadhand .p-heart-pickup > .icon { color: var(--red-deep); }
+.deadhand .p-gold > .icon { color: var(--gold); overflow: visible; stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; paint-order: stroke; }
+.deadhand .codex-box { display: inline-grid; place-items: center; min-width: 34px; padding: 5px 6px; border-radius: 2px; font-size: 16px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.deadhand .codex-box.chips { background: var(--chips); color: var(--ink); }
+.deadhand .codex-box.mult { background: var(--red-deep); color: var(--bone); }
+.deadhand .codex-box.dmg { background: var(--ink); color: var(--bone); }
+.deadhand .codex-blood { display: block; width: 40px; height: 14px; padding: 2px; border: 2px solid var(--ink); }
+.deadhand .codex-blood i { display: block; width: 60%; height: 100%; background: var(--red-deep); }
+
+.deadhand .codex-list > li.codex-blank { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 12px; align-content: start; width: 100%; padding: 12px 14px; border: 2px dashed var(--bone-dim); border-radius: 3px; color: var(--bone-dim); }
+.deadhand .codex-blank .codex-pic { grid-row: 1 / span 2; align-self: center; font-size: 26px; font-weight: 900; }
+
+.deadhand .codex-entry { display: flex; flex-direction: column; gap: 12px; width: min(100%, 640px); margin: 0 auto; padding: 18px 20px; font-size: 15px; line-height: 1.45; }
+.deadhand .codex-entry header { display: flex; align-items: center; gap: 14px; }
+.deadhand .codex-entry header .codex-pic { width: 64px; height: 64px; }
+.deadhand .codex-entry header .codex-art { width: 64px; height: 64px; }
+.deadhand .codex-entry header .codex-pic > .icon { width: 44px; height: 44px; }
+.deadhand .codex-entry h2 { font-size: 22px; font-weight: 850; line-height: 1.15; }
+.deadhand .codex-kind { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.deadhand .codex-short { font-size: 17px; font-weight: 750; }
+.deadhand .codex-numbers { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.deadhand .codex-score { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 750; }
+.deadhand .codex-see { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 2px dashed var(--ink); padding-top: 10px; }
+.deadhand .codex-see h3 { flex-basis: 100%; font-size: 11px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.deadhand .codex-see .btn { min-height: 44px; padding: 6px 12px; font-size: 14px; }
+.deadhand .codex-up { align-self: center; }
+
+/* The door, wherever it is: the count sits beside the name and is quiet. */
+.deadhand .codex-door .codex-count { padding: 0 6px; border: 2px solid currentColor; border-radius: 9px; font-size: 11px; font-weight: 800; line-height: 1.5; white-space: nowrap; }
+.deadhand .place .codex-new { margin: 0; }
+
+@media (max-width: 760px) {
+  .deadhand .screen-codex .head { flex-wrap: wrap; }
+  .deadhand .screen-codex .head-title { flex: 1 1 0; }
+  .deadhand .screen-codex .head .sub { font-size: 15px; }
+}
+@media (max-height: 560px) {
+  .deadhand .screen-codex > .wrap { gap: 10px; }
+  .deadhand .screen-codex .head { padding-bottom: 8px; }
+  .deadhand .screen-codex .head h1 { font-size: 24px; }
+  .deadhand .screen-codex .head .sub { margin-top: 4px; font-size: 14px; }
+  .deadhand .codex-topic, .deadhand .codex-row, .deadhand .codex-blank { padding: 8px 10px; }
+}

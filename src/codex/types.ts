@@ -7,18 +7,19 @@ export type Text = string | ((c: Ctx) => string);
 
 /** Sections by what a player asks. The order here is the order a book should show them in. */
 export const GROUPS = {
-  start: 'The basics',
-  cards: 'Your cards',
-  damage: 'How hard you hit',
-  hands: 'Poker hands',
-  suits: 'Suits and foils',
+  start: 'How do I play?',
+  cards: 'How do my cards work?',
+  damage: 'How hard do I hit?',
+  hands: 'What does each poker hand do?',
+  suits: 'What do suits and card bands do?',
   health: 'Health and money',
-  vices: 'Vices and upgrades',
-  map: 'Rooms and fights',
-  enemies: 'Who you fight',
-  people: 'Characters and guns',
-  between: 'Between runs',
-  upstairs: 'Past the last boss',
+  vices: 'What can I win or buy?',
+  map: 'What are the rooms on the map?',
+  floor: 'What is that in the fight?',
+  enemies: 'Who is attacking me?',
+  people: 'Who can I play, with which gun?',
+  between: 'What stays after a run?',
+  upstairs: 'What is past the last boss?',
 } as const;
 export type Group = keyof typeof GROUPS;
 
@@ -41,8 +42,6 @@ export interface Entry {
   shroud?: string;
   /** The blank row waits until this act has been reached. */
   act?: 2 | 3;
-  /** One blank row each, rather than one for all that share the same `shroud`. */
-  each?: boolean;
   /** The term's own colour. Others take the plain one. */
   tone?: Tone;
 }

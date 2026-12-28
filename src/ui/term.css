@@ -14,3 +14,6 @@
 .deadhand .tip.live { pointer-events: auto; }
 .deadhand .tip .term-entry + .term-entry, .deadhand .tip p + .term-entry { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--mute); }
 .deadhand .tip .term-more { margin-top: 8px; min-height: 36px; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 3px; background: transparent; color: var(--ink); font-weight: 800; }
+/* A figure or a meter that answers without an underline. A button keeps its own pointer. */
+.deadhand [data-term]:not(.term) { cursor: help; }
+.deadhand button [data-term]:not(.term), .deadhand button[data-term] { cursor: inherit; }

@@ -22,10 +22,10 @@ export interface Pour {
 export const DRINKS: readonly Pour[] = [
   { id: 'rye', name: 'Rye', up: '2 more health.', down: 'Draws 20% slower.', hp: 2, mods: { drawInterval: 0.11 } },
   { id: 'gin', name: 'Mother’s Ruin', up: 'All damage up 25%.', down: '1 less health.', hp: -1, mods: { damageMult: 0.25 } },
-  { id: 'usual', name: 'The Usual', up: '40% more gold.', down: '1 fewer dash.', hp: 0, mods: { goldMult: 0.4, dashCharges: -1 } },
+  { id: 'usual', name: 'The Usual', up: '40% more gold.', down: '1 fewer [dash].', hp: 0, mods: { goldMult: 0.4, dashCharges: -1 } },
   { id: 'coffee', name: 'Black Coffee', up: 'Draws 20% faster.', down: 'The clock runs on while you stand.', hp: 0, mods: { drawInterval: -0.11, idleTime: 0.08 }, contract: true },
   { id: 'absinthe', name: 'Absinthe', up: 'Hold 1 card more.', down: '2 less health.', hp: -2, mods: { handSize: 1 }, contract: true },
-  { id: 'lastword', name: 'Last Word', up: 'Hands reach 30% wider.', down: '1 fewer discard.', hp: 0, mods: { areaMult: 0.3, discards: -1 }, contract: true },
+  { id: 'lastword', name: 'Last Word', up: 'Hands reach 30% wider.', down: '1 fewer [discard].', hp: 0, mods: { areaMult: 0.3, discards: -1 }, contract: true },
 ];
 
 export const GRIPS: readonly Pour[] = [

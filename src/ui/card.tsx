@@ -24,7 +24,8 @@ export function CardFace({ card }: { card: Card }) {
       <span class="art">
         {court ? <Icon name={card.rank === 13 ? 'king' : card.rank === 12 ? 'queen' : 'jack'} /> : <SuitIcon suit={card.suit} />}
       </span>
-      {card.foil && <span class="foil-tag">{FOIL_TAG[card.foil]}</span>}
+      {/* Soft: a finger on the band asks what it does; a mouse's click still takes the card. */}
+      {card.foil && <span class="foil-tag" data-term={card.foil} data-soft>{FOIL_TAG[card.foil]}</span>}
     </span>
   );
 }

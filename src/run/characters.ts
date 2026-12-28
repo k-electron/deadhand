@@ -32,7 +32,7 @@ export const CHARACTERS: readonly Character[] = [
   {
     id: 'gunslinger', name: 'The Gunslinger',
     blurb: 'Lost a hand of stud and drew on the dealer. Too slow by one card.',
-    passive: 'Standard 52-card deck. 6 health. Sidearm deals 40% more damage.',
+    passive: 'Standard 52-card deck. 6 health. [sidearm|Sidearm] deals 40% more damage.',
     hp: 6,
     deck: () => buildDeck(ALL_SUITS, 2),
     mods: { gunDamage: BASE_STATS.gunDamage * 0.4 },
@@ -50,7 +50,7 @@ export const CHARACTERS: readonly Character[] = [
   {
     id: 'widow', name: 'The Widow',
     blurb: 'Buried three husbands. All of them owed the House.',
-    passive: 'Two copies each of every Heart and Spade, and no other suits. Starts with Transfusion.',
+    passive: 'Two copies each of every Heart and Spade, and no other suits. Starts with [vice:transfusion|Transfusion].',
     hp: 6,
     deck: () => buildDeck(['H', 'S', 'H', 'S'], 2),
     mods: {},
@@ -59,7 +59,7 @@ export const CHARACTERS: readonly Character[] = [
   {
     id: 'cheat', name: 'The Cheat',
     blurb: 'Five aces in one hand. Even the Devil noticed.',
-    passive: 'All four 7s are Wild. 1 fewer discard per room.',
+    passive: 'All four 7s are [wild|Wild]. 1 fewer [discard] per room.',
     hp: 6,
     deck: () => buildDeck(ALL_SUITS, 2, (rank) => (rank === 7 ? 'wild' : null)),
     mods: { discards: -1 },
@@ -68,7 +68,7 @@ export const CHARACTERS: readonly Character[] = [
   {
     id: 'undertaker', name: 'The Undertaker',
     blurb: 'Dug his own on credit. The House holds the note on the plot.',
-    passive: 'The deck barely deals: every kill draws a card, and elites and bosses pay as you carve them up. Discards are replaced at once. Sidearm deals 60% more.',
+    passive: 'The deck barely deals: every kill draws a card, and [elite|elites] and bosses pay as you carve them up. [discard|Discards] are replaced at once. [sidearm|Sidearm] deals 60% more.',
     hp: 6,
     deck: () => buildDeck(ALL_SUITS, 2),
     mods: { drawInterval: 1.05, gunDamage: BASE_STATS.gunDamage * 0.6 },
@@ -77,7 +77,7 @@ export const CHARACTERS: readonly Character[] = [
   {
     id: 'heiress', name: 'The Dealer’s Daughter',
     blurb: 'Her father runs the first table. He did not wave her through.',
-    passive: 'Gold is skin: a hit costs gold instead of health while she can pay. Only 3 health. Starts with 90 gold, every Diamond Gilded.',
+    passive: '[gold|Gold] is skin: a hit costs gold instead of health while she can pay. Only 3 health. Starts with 90 gold, every Diamond [gilded|Gilded].',
     hp: 3,
     deck: () => buildDeck(ALL_SUITS, 2, (_, suit) => (suit === 'D' ? 'gilded' : null)),
     mods: {},

@@ -1,8 +1,8 @@
-import { plain } from '../../codex';
 import { restOptions } from '../../run/run';
 import type { Screen as ScreenState } from '../../game/contracts';
 import type { EventChoice, EventOutcome, RunState } from '../../shared/types';
 import { useUi } from '../context';
+import { Say } from '../describe';
 import { Cut } from '../glyphs';
 import { Tip } from '../hints/screen';
 import { Icon } from '../icons';
@@ -11,8 +11,8 @@ import { Button, followMouse, HpPips, Screen, Stat, useLayerFocus } from '../wid
 function Status({ run }: { run: RunState }) {
   return (
     <div class="room-status">
-      <HpPips hp={run.hp} max={run.maxHp} />
-      <Stat icon="coin" value={run.gold} label="gold" />
+      <HpPips hp={run.hp} max={run.maxHp} term="health" />
+      <Stat icon="coin" value={run.gold} label="gold" term="gold" />
     </div>
   );
 }
@@ -36,7 +36,7 @@ function Choices({ choices, onChoose }: { choices: EventChoice[]; onChoose(i: nu
             onPointerMove={followMouse}
           >
             <strong><Cut text={c.label} /></strong>
-            <span>{plain(c.detail)}</span>
+            <span><Say text={c.detail} /></span>
             {c.disabled && <em><Icon name="lock" />{c.disabled}</em>}
           </button>
         </li>
@@ -51,7 +51,7 @@ function Outcome({ outcome }: { outcome: EventOutcome }) {
   const ref = useLayerFocus();
   return (
     <div class="outcome" ref={ref}>
-      <p role="status">{outcome.text}</p>
+      <p role="status"><Say text={outcome.text} /></p>
       <Button kind="primary" class="big" autofocus onClick={() => game.leave()}><Cut text="Continue" /></Button>
     </div>
   );

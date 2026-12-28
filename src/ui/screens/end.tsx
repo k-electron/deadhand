@@ -2,7 +2,7 @@ import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
 import type { Screen as ScreenState } from '../../game/contracts';
 import type { RunState } from '../../shared/types';
 import { characterById } from '../../run/characters';
-import { contractById } from '../../run/contracts';
+import { rewardKind, contractById } from '../../run/contracts';
 import { LEVEL_XP, MAX_LEVEL } from '../../run/mastery';
 import { ACES } from '../../run/run';
 import './late.css';
@@ -10,6 +10,8 @@ import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { causeOfDeath } from '../cause';
 import { Tip } from '../hints/screen';
+import { plain } from '../../codex';
+import { Say } from '../describe';
 import { Intro } from '../intro';
 import { Button, Screen, ViceBar } from '../widgets';
 
@@ -62,7 +64,7 @@ function wonStory(screen: Extract<ScreenState, { id: 'end' }>, run: RunState | n
     return `Soul returned, slightly used. Do not sit down again.${held}`;
   }
   if (run?.beyond?.mode === 'endless') return `You had already walked out, and sat back down for ${run.beyond.floor} more ${run.beyond.floor === 1 ? 'floor' : 'floors'}. The table remembers that.`;
-  return run?.beyond ? 'You had already walked out. You came back up. The House has a long memory for that.' : 'Your debt is still on the table. It can be bought down.';
+  return run?.beyond ? 'You had already walked out. You came back up. The House has a long memory for that.' : 'Your [story-debt|debt] is still on the table. It can be bought down.';
 }
 
 /** What the three downstairs get when the man upstairs is done. */
@@ -94,9 +96,9 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
     ['Hands played', s.handsPlayed],
     ['Gold earned', s.goldEarned],
     ['Damage taken', s.damageTaken],
-    ['World time', clock(s.worldTime)],
+    ['[game-time|Game time]', clock(s.worldTime)],
     ['Your time', clock(s.realTime)],
-    ['Seed', run.seed],
+    ['[seed|Seed]', run.seed],
   ] : [];
   const meta = game.meta.value;
   // The first run levels nobody up, and XP means nothing yet.
@@ -116,7 +118,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
     )}>
       <div class="obituary">
         <h1><Cut text={ended ? 'The watch stops' : screen.won ? 'You walked out' : run?.beyond ? 'The stairs keep you' : 'The House keeps you'} /></h1>
-        {ended ? <Ending /> : <p class="story">{wonStory(screen, run)}</p>}
+        {ended ? <Ending /> : <p class="story"><Say text={wonStory(screen, run)} /></p>}
         <div class="sheet receipt">
           {s && (
             <div class="headline-stat">
@@ -133,14 +135,14 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
                 <ul>
                   {screen.done.map((id) => {
                     const x = contractById(id);
-                    return x && <li key={id}><b>{x.name}</b><span>Unlocked {x.prize}. +{x.markers} markers.</span></li>;
+                    return x && <li key={id}><b>{x.name}</b><span>Unlocked {plain(rewardKind(x))}: {x.prize}. +{x.markers} markers.</span></li>;
                   })}
                 </ul>
               </section>
             )}
             {mastery && (
               <p class="mastery-gain">
-                <b>{characterById(mastery.character).name}: +{mastery.gained} XP.</b>{' '}
+                <b><Say text={`${characterById(mastery.character).name}: +${mastery.gained} [character-level|XP].`} /></b>{' '}
                 {mastery.to > mastery.from
                   ? `Level ${mastery.to}: ${prizeLine(mastery.prizes)}.`
                   : mastery.to < MAX_LEVEL
@@ -151,19 +153,19 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
             {sidegrade && <Intro id="sidegrade" />}
             {run && run.vices.length > 0 && (
               <div class="held-vices">
-                <h2>Vices you held</h2>
+                <h2><Say text="[vice|Vices] you held" /></h2>
                 <ViceBar run={run} held />
               </div>
             )}
             <div class="earned">
-              <p><b><Cut text={`+${screen.markers}`} /></b> markers earned</p>
+              <p><b><Cut text={`+${screen.markers}`} /></b> <Say text="[markers] earned" /></p>
               {screen.unlocked.map((u) => <span key={u} class="stamp">{u} unlocked</span>)}
             </div>
             {screen.markers > 0 && <Intro id="markers" />}
             {screen.unlocked.some((u) => u.startsWith('Stake')) && <Intro id="stake" />}
           </div>
           <dl>
-            {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            {rows.map(([k, v]) => <div key={k}><dt><Say text={k} /></dt><dd>{v}</dd></div>)}
           </dl>
         </div>
       </div>

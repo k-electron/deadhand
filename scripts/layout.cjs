@@ -1,15 +1,17 @@
 // Every screen at five window sizes and three text sizes, checked for text and controls that are clipped,
 // overlap, run off the screen or lie under something else; for descriptions that do not sit beside what they
 // describe; for rows of tickets that do not line up; and for a boss fight's HUD with its boxes on one another.
-// Usage: node scripts/layout.cjs [url] [screenshotDir] [sizeFilter]
+// Usage: node scripts/layout.cjs [url] [screenshotDir] [sizeFilter] [codex: only the Codex's pages]
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { knowledge, saves } = require('./codex-saves.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
 url.searchParams.set('debug', '1');
 const shots = process.argv[3];
 const only = process.argv[4];
+const part = process.argv[5];
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 const SIZES = [[1280, 720, false], [1024, 640, false], [390, 844, true], [375, 667, true], [844, 390, true]]
@@ -429,10 +431,8 @@ function scenes(fresh, touch) {
     ...first,
     ['parlour', to('parlour')],
     ['perks', to('perks')],
-    ['codex-hands', to('codex')],
-    ['codex-vices', to('codex'), ['Vices']],
-    ['codex-enemies', to('codex'), ['Enemies']],
-    ['codex-runs', to('codex'), ['Runs']],
+    // The Codex by its own route; codexSweep goes through its pages.
+    ['codex', to('codex')],
     ['board', to('board')],
     ['bar', to('bar')],
     ['gunsmith', to('gunsmith')],
@@ -636,12 +636,104 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
   await context.close();
 }
 
+/** The Codex's pages, laid over the title and over a paused fight: brand new, part way through and complete. */
+async function codexSweep(browser, [width, height, touch], text, kind, save, problems) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
+  await context.addInitScript(({ save, text }) => {
+    for (const gl of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+      for (const call of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) if (gl?.prototype[call]) gl.prototype[call] = () => {};
+    }
+    localStorage.clear();
+    localStorage.setItem('deadhand.access', JSON.stringify({ text }));
+    if (save) {
+      localStorage.setItem('deadhand.meta', JSON.stringify(save.meta));
+      localStorage.setItem('deadhand.codex', JSON.stringify(save.codex));
+    }
+  }, { save, text });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const tag = `${width}x${height} text${text} codex ${kind}`;
+  page.on('pageerror', (e) => problems.push(`${tag}: page error ${e}`));
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.deadhand);
+  await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; } .deadhand .unlocks { display: none !important; }' });
+  const settle = () => page.waitForFunction(() => !document.querySelector('.deadhand.guarding'));
+  const press = async (q) => {
+    await settle();
+    await page.evaluate((q) => document.querySelector(`.layer:not([inert]) ${q}`).click(), q);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await settle();
+  };
+  const measure = async (name) => {
+    try {
+      for (const found of await page.evaluate(inspect)) problems.push(`${tag} ${name}: ${found}`);
+      for (const found of await page.evaluate(tidy)) problems.push(`${tag} ${name}: ${found}`);
+      if (text !== 1) for (const found of await page.evaluate(descriptions)) problems.push(`${tag} ${name}: ${found}`);
+      if (shots) await page.screenshot({ path: path.join(shots, `codex-${kind}-${name}-${width}x${height}-t${text}.png`) });
+    } catch (e) {
+      problems.push(`${tag} ${name}: check failed, ${String(e.message).split('\n')[0]}`);
+    }
+  };
+  try {
+    await press('.codex-door');
+    await measure('front');
+    await page.locator('.codex-find input').fill('mult');
+    await settle();
+    await measure('search');
+    await page.locator('.codex-find input').fill('');
+    for (const topic of ['hands', 'vices', 'enemies', 'floor', 'runs']) {
+      await press(`[data-topic="${topic}"]`);
+      await measure(topic);
+      if (topic === 'hands') {
+        await press('.codex-row[data-entry="straight-flush"]');
+        await press('.codex-numbers button');
+        await measure('entry-hand');
+        await press('.back');
+      }
+      if (topic === 'enemies' && kind === 'complete') {
+        await press('.codex-row[data-entry="foe:dealer"]');
+        await measure('entry-enemy');
+        await press('.back');
+      }
+      await press('.back');
+    }
+    await press('.back');
+    await page.evaluate(() => {
+      const d = window.deadhand;
+      d.startRun({ character: 'gunslinger', stake: 0, seed: 'layout' });
+      const first = d.run.value.map.nodes.filter((n) => n.row === 0);
+      first.forEach((n) => { n.kind = 'fight'; });
+      d.chooseNode(first[0].id);
+    });
+    await page.waitForFunction(() => window.deadhand.screen.value.id === 'combat');
+    await page.evaluate(() => window.deadhand.setPaused(true));
+    await settle();
+    await measure('paused');
+    await press('.codex-door');
+    await press('[data-topic="damage"]');
+    await press('.codex-row[data-entry="mult"]');
+    await measure('entry-from-pause');
+  } catch (e) {
+    problems.push(`${tag}: check failed, ${String(e.message).split('\n')[0]}`);
+  }
+  await context.close();
+}
+
 (async () => {
   const started = Date.now();
+  const { codex, close } = await knowledge();
+  const codexSaves = saves(codex);
+  await close();
   const browser = await chromium.launch();
   const problems = [];
   // One window size to a tab, side by side; its text sizes and saves one after another.
   await Promise.all(SIZES.map(async (size) => {
+    for (const text of TEXT) {
+      for (const [kind, save] of [['new', codexSaves.new], ['mid', codexSaves.act2], ['complete', codexSaves.complete]]) {
+        await codexSweep(browser, size, text, kind, save, problems);
+      }
+    }
+    if (part === 'codex') return;
     for (const text of TEXT) {
       await sweep(browser, size, false, text, problems);
       await sweep(browser, size, true, text, problems);

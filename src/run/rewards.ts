@@ -219,7 +219,7 @@ export function describeOffer(run: RunState, offer: Offer): { title: string; tex
         hitOf(spec.chips + (l - 1) * spec.levelChips, spec.mult + (l - 1) * spec.levelMult, spec.share, damageMult);
       return {
         title: `${spec.name} Trick`,
-        text: `[hand-level|Level] ${level} to ${level + 1}: ${hit(level)} to ${hit(level + 1)} a hit, ${spec.hits} ${spec.unit}, not counting your cards’ [chips].`,
+        text: `[hand-level|Level] ${level} to ${level + 1}: ${hit(level)} to ${hit(level + 1)} a hit, ${spec.hits} ${spec.unit}. The [chips] on your cards add more.`,
         icon: 'card',
       };
     }
