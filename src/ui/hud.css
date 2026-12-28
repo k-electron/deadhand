@@ -114,6 +114,8 @@
 .deadhand.touch .act .cut { justify-content: center; }
 /* Nothing picked: the first press only chooses. */
 .deadhand .act.play.idle { font-size: 14px; background: var(--ink); border-color: var(--red); }
+/* The longer label and the long key hint do not fit side by side. */
+.deadhand:not(.touch) .act.play.idle { flex-direction: column; justify-content: center; gap: 5px; }
 .deadhand:not(.touch) .act .cut { flex-wrap: nowrap; }
 .deadhand .act.discard b { margin-left: -2px; margin-right: auto; padding: 0 6px; background: var(--bone); color: var(--ink); border-radius: 2px; font-size: 13px; }
 .deadhand .act.discard.off { border-style: dashed; border-color: var(--bone-dim); color: var(--bone-dim); box-shadow: none; }
