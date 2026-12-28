@@ -77,7 +77,7 @@ export const AI = {
    * Turn-taking. How many may be attacking at once, by act (melee: the first two rows have one fewer), one more every
    * `stakesPerSlot` stakes. `beat` is the least time between two warnings of a group.
    */
-  slots: { melee: [3, 5, 6] as const, ranged: [2, 3, 4] as const, stakesPerSlot: 3, beat: 0.22, retry: [0.25, 0.6] as const },
+  slots: { melee: [3, 5, 8] as const, ranged: [2, 3, 5] as const, stakesPerSlot: 3, beat: 0.22, retry: [0.25, 0.6] as const },
   /** Chase aim-point wobble so swarms do not form a queue. */
   chaseOffset: 70,
   /** Hp multiplier by act. */
@@ -85,7 +85,7 @@ export const AI = {
   swift: 1.45,
   splitChips: 3,
   gold: { chance: 0.25, purse: [10, 14] as const, elite: [4, 8] as const, boss: 30, bossPerAct: 10 },
-  vampiric: { range: 300, healPerSecond: 0.02 },
+  vampiric: { range: 300, healPerSecond: 0.012 },
   volatile: { delay: 0.6, radius: 110 },
   /** Cooldowns are multiplied by this: eager from the start, relentless deeper in. */
   haste: { start: 1.05, perDepth: 0.025, floor: 0.65 },
@@ -173,13 +173,13 @@ export const WAVES = {
    * The first two acts are a ramp: [waves, threat budget] by depth, in place of the figures below. Depth 7 is the first
    * boss, so its entry is never read.
    */
-  opening: [[2, 7], [2, 7], [3, 8], [3, 11], [4, 12], [4, 15], [0, 0], [4, 19], [4, 21], [4, 24], [4, 27], [5, 27], [5, 30]],
+  opening: [[2, 7], [2, 7], [3, 8], [3, 11], [4, 12], [4, 15], [0, 0], [4, 22], [4, 26], [4, 30], [5, 29], [5, 33], [5, 36]],
   /** Threat points per wave: base + perDepth * depth. */
   budget: 20,
   budgetPerDepth: 1.25,
   maxBudget: 35,
   /** Act 2 is where a run is meant to be tested hardest. */
-  actBudget: [1.15, 1.25, 1.05] as const,
+  actBudget: [1.15, 1.25, 1.17] as const,
   eliteBudget: 0.75,
   /** Next wave once this fraction of the last is left (and a short breather has passed), or after timeout. */
   remain: 0.15,

@@ -36,12 +36,12 @@ const LAYOUTS: readonly (readonly Stack[])[] = [
   // Scatter: small cover everywhere, nowhere safe for long.
   turned([[-400, -220, 32], [-230, 0, 28], [-400, 220, 32], [0, -300, 36], [-140, -180, 28]]),
 ];
-/** How many of the first layouts the opening rows are taught with. */
-const SIMPLE = 5;
+/** What the opening rows are taught with: something to hide behind, and no walls to get round yet. */
+const SIMPLE = [LAYOUTS[1]!, LAYOUTS[2]!, LAYOUTS[3]!, LAYOUTS[4]!, LAYOUTS[LAYOUTS.length - 1]!];
 
 /** Fills w.obstacles with a layout for this room, either way round. Boss rooms stay mostly open. */
 export function layoutObstacles(w: World): Obstacle[] {
-  const layout = w.kind === 'boss' ? LAYOUTS[int(w, 0, 1)]! : pick(w, w.depth <= 2 ? LAYOUTS.slice(0, SIMPLE) : LAYOUTS);
+  const layout = w.kind === 'boss' ? LAYOUTS[int(w, 0, 1)]! : pick(w, w.depth <= 2 ? SIMPLE : LAYOUTS);
   const flip = chance(w, 0.5) ? -1 : 1;
   w.obstacles = layout.map(([x, y, r]) => ({
     id: w.nextId++, x: w.arena.w / 2 + x * flip, y: w.arena.h / 2 + y, r, hp: r, maxHp: r, dead: false,
