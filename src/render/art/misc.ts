@@ -154,6 +154,13 @@ const particles: readonly ArtDef[] = [
     },
   },
   {
+    // A streak from broad to nothing.
+    key: 'px.wedge', hw: 32, hh: 8,
+    draw(c) {
+      c.g.poly([-32, -8, 32, -0.6, 32, 0.6, -32, 8]).fill(0xffffff);
+    },
+  },
+  {
     key: 'px.scrap', hw: 6, hh: 5,
     draw(c) {
       c.poly([-5, -3, 3, -4, 5, 2, -3, 4], 0xffffff, { line: 0, jitter: 0 });

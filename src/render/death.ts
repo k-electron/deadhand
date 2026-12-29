@@ -2,8 +2,10 @@ import { Container, Sprite } from 'pixi.js';
 import type { Atlas } from './art/atlas';
 import { miniCard } from './punctuate';
 
-/** Seconds the world holds on the blow before anything falls. */
+/** Seconds the dust holds still on the blow. */
 const FREEZE = 0.28;
+/** Seconds before the hat falls: long enough to read who did it. */
+export const HOLD = 1.2;
 const FLIGHT = 0.75;
 
 const out = (k: number): number => 1 - (1 - k) ** 3;
@@ -63,7 +65,7 @@ export class DeathScene {
     const hat = this.hat;
     if (!hat) return;
     this.age += dt;
-    const t = this.still ? 10 : this.age - FREEZE;
+    const t = this.still ? 10 : this.age - HOLD;
 
     const k = clamp01(t / FLIGHT);
     const bounce = Math.sin(clamp01((t - FLIGHT) / 0.22) * Math.PI) * 9;

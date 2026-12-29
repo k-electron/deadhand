@@ -19,7 +19,7 @@ import { Lesson, type Sheet } from '../tutorial/lesson';
 
 const MAX_DT = 1 / 20;
 /** Real seconds the room stays on screen after it is decided. */
-const LINGER = { cleared: 1.5, dead: 2 };
+const LINGER = { cleared: 1.5, dead: 2.8 };
 /** Menus, which have no run to lose when another tab takes it over. */
 const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'board', 'parlour', 'bar', 'gunsmith', 'end'];
 const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
