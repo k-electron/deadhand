@@ -675,7 +675,16 @@
   .deadhand .dossier-vices .vicebar { display: grid; grid-template-columns: repeat(var(--half), 44px); gap: 4px; justify-content: center; }
   .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 44px; height: 44px; }
   .deadhand .dossier .vice .icon { width: 24px; height: 24px; }
-  .deadhand .board { height: max(100%, 460px); }
+  /* Every row gets its space, and the map scrolls in its frame. The edges say which way there is more. */
+  .deadhand .board { height: max(100%, 728px); }
+  .deadhand .board-scroll { overflow-x: hidden; overscroll-behavior: contain; }
+  .deadhand .board-scroll::before, .deadhand .board-scroll::after {
+    content: ''; position: sticky; z-index: 3; display: block; height: 34px; pointer-events: none; opacity: 0; transition: opacity .15s;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='12'%3E%3Cpath d='M3 10 11 3l8 7' fill='none' stroke='%23e8b23a' stroke-width='4'/%3E%3C/svg%3E") center 7px no-repeat, linear-gradient(var(--ink-2) 35%, transparent);
+  }
+  .deadhand .board-scroll::before { top: 0; margin-bottom: -34px; }
+  .deadhand .board-scroll::after { bottom: 0; margin-top: -34px; transform: scaleY(-1); }
+  .deadhand .board-scroll[data-above]::before, .deadhand .board-scroll[data-below]::after { opacity: 1; }
   .deadhand .legend { display: flex; gap: 4px; }
   .deadhand .legend li { display: flex; }
 }
@@ -689,8 +698,15 @@
   .deadhand .screen-map > .wrap { gap: 6px; }
 }
 
-/* The smallest phones on their sides: the legend goes under the map, so the rooms keep their room. */
+/* Narrower phones on their sides: the legend goes under the map, so the rooms keep their room. */
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 760px) {
+  .deadhand.touch .screen-map > .wrap { grid-template-columns: 38vw minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; row-gap: 4px; }
+  .deadhand.touch .screen-map .dossier { grid-row: 1 / span 2; }
+  .deadhand.touch .screen-map .legend { grid-column: 2; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px 4px; }
+  .deadhand.touch .screen-map .legend li { gap: 3px; }
+}
 @media (orientation: landscape) and (max-height: 560px) and (max-width: 640px) {
+  .deadhand.touch .screen-map > .wrap { grid-template-columns: 42vw minmax(0, 1fr); }
   .deadhand.touch .dossier .pips i { width: 16px; height: 16px; }
   .deadhand.touch .dossier .pips { gap: 2px; }
   .deadhand.touch .dossier { padding-inline: 6px; }
@@ -698,19 +714,7 @@
   /* A two-figure count still leaves the three buttons one row. */
   .deadhand.touch .dossier-actions { gap: 3px; }
   .deadhand.touch .dossier .dossier-actions .btn { padding-inline: 0; }
-  .deadhand.touch .screen-map > .wrap { grid-template-columns: 42vw minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; row-gap: 4px; }
-  .deadhand.touch .screen-map .dossier { grid-row: 1 / span 2; }
-  .deadhand.touch .screen-map .legend { grid-column: 2; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px 4px; }
-  .deadhand.touch .screen-map .legend li { gap: 3px; }
   .deadhand.touch .node em { padding-inline: 2px; font-size: 9px; letter-spacing: 0; }
-}
-/* Larger text on a small phone needs that width too. */
-@media (orientation: landscape) and (max-height: 560px) and (max-width: 760px) {
-  .deadhand.touch:is(.text-1, .text-2) .screen-map > .wrap { grid-template-columns: 38vw minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; row-gap: 4px; }
-  .deadhand.touch:is(.text-1, .text-2) .screen-map .dossier { grid-row: 1 / span 2; }
-  .deadhand.touch:is(.text-1, .text-2) .screen-map .legend { grid-column: 2; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px 4px; }
-  .deadhand.touch:is(.text-1, .text-2) .screen-map .legend li { display: flex; gap: 3px; }
-  .deadhand.touch:is(.text-1, .text-2) .node em { padding-inline: 2px; font-size: 9px; letter-spacing: 0; }
 }
 /* A low phone on its side: the three offers, their words and the way out on one screen. */
 @media (orientation: landscape) and (max-height: 400px) {

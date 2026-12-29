@@ -88,8 +88,20 @@ function Board({ run, marked }: { run: RunState; marked: ReadonlySet<number> }) 
   const known = context(game.meta.value, run);
   const scroller = useRef<HTMLDivElement>(null);
 
+  // Opens on the rooms in reach, and comes back to them when the frame changes size, as when a phone is turned.
   useLayoutEffect(() => {
-    scroller.current?.querySelector('.node.open')?.scrollIntoView({ block: 'center' });
+    const el = scroller.current;
+    if (!el) return;
+    const look = (): void => {
+      el.toggleAttribute('data-above', el.scrollTop > 4);
+      el.toggleAttribute('data-below', el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+    };
+    const centre = (): void => { el.querySelector('.node.open')?.scrollIntoView({ block: 'center' }); look(); };
+    centre();
+    const seen = new ResizeObserver(centre);
+    seen.observe(el);
+    el.addEventListener('scroll', look, { passive: true });
+    return () => { seen.disconnect(); el.removeEventListener('scroll', look); };
   }, [run.nodeId, run.act]);
 
   return (
