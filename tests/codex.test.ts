@@ -75,7 +75,7 @@ describe('marks', () => {
   it('no description uses a term’s word unmarked', () => {
     // Plain senses of the same words, and names.
     const allowed = [
-      /burn a card/i, /Lead, Loaded or Glass foil/, /Hearts and Diamonds are one suit, and so are Spades and Clubs/,
+      /burn a card/i, /Hearts and Diamonds are one suit, and so are Spades and Clubs/,
       /a scoring Heart/, /High Cards get/, /Two Pair holding Aces/,
     ];
     const missing: string[] = [];

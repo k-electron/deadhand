@@ -5,9 +5,11 @@ import {
   sellVice, settle, STAKES,
 } from '../src/run/run';
 import { EVENTS } from '../src/run/events';
+import { lockedFor } from '../src/run/contracts';
 import { generateMap } from '../src/run/map';
+import { foilName } from '../src/run/rewards';
 import { loadMeta } from '../src/run/save';
-import { VICES } from '../src/run/vices';
+import { VICES, viceById } from '../src/run/vices';
 import { int, type HasRng } from '../src/shared/rng';
 import type { ActMap, CardPick, CharacterId, MetaState, RunState } from '../src/shared/types';
 
@@ -222,6 +224,57 @@ describe('events', () => {
         }
       }
     }
+  });
+
+  it('never offers or names what is still locked, and does what each choice says', () => {
+    const everything = lockedFor(freshMeta());
+    expect(everything).toEqual(expect.arrayContaining(['foil:glass', 'foil:ghost']));
+    for (const locked of [everything, []]) {
+      const names = locked.map((key) => {
+        const [kind, id] = key.split(':') as [string, string];
+        if (kind === 'vice') return viceById(id)!.name;
+        return kind === 'foil' ? foilName(id as never) : EVENTS.find((e) => e.id === id)!.title;
+      });
+      const clean = (text: string, where: string): void => {
+        // A card's name may be written small; anyone else's is a title ("The needle waits" is only a needle).
+        for (const name of names) expect(text, where).not.toMatch(new RegExp(`\\b${name}\\b`, /^(Glass|Ghost)$/.test(name) ? 'i' : ''));
+        expect(text, where).not.toMatch(/unlock/i);
+      };
+      for (const def of EVENTS) {
+        const fresh = (seed: string): RunState => {
+          const run = Object.assign(start(seed), { locked: [...locked], gold: 500 });
+          run.vices = [{ id: 'knuckles', n: 0 }];
+          return run;
+        };
+        const choices = def.choices(fresh(def.id));
+        expect(choices).toHaveLength(def.choices(Object.assign(start(def.id), { locked: [] })).length);
+        for (const [i, choice] of choices.entries()) {
+          const where = `${def.id} choice ${i}, ${locked.length} locked`;
+          clean(`${choice.label} ${choice.detail} ${choice.disabled ?? ''}`, where);
+          const foil = /Give (one card|two cards) a \[(\w+)\|/.exec(choice.detail);
+          for (let roll = 0; roll < 40; roll++) {
+            const run = fresh(`${def.id}-${roll}`);
+            const out = chooseEvent(run, { id: def.id, title: def.title, text: def.text, choices: [] }, i);
+            clean(out.text, where);
+            if (foil) expect(out.pick, where).toEqual({ action: 'foil', foil: foil[2], count: foil[1] === 'one card' ? 1 : 2 });
+            else expect(out.pick?.foil, where).toBeUndefined();
+            for (const c of run.deck) expect(locked, where).not.toContain(`foil:${c.foil}`);
+            for (const v of run.vices) expect(locked, where).not.toContain(`vice:${v.id}`);
+          }
+        }
+      }
+    }
+  });
+
+  it('offers another foil in the same place until one is unlocked', () => {
+    const offers = (locked: string[]) => ['tattooist', 'marked_deck'].map((id) =>
+      EVENTS.find((e) => e.id === id)!.choices(Object.assign(start(id), { locked }))[1]!.detail);
+    expect(offers(['foil:glass', 'foil:ghost'])).toEqual([
+      'Lose 1 health. Give two cards a [loaded|Loaded foil].', 'Pay 25 gold. Give one card a [wild|Wild foil].',
+    ]);
+    expect(offers([])).toEqual([
+      'Lose 1 health. Give two cards a [glass|Glass foil].', 'Pay 25 gold. Give one card a [ghost|Ghost foil].',
+    ]);
   });
 });
 

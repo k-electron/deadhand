@@ -85,8 +85,8 @@ describe('pools', () => {
     }
     expect(start(meta, 'daily-2026-12-28', true).locked).toEqual([]);
     const out = chooseEvent(run, { id: 'tattooist', title: '', text: '', choices: [] }, 1);
-    expect(out.pick).toBeUndefined();
-    expect(out.text).toContain('not unlocked');
+    // Glass is locked, so the same choice inks a foil this player has.
+    expect(out.pick).toEqual({ action: 'foil', foil: 'loaded', count: 2 });
   });
 
   it('adds what a contract unlocks to the run in progress at once', () => {

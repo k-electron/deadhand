@@ -226,7 +226,7 @@ const STYLE: Vice[] = [
     score(c, self) { c.mult += 6 * bits(self.n); },
   }),
   vice('last_call', 'Last Call', 'uncommon', 'glass',
-    'The card furthest right that you keep also [scoring|scores]: 3 times its [chips], +4 [mult], and its Lead, Loaded or Glass foil.', {
+    'The card furthest right that you keep also [scoring|scores]: 3 times its [chips], +4 [mult], and any chips or mult from its foil.', {
     score(c) {
       const card = c.held[c.held.length - 1];
       if (!card) return;

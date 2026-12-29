@@ -21,7 +21,7 @@ export { buyPerk, PERKS } from './perks';
 export { resolvePick, rest, restOptions } from './rest';
 export { applyOffer, describeOffer, rollRewards } from './rewards';
 export { buy, buyRemoval, rerollShop, rollShop, sellPrice, sellVice } from './shop';
-export { chooseEvent, rollEvent } from './events';
+export { chooseEvent, refreshEvent, rollEvent } from './events';
 export { STAKES } from './stakes';
 export { playerStats } from './stats';
 export { markedDoors } from '../sim/director';

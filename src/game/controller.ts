@@ -137,11 +137,17 @@ export function createController(deps: {
     else remember(s);
   };
 
+  /** An open event is told again from the run, so what a choice says is what it does. */
+  const retold = (r: RunState, s: Screen): Screen =>
+    (s.id === 'event' && !s.outcome ? { ...s, event: runApi.refreshEvent(r, s.event) } : s);
+
   const persist = (): void => {
     rev.value++;
     if (run.value) {
       // Shops, events and rewards complete contracts too: gold, vices, cuts.
       if (screen.value.id !== 'combat') judgeNow({ run: run.value, room: null, end: null });
+      // After judging: what was just unlocked may change the offer.
+      screen.value = retold(run.value, screen.value);
       save.saveRun(storage, run.value);
       hasSavedRun.value = true;
     }
@@ -451,7 +457,7 @@ export function createController(deps: {
       dropPick();
       // Only a pick paid for before it was chosen is ever stored.
       pick.value = session?.pick ?? null;
-      if (session && session.screen.id !== 'combat') go(session.screen);
+      if (session && session.screen.id !== 'combat') go(retold(r, session.screen));
       // The room was entered and never decided (or a boss room with nothing to fall back on): play it.
       else if (node && isCombatNode(node.kind) && (session || node.kind === 'boss')) startFight(r, node, true);
       else if (node && runApi.reachable(r).length === 0) advance();

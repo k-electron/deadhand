@@ -5,7 +5,7 @@ import { createController } from '../src/game/controller';
 import { EVENTS } from '../src/run/events';
 import { reachable } from '../src/run/run';
 import { MIN_DECK } from '../src/run/shop';
-import type { MapNode, NodeKind, RunState } from '../src/shared/types';
+import type { EventChoice, MapNode, NodeKind, RunState } from '../src/shared/types';
 import { api } from '../src/sim/combat';
 
 vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener: () => {} });
@@ -219,7 +219,9 @@ describe('two tabs', () => {
 });
 
 describe('events at the controller', () => {
-  const restored = (id: string, prepare: (run: RunState) => void): { g: Game; storage: Storage } => {
+  const restored = (
+    id: string, prepare: (run: RunState) => void, stored?: (choices: EventChoice[]) => void,
+  ): { g: Game; storage: Storage } => {
     const { g, storage } = start();
     enter(g, 'event');
     const run = state(g);
@@ -227,6 +229,7 @@ describe('events at the controller', () => {
     storage.setItem('deadhand.run', JSON.stringify(run));
     const def = EVENTS.find((e) => e.id === id)!;
     const choices = def.choices(run).map(({ label, detail, disabled }) => ({ label, detail, disabled }));
+    stored?.(choices as EventChoice[]);
     const saved = JSON.parse(storage.getItem('deadhand.screen')!);
     saved.screen.event = { id, title: def.title, text: def.text, choices };
     storage.setItem('deadhand.screen', JSON.stringify(saved));
@@ -241,6 +244,36 @@ describe('events at the controller', () => {
       r.deck.splice(MIN_DECK);
     },
   ];
+
+  const inKind = (g: Game): EventChoice => {
+    const s = g.screen.value;
+    if (s.id !== 'event') throw new Error(s.id);
+    return s.event.choices[1]!;
+  };
+
+  it('tells a view stored by an older build again from the run', () => {
+    const { g, storage } = restored('tattooist', (r) => { r.locked = ['foil:glass']; }, (choices) => {
+      choices[1] = { label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a [glass|Glass foil].', disabled: 'Glass cards are not unlocked yet.' };
+    });
+    expect(inKind(g)).toEqual({ label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a [loaded|Loaded foil].' });
+    expect(storage.getItem('deadhand.screen')).not.toContain('not unlocked');
+    g.eventChoice(1);
+    expect(g.pick.value).toMatchObject({ foil: 'loaded', count: 2 });
+  });
+
+  it('keeps an open event true to its offer when a contract unlocks the foil', () => {
+    const { g, storage } = restored('tattooist', (r) => { r.locked = ['foil:glass']; r.vices = [{ id: 'knuckles', n: 0 }]; });
+    const meta = JSON.parse(storage.getItem('deadhand.meta')!);
+    meta.totals = { ...meta.totals, played: 100 };
+    storage.setItem('deadhand.meta', JSON.stringify(meta));
+    g.sync('deadhand.meta');
+    state(g).stats.bestHit = 600;
+    g.sellVice(0);
+    expect(state(g).locked).not.toContain('foil:glass');
+    expect(inKind(g).detail).toBe('Lose 1 health. Give two cards a [glass|Glass foil].');
+    g.eventChoice(1);
+    expect(g.pick.value).toMatchObject({ foil: 'glass', count: 2 });
+  });
 
   it('resolves every choice of every event once, then returns to the map', () => {
     for (const def of EVENTS) {

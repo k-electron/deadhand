@@ -3,7 +3,7 @@
 import { chance, hashSeed, shuffle } from '../shared/rng';
 import type { CardPick, EventOutcome, EventView, Foil, HandType, RunState } from '../shared/types';
 import { HAND_ORDER, HAND_SPECS } from '../sim/hands';
-import { cardName, foilName, rollCard, rollTrick, rollVice, type RarityWeights } from './rewards';
+import { cardName, foilName, foilsFor, rollCard, rollTrick, rollVice, type RarityWeights } from './rewards';
 import { MIN_DECK } from './shop';
 import { viceById } from './vices';
 
@@ -27,8 +27,6 @@ const needHp = (run: RunState, n: number): string | undefined => (run.hp <= n ? 
 const needMaxHp = (run: RunState, n: number): string | undefined =>
   (run.maxHp <= n + 1 ? 'You have no health to sign away.' : undefined);
 const needSlot = (run: RunState): string | undefined => (run.vices.length >= run.viceSlots ? 'Your vice slots are full.' : undefined);
-const needFoil = (run: RunState, foil: Foil): string | undefined =>
-  (run.locked.includes(`foil:${foil}`) ? `${foilName(foil)} cards are not unlocked yet.` : undefined);
 const needCuts = (run: RunState, n: number): string | undefined =>
   (run.deck.length < MIN_DECK + n ? 'Your deck is too thin to cut.' : undefined);
 
@@ -57,6 +55,9 @@ const levelUp = (run: RunState, hand: HandType): string => {
   run.handLevels[hand] += 1;
   return `${HAND_SPECS[hand].name} is now [hand-level|level] ${run.handLevels[hand]}`;
 };
+/** `foil` once it is unlocked and `until` then, so that a room never offers, or names, what cannot be had yet. */
+const openFoil = (run: RunState, foil: Foil, until: Foil): Foil => (foilsFor(run).includes(foil) ? foil : until);
+const foilTerm = (f: Foil): string => `[${f}|${foilName(f)} foil]`;
 const favourite = (run: RunState): HandType =>
   HAND_ORDER.reduce((best, h) => ((run.stats.handCounts[h] ?? 0) > (run.stats.handCounts[best] ?? 0) ? h : best), 'pair');
 
@@ -121,17 +122,20 @@ export const EVENTS: readonly EventDef[] = [
   {
     id: 'tattooist', title: 'Back-Room Tattooist',
     text: 'She inks cards, not skin. Skin, she says, never holds still.',
-    choices: (run) => [
-      {
-        label: 'Weight the ink', detail: 'Pay 30 gold. Give one card a [loaded|Loaded foil].', disabled: needGold(run, 30),
-        resolve() { run.gold -= 30; return picking('Which card?', 'foil', 1, 'loaded'); },
-      },
-      {
-        label: 'Pay in kind', detail: 'Lose 1 health. Give two cards a [glass|Glass foil].', disabled: needFoil(run, 'glass') ?? needHp(run, 1),
-        resolve() { bleed(run, 1); return picking('Which cards?', 'foil', 2, 'glass'); },
-      },
-      leave('Decline', '"Suit yourself," she says, and picks a suit.'),
-    ],
+    choices: (run) => {
+      const ink = openFoil(run, 'glass', 'loaded');
+      return [
+        {
+          label: 'Weight the ink', detail: 'Pay 30 gold. Give one card a [loaded|Loaded foil].', disabled: needGold(run, 30),
+          resolve() { run.gold -= 30; return picking('Which card?', 'foil', 1, 'loaded'); },
+        },
+        {
+          label: 'Pay in kind', detail: `Lose 1 health. Give two cards a ${foilTerm(ink)}.`, disabled: needHp(run, 1),
+          resolve() { bleed(run, 1); return picking('Which cards?', 'foil', 2, ink); },
+        },
+        leave('Decline', '"Suit yourself," she says, and picks a suit.'),
+      ];
+    },
   },
   {
     id: 'notary', title: "The Devil's Notary",
@@ -333,17 +337,24 @@ export const EVENTS: readonly EventDef[] = [
   {
     id: 'marked_deck', title: 'The Marked Deck',
     text: 'A dead man’s cards, nicked at every corner. His luck may or may not come with them.',
-    choices: (run) => [
-      {
-        label: 'Take his aces', detail: 'Lose 2 health. Give two cards a [wild|Wild foil].', disabled: needHp(run, 2),
-        resolve() { bleed(run, 2); return picking('Mark two cards.', 'foil', 2, 'wild'); },
-      },
-      {
-        label: 'Take one back', detail: 'Pay 25 gold. Give one card a [ghost|Ghost foil].', disabled: needFoil(run, 'ghost') ?? needGold(run, 25),
-        resolve() { run.gold -= 25; return picking('Choose the card that will not stay down.', 'foil', 1, 'ghost'); },
-      },
-      leave('Leave him to it', 'Let the man keep his hobbies.'),
-    ],
+    choices: (run) => {
+      const back = openFoil(run, 'ghost', 'wild');
+      return [
+        {
+          label: 'Take his aces', detail: 'Lose 2 health. Give two cards a [wild|Wild foil].', disabled: needHp(run, 2),
+          resolve() { bleed(run, 2); return picking('Mark two cards.', 'foil', 2, 'wild'); },
+        },
+        {
+          label: 'Take one back', detail: `Pay 25 gold. Give one card a ${foilTerm(back)}.`, disabled: needGold(run, 25),
+          resolve() {
+            run.gold -= 25;
+            const ask = back === 'ghost' ? 'Choose the card that will not stay down.' : 'Choose the card that answers to any name.';
+            return picking(ask, 'foil', 1, back);
+          },
+        },
+        leave('Leave him to it', 'Let the man keep his hobbies.'),
+      ];
+    },
   },
 ];
 
@@ -357,12 +368,17 @@ function eventFor(run: RunState): EventDef {
   return order[((run.act - 1) * 4 + Math.max(0, seen - 1)) % order.length]!;
 }
 
-export function rollEvent(run: RunState): EventView {
-  const def = eventFor(run);
-  return {
-    id: def.id, title: def.title, text: def.text,
-    choices: def.choices(run).map(({ label, detail, disabled }) => (disabled ? { label, detail, disabled } : { label, detail })),
-  };
+const viewOf = (def: EventDef, run: RunState): EventView => ({
+  id: def.id, title: def.title, text: def.text,
+  choices: def.choices(run).map(({ label, detail, disabled }) => (disabled ? { label, detail, disabled } : { label, detail })),
+});
+
+export const rollEvent = (run: RunState): EventView => viewOf(eventFor(run), run);
+
+/** The same room as the run stands now: a stored view may be from an older build, or from before an unlock. */
+export function refreshEvent(run: RunState, ev: EventView): EventView {
+  const def = EVENTS.find((e) => e.id === ev.id);
+  return def ? viewOf(def, run) : ev;
 }
 
 export function chooseEvent(run: RunState, ev: EventView, i: number): EventOutcome {
