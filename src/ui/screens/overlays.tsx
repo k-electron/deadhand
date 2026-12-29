@@ -56,6 +56,7 @@ const TOGGLES: [keyof Settings & ('reducedMotion' | 'bigSuits' | 'damageNumbers'
   ['bigSuits', 'Big suit symbols'],
   ['damageNumbers', 'Damage numbers'],
 ];
+const SORTS: readonly (readonly [Settings['autoSort'], string])[] = [['rank', 'By rank'], ['suit', 'By suit'], ['off', 'Off']];
 
 export function SettingsModal() {
   const { game, close } = useUi();
@@ -80,6 +81,14 @@ export function SettingsModal() {
           <output>{s[key] ? 'On' : 'Off'}</output>
         </label>
       ))}
+      <div class="comfort">
+        <div class="opts" role="group" aria-label="Sort hand">
+          <span>Sort hand</span>
+          {SORTS.map(([value, text]) => (
+            <button key={value} type="button" aria-pressed={s.autoSort === value} onClick={() => { game.uiSound('click'); game.setSettings({ autoSort: value }); }}>{text}</button>
+          ))}
+        </div>
+      </div>
     </Modal>
   );
 }

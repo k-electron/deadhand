@@ -110,9 +110,9 @@
 .deadhand .table-row { display: flex; align-items: flex-end; justify-content: center; gap: 14px; width: 100%; }
 /* Always nine cards wide, so nothing beside the hand moves as cards come and go. */
 .deadhand .hand-column { display: flex; flex: 0 1 calc(9 * var(--hand-cw) + 8 * var(--hand-gap)); min-width: 0; }
-.deadhand .hand { display: flex; align-items: flex-end; justify-content: center; gap: var(--hand-gap); width: 100%; min-width: 0; padding-top: 18px; min-height: 131px; }
+.deadhand .hand { isolation: isolate; display: flex; align-items: flex-end; justify-content: center; gap: var(--hand-gap); width: 100%; min-width: 0; padding-top: 18px; min-height: 131px; }
 /* Out of room, every card but the last narrows and the next one lies over it. */
-.deadhand .hand-card { position: relative; display: block; flex: 0 1 var(--hand-cw); min-width: 0; border-radius: 6px; pointer-events: auto; transition: translate .1s ease-out; animation: dh-deal .2s ease-out; }
+.deadhand .hand-card { position: relative; display: block; flex: 0 1 var(--hand-cw); min-width: 0; border-radius: 6px; pointer-events: auto; transition: translate .1s ease-out; }
 .deadhand .hand-card:last-child { flex: none; }
 .deadhand .hand-card .face { --cw: var(--hand-cw); }
 .deadhand .hand-card kbd { position: absolute; top: -7px; right: -2px; background: var(--ink); color: var(--bone); border-color: var(--bone-dim); }
@@ -122,7 +122,6 @@
 .deadhand .hand-card.on kbd { background: var(--gold); color: var(--ink); border-color: var(--ink); }
 .deadhand .hand-card.banned .face { filter: grayscale(1) brightness(.62); }
 .deadhand .hand-card.banned::after { content: 'Banned'; position: absolute; left: 0; right: 0; top: 50%; translate: 0 -50%; rotate: -16deg; background: var(--red-deep); color: var(--bone); font-size: 11px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
-@keyframes dh-deal { from { translate: -40px 30px; opacity: 0; } }
 
 .deadhand .draw-pile { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 92px; }
 .deadhand .pile { position: relative; padding-right: 13px; }

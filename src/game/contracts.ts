@@ -127,7 +127,8 @@ export interface GameController {
   uiSound(s: Parameters<GameAudio['ui']>[0]): void;
 
   /** Combat actions from clicks and taps; merged into the next FrameInput. */
-  toggleCard(index: number): void;
+  /** By card id, so a press means the card that was under it. */
+  toggleCard(id: number): void;
   playHand(): void;
   /** A finger on Play has moved this far, in screen pixels, from where it came down. */
   aimDrag(x: number, y: number): void;

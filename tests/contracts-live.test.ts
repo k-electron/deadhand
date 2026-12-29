@@ -137,7 +137,7 @@ function deal(g: Game, spec: string): void {
   const h = world(g).hand;
   h.cards = cards(spec);
   h.selected = [];
-  spec.split(' ').forEach((_, i) => g.toggleCard(i));
+  for (const c of h.cards) g.toggleCard(c.id);
   g.frame(1 / 60);
 }
 

@@ -6,6 +6,8 @@ export type Suit = 'S' | 'H' | 'D' | 'C';
 export type Rank = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
 export type Foil = 'gilded' | 'loaded' | 'lead' | 'wild' | 'glass' | 'ghost';
 export interface Card { id: number; rank: Rank; suit: Suit; foil: Foil | null }
+/** The two ways a hand can be sorted. */
+export type SortOrder = 'rank' | 'suit';
 
 export type HandType =
   | 'high' | 'pair' | 'twoPair' | 'three' | 'straight' | 'flush'
@@ -257,6 +259,10 @@ export interface PlayerState extends Vec {
 export interface HandState {
   /** Left to right as shown. */
   cards: Card[];
+  /** Kept in this order, cards joining where they belong; null leaves them where they are and adds on the right. */
+  order: SortOrder | null;
+  /** Ids in the order they came to hand: what a kept order must not change goes by this. */
+  dealt: number[];
   selected: number[];
   draw: Card[];
   discard: Card[];
@@ -323,12 +329,14 @@ export interface FrameInput {
   dash: boolean;
   /** Toggle these hand indexes. */
   toggle: number[];
+  /** Toggle these cards, by id: a press on a card means that card, wherever it has got to. */
+  toggleIds?: number[];
   best: boolean;
   clear: boolean;
   play: boolean;
   discard: boolean;
-  /** Sort order to apply to the hand. */
-  sort: 'rank' | 'suit' | null;
+  /** Sort order to apply to the hand. One already kept in order is kept in this one from now on. */
+  sort: SortOrder | null;
 }
 
 export type GameEvent =
@@ -429,4 +437,6 @@ export interface Settings {
   /** Four-colour suits are the default; this adds bigger suit glyphs. */
   bigSuits: boolean;
   damageNumbers: boolean;
+  /** The order the hand is held in; 'off' adds new cards on the right. */
+  autoSort: SortOrder | 'off';
 }

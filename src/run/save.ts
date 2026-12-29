@@ -257,6 +257,7 @@ export function loadSettings(storage: StorageLike): Settings {
     reducedMotion: bool(s.reducedMotion, false),
     bigSuits: bool(s.bigSuits, false),
     damageNumbers: bool(s.damageNumbers, true),
+    autoSort: oneOf(s.autoSort, ['rank', 'suit', 'off'] as const) ?? 'rank',
   };
 }
 export const saveSettings = (storage: StorageLike, settings: Settings): void => write(storage, KEY.settings, settings);

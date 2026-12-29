@@ -158,7 +158,7 @@ describe('a fight on a pad', () => {
     m.tap(14);
     expect(cardCursor.value).toBe(n - 1);
     m.tap(0);
-    expect(m.frame(w).toggle).toEqual([n - 1]);
+    expect(m.frame(w).toggleIds).toEqual([w.hand.cards[n - 1]!.id]);
     m.tap(15);
     expect(cardCursor.value).toBe(0);
   });

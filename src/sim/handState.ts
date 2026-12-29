@@ -1,6 +1,6 @@
 // The player's cards: dealing, drawing, selecting, playing and discarding.
 import { shuffle, type HasRng } from '../shared/rng';
-import type { Card, FrameInput, HandState, PlayerStats, RunState, World } from '../shared/types';
+import type { Card, FrameInput, HandState, PlayerStats, RunState, SortOrder, World } from '../shared/types';
 import { viceById } from '../run/vices';
 import type { CombatApi, ViceHooks } from './api';
 import { performHand } from './attacks';
@@ -22,9 +22,29 @@ export function createHand(run: RunState, stats: PlayerStats, rng: HasRng): Hand
   const draw = shuffle(rng, run.deck.map((c) => ({ ...c })));
   const cards = draw.splice(0, handLimit(stats));
   return {
-    cards, selected: [], draw, discard: [], returning: [], drawTimer: 0, drawBlocked: false,
+    cards, order: null, dealt: cards.map((c) => c.id), selected: [], draw, discard: [], returning: [], drawTimer: 0, drawBlocked: false,
     discardsLeft: stats.discards, discardKills: 0, preview: null,
   };
+}
+
+function sortCards(cards: Card[], by: SortOrder): void {
+  const suits = 'SHCD';
+  const bySuit = by === 'suit';
+  cards.sort((a, b) =>
+    (bySuit ? suits.indexOf(a.suit) - suits.indexOf(b.suit) : 0) || b.rank - a.rank || suits.indexOf(a.suit) - suits.indexOf(b.suit));
+}
+
+/** Holds the hand in `order` from now on, sorting it at once; null leaves every card where it is. */
+export function orderHand(h: HandState, order: SortOrder | null): void {
+  h.order = order;
+  if (order) sortCards(h.cards, order);
+}
+
+/** A card comes to hand, drawn or returned. */
+function receive(h: HandState, card: Card): void {
+  h.cards.push(card);
+  h.dealt = [...h.dealt.filter((id) => id !== card.id), card.id];
+  if (h.order) sortCards(h.cards, h.order);
 }
 
 /** Draws up to `n` cards, past the normal hand size but never past the maximum. */
@@ -38,7 +58,7 @@ export function drawCards(w: World, n: number): void {
       w.events.push({ t: 'reshuffle' });
     }
     const card = h.draw.pop()!;
-    h.cards.push(card);
+    receive(h, card);
     w.events.push({ t: 'draw', card });
   }
 }
@@ -51,7 +71,7 @@ export function updateDraw(w: World, dt: number): void {
     if (r.t > 0) continue;
     h.returning.splice(i, 1);
     if (h.cards.length < TUNING.hand.max) {
-      h.cards.push(r.card);
+      receive(h, r.card);
       w.events.push({ t: 'draw', card: r.card });
     } else h.discard.push(r.card);
   }
@@ -69,7 +89,15 @@ export function updateDraw(w: World, dt: number): void {
   }
 }
 
-const selectedCards = (w: World): Card[] => w.hand.cards.filter((c) => w.hand.selected.includes(c.id));
+/**
+ * The picked cards as they are played and discarded. In a hand kept in order that is the order they came to it, so
+ * that sorting changes neither what is drawn later nor which glass card a roll breaks.
+ */
+function selectedCards(w: World): Card[] {
+  const h = w.hand;
+  const picked = h.cards.filter((c) => h.selected.includes(c.id));
+  return h.order ? picked.sort((a, b) => h.dealt.indexOf(a.id) - h.dealt.indexOf(b.id)) : picked;
+}
 
 export function refreshPreview(w: World): void {
   const h = w.hand;
@@ -93,14 +121,12 @@ function select(w: World, ids: number[]): void {
 export function applySelection(w: World, input: FrameInput): void {
   const h = w.hand;
   if (input.sort) {
-    const suits = 'SHCD';
-    const bySuit = input.sort === 'suit';
-    h.cards.sort((a, b) =>
-      (bySuit ? suits.indexOf(a.suit) - suits.indexOf(b.suit) : 0) || b.rank - a.rank || suits.indexOf(a.suit) - suits.indexOf(b.suit));
+    if (h.order) h.order = input.sort;
+    sortCards(h.cards, input.sort);
   }
   if (input.clear) select(w, []);
-  for (const index of input.toggle) {
-    const card = h.cards[index];
+  const pressed = (input.toggleIds ?? []).map((id) => h.cards.find((c) => c.id === id));
+  for (const card of [...pressed, ...input.toggle.map((i) => h.cards[i])]) {
     if (!card) continue;
     if (h.selected.includes(card.id)) select(w, h.selected.filter((id) => id !== card.id));
     else if (h.selected.length < TUNING.hand.selectMax) select(w, [...h.selected, card.id]);

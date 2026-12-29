@@ -8,7 +8,7 @@ const SCENES: Scene[] = ['menu', 'map', 'fight', 'elite', 'boss', 'shop', 'end']
 const UI: Parameters<GameAudio['ui']>[0][] = ['hover', 'click', 'deny', 'buy', 'reward', 'card', 'victory', 'defeat'];
 const RATE = 44100;
 /** Worst case for clipping: every slider at the top. */
-const FULL: Settings = { master: 1, music: 1, sfx: 1, shake: 1, reducedMotion: false, bigSuits: false, damageNumbers: true };
+const FULL: Settings = { master: 1, music: 1, sfx: 1, shake: 1, reducedMotion: false, bigSuits: false, damageNumbers: true, autoSort: 'rank' };
 
 interface Levels {
   peak: number;

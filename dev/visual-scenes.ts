@@ -51,7 +51,7 @@ function world(act: 1 | 2 | 3 = 1): World {
         gunInterval: 0.34, idleTime: 0.04, pickupRadius: 80, damageMult: 1, goldMult: 1, critMult: 2, areaMult: 1,
       },
     },
-    hand: { cards: [], selected: [], draw: [], discard: [], returning: [], drawTimer: 0, drawBlocked: false, discardsLeft: 3, discardKills: 0, preview: null },
+    hand: { cards: [], order: null, dealt: [], selected: [], draw: [], discard: [], returning: [], drawTimer: 0, drawBlocked: false, discardsLeft: 3, discardKills: 0, preview: null },
     enemies: [], bullets: [], shots: [], effects: [], pickups: [], wave: 1, waves: 3, director: {}, rule: null, rng: 1,
     nextId: 1000, kills: 0, goldEarned: 0, events: [],
   };
@@ -248,7 +248,7 @@ function handPlayed(type: HandType, suit: Suit, w: World, angle: number): GameEv
   return { t: 'handPlayed', x: w.player.x, y: w.player.y, angle, score: { type, scoring, chips: 100, mult: 8, damage: 800, hit: 560, critHit: 1120, critChance: 0, area: 1, knockback: 1, burn: false, gold: 0, blood: 0, shattered: [] } };
 }
 
-const settings: Settings = { master: 1, music: 1, sfx: 1, shake: 0, reducedMotion: false, bigSuits: false, damageNumbers: true };
+const settings: Settings = { master: 1, music: 1, sfx: 1, shake: 0, reducedMotion: false, bigSuits: false, damageNumbers: true, autoSort: 'rank' };
 
 async function main(): Promise<void> {
   const host = document.getElementById('stage')!;

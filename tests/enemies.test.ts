@@ -31,7 +31,7 @@ function makeWorld(o: { kind?: NodeKind; act?: 1 | 2 | 3; depth?: number; seed?:
       },
     },
     hand: {
-      cards: [], selected: [], draw: [], discard: [], returning: [], drawTimer: 0, drawBlocked: false, discardsLeft: 3,
+      cards: [], order: null, dealt: [], selected: [], draw: [], discard: [], returning: [], drawTimer: 0, drawBlocked: false, discardsLeft: 3,
       discardKills: 0, preview: null,
     },
     enemies: [], bullets: [], shots: [], effects: [], pickups: [], wave: 0, waves: 0, director: {}, rule: null,

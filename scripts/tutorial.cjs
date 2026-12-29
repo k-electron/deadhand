@@ -601,8 +601,9 @@ const RUNS = {
     await t.start();
     // Throws cards and swaps them before being asked for either.
     await t.page.waitForTimeout(600);
+    // The two kings, which lead a hand sorted by rank.
+    await t.press('.hand .hand-card', 0);
     await t.press('.hand .hand-card', 1);
-    await t.press('.hand .hand-card', 4);
     await t.play();
     await t.move(1, 0); await t.run(1500); await t.move(0, 0);
     await t.press('.hand .hand-card', 0);

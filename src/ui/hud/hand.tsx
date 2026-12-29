@@ -1,5 +1,5 @@
 import { useSignal, useSignalEffect } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { TUNING } from '../../sim/config';
 import { biteDamage, HAND_SPECS, HOLE_BITES } from '../../sim/hands';
 import { overtime } from '../../sim/director';
@@ -72,6 +72,32 @@ export function DrawPile() {
   );
 }
 
+/**
+ * Cards slide to their new places as others come and go around them, and a new one arrives in its own. Transforms only,
+ * so it costs a phone nothing. A press lands on what is seen, and a card arriving lies under the ones still moving off
+ * its place.
+ */
+function useDealMotion(order: string, still: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Read while rendering, when the cards on the page are still where they were.
+  const was = new Map<string, number>();
+  for (const el of (ref.current?.children ?? []) as Iterable<HTMLElement>) was.set(el.dataset.card!, el.getBoundingClientRect().left);
+  useLayoutEffect(() => {
+    for (const el of (ref.current?.children ?? []) as Iterable<HTMLElement>) {
+      for (const a of el.getAnimations()) if (a.id === 'slide') a.cancel();
+      if (still) continue;
+      const from = was.get(el.dataset.card!);
+      if (from === undefined) {
+        el.animate([{ transform: 'translate(-40px, 30px)', opacity: 0, zIndex: -1 }, { transform: 'none', opacity: 1, zIndex: -1 }], { duration: 200, easing: 'ease-out' });
+        continue;
+      }
+      const dx = from - el.getBoundingClientRect().left;
+      if (Math.abs(dx) >= 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { id: 'slide', duration: 160, easing: 'ease-out' });
+    }
+  }, [order]);
+  return ref;
+}
+
 export function Hand({ onFull }: { onFull(): void }) {
   const { game } = useUi();
   const key = useHud((w) => {
@@ -81,6 +107,7 @@ export function Hand({ onFull }: { onFull(): void }) {
   }, '');
   void key.value;
   const world = game.hud.peek()?.world;
+  const hand = useDealMotion(world?.hand.cards.map((c) => c.id).join() ?? '', game.settings.value.reducedMotion);
   if (!world) return <div class="hand" />;
   const { cards, selected } = world.hand;
   const banned = world.rule?.bannedSuit;
@@ -88,20 +115,21 @@ export function Hand({ onFull }: { onFull(): void }) {
   const at = cursorShown.value ? Math.min(cardCursor.value, cards.length - 1) : -1;
 
   return (
-    <div class={`hand${cards.length > 8 ? ' crowded' : ''}`} role="group" aria-label="Your hand">
+    <div class={`hand${cards.length > 8 ? ' crowded' : ''}`} role="group" aria-label="Your hand" ref={hand}>
       {cards.map((card, i) => {
         const on = selected.includes(card.id);
         const out = card.suit === banned && card.foil !== 'wild';
         return (
           <button
             key={card.id}
+            data-card={card.id}
             type="button"
             class={`hand-card${on ? ' on' : ''}${out ? ' banned' : ''}${i === at ? ' cursor' : ''}`}
             aria-pressed={on}
             aria-label={`${i + 1}: ${cardLabel(card)}${out ? ', suit banned' : ''}${i === at ? ', cursor' : ''}`}
             {...press(() => {
               if (!on && selected.length >= TUNING.hand.selectMax) onFull();
-              else game.toggleCard(i);
+              else game.toggleCard(card.id);
             })}
           >
             <CardFace card={card} />

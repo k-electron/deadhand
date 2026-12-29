@@ -51,7 +51,7 @@ walk(run.value, 2);
 
 const screen = signal<Screen>({ id: 'title' });
 const rev = signal(0);
-const settings = signal<Settings>({ master: 0.8, music: 0.6, sfx: 0.8, shake: 0.7, reducedMotion: false, bigSuits: false, damageNumbers: true });
+const settings = signal<Settings>({ master: 0.8, music: 0.6, sfx: 0.8, shake: 0.7, reducedMotion: false, bigSuits: false, damageNumbers: true, autoSort: 'rank' });
 const hud = signal<HudFrame | null>(null);
 const events = signal<readonly GameEvent[]>([]);
 const paused = signal(false);
@@ -81,7 +81,7 @@ function fakeWorld(r: RunState): World {
     run: r, status: 'fighting', time: 0, realTime: 0, timeScale: 1, burst: 0, hitstop: 0,
     arena: { w: 1280, h: 800 }, kind: boss ? 'boss' : 'fight', depth: 3, obstacles: [],
     player: { x: 640, y: 400, vx: 0, vy: 0, r: 13, aim: 0, hp: r.hp, maxHp: r.maxHp, invuln: 0, dashT: 0, dashX: 0, dashY: 0, dashCharges: 1, dashTimer: 1.2, gunTimer: 0, blood: r.blood, stats },
-    hand: { cards, selected: [], draw: r.deck.slice(0, 31), discard: [], returning: [], drawTimer: 0.33, drawBlocked: flag('frozen'), discardsLeft: 3, discardKills: 0, preview: null },
+    hand: { cards, order: null, dealt: [], selected: [], draw: r.deck.slice(0, 31), discard: [], returning: [], drawTimer: 0.33, drawBlocked: flag('frozen'), discardsLeft: 3, discardKills: 0, preview: null },
     enemies: boss ? [enemy(1, 'dealer', 640, 200, true)] : [enemy(1, 'chip', 420, 260), enemy(2, 'die', 830, 300), enemy(3, 'croupier', 760, 520)],
     bullets: [], shots: [], effects: [], pickups: [], wave: boss ? 1 : 2, waves: boss ? 1 : 4, director: {},
     rule: flag('rule') ? { id: 'no_hearts', name: 'No Hearts', text: 'Hearts do not count.', t: 9, bannedSuit: 'H' } : null,

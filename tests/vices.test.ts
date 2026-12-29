@@ -34,7 +34,7 @@ function makeWorld(run: RunState): World {
       dashY: 0, dashCharges: 2, dashTimer: 0, gunTimer: 0, blood: 4, stats,
     },
     hand: {
-      cards: [], selected: [], draw: [], discard: [], returning: [], drawTimer: 0, drawBlocked: false,
+      cards: [], order: null, dealt: [], selected: [], draw: [], discard: [], returning: [], drawTimer: 0, drawBlocked: false,
       discardsLeft: 3, discardKills: 0, preview: null,
     },
     enemies: [], bullets: [], shots: [], effects: [], pickups: [], wave: 1, waves: 1, director: {}, rule: null,
@@ -177,7 +177,18 @@ describe('what vices promise', () => {
     expect(score(chair, makeWorld(chair)).mult).toBeCloseTo(plain.mult * 3);
     const last = makeRun('last_call');
     const got = score(last, makeWorld(last), PAIR, [card(2), card(10, 'D')]);
-    expect(got.chips).toBe(plain.chips + 30);
+    expect(got.chips).toBe(plain.chips + 20);
     expect(got.mult).toBe(plain.mult + 4);
+  });
+
+  it('gives Last Call the highest card kept, wherever it lies, a paying foil first', () => {
+    const last = makeRun('last_call');
+    const kept = [card(10, 'D'), card(12, 'S'), card(12, 'H', 'gilded'), card(12, 'C', 'loaded'), card(3)];
+    const got = score(last, makeWorld(last), PAIR, kept);
+    expect(score(last, makeWorld(last), PAIR, [...kept].reverse())).toEqual(got);
+    // The Loaded Queen: twice 10 chips, +4 and the foil's mult.
+    expect(got).toEqual(score(last, makeWorld(last), PAIR, [card(12, 'C', 'loaded')]));
+    const lead = score(last, makeWorld(last), PAIR, [card(12, 'S'), card(12, 'D', 'lead')]);
+    expect(lead).toEqual(score(last, makeWorld(last), PAIR, [card(12, 'D', 'lead')]));
   });
 });

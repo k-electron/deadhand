@@ -16,6 +16,13 @@ const vice = (id: string, name: string, rarity: Rarity, icon: string, desc: stri
 // ---------- Helpers ----------
 
 const cardChips = (r: Rank): number => (r === 14 ? 11 : Math.min(r, 10));
+/** The foils Last Call is paid by, best last. */
+const PAYING: readonly Card['foil'][] = ['lead', 'loaded', 'glass'];
+const worth = (c: Card): number => (c.foil ? PAYING.indexOf(c.foil) + 2 : 0);
+/** Highest rank; then a foil, one that pays first; then the older card. Never by where it lies in the hand. */
+const highestKept = (held: readonly Card[]): Card | undefined =>
+  held.reduce<Card | undefined>((best, c) =>
+    (!best || (c.rank - best.rank || worth(c) - worth(best) || best.id - c.id) > 0 ? c : best), undefined);
 const isSuit = (c: Card, s: Suit): boolean => c.foil === 'wild' || c.suit === s;
 const suited = (c: ScoreCtx, s: Suit): number => c.scoring.filter((x) => isSuit(x, s)).length;
 const ranked = (c: ScoreCtx, lo: Rank, hi: Rank): number => c.scoring.filter((x) => x.rank >= lo && x.rank <= hi).length;
@@ -226,11 +233,11 @@ const STYLE: Vice[] = [
     score(c, self) { c.mult += 6 * bits(self.n); },
   }),
   vice('last_call', 'Last Call', 'uncommon', 'glass',
-    'The card furthest right that you keep also [scoring|scores]: 3 times its [chips], +4 [mult], and any chips or mult from its foil.', {
+    'The highest card you keep also [scoring|scores]: 2 times its [chips], +4 [mult], and any chips or mult from its foil.', {
     score(c) {
-      const card = c.held[c.held.length - 1];
+      const card = highestKept(c.held);
       if (!card) return;
-      c.chips += 3 * cardChips(card.rank) + (card.foil === 'lead' ? TUNING.score.leadChips : 0);
+      c.chips += 2 * cardChips(card.rank) + (card.foil === 'lead' ? TUNING.score.leadChips : 0);
       c.mult += 4 + (card.foil === 'loaded' ? TUNING.score.loadedMult : 0);
       if (card.foil === 'glass') c.mult *= TUNING.score.glassMult;
     },

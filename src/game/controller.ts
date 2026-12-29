@@ -1,7 +1,8 @@
 import { batch, signal } from '@preact/signals';
 import { hashSeed } from '../shared/rng';
-import type { CardPick, EventOutcome, GameEvent, MapNode, MetaState, Offer, RunState, Settings, World } from '../shared/types';
+import type { CardPick, EventOutcome, GameEvent, MapNode, MetaState, Offer, RunState, Settings, SortOrder, World } from '../shared/types';
 import { createWorld, finishRoom, step } from '../sim/combat';
+import { orderHand } from '../sim/handState';
 import * as runApi from '../run/run';
 import { cardName } from '../run/rewards';
 import * as save from '../run/save';
@@ -110,6 +111,18 @@ export function createController(deps: {
     onPause: () => api.setPaused(true),
     onTouch: (t) => { if (touch.value !== t) touch.value = t; },
   });
+
+  /** The order the hand is held in, or null when it is left as dealt. */
+  const sortOrder = (): SortOrder | null => {
+    const by = settings.peek().autoSort;
+    return by === 'off' ? null : by;
+  };
+  /** Sorts the hand on the table as the setting asks, at once. */
+  const sortTable = (): void => {
+    if (!world) return;
+    orderHand(world.hand, sortOrder());
+    input.follow(world);
+  };
 
   const remember = (s: Screen): void => {
     const r = run.value;
@@ -313,6 +326,7 @@ export function createController(deps: {
     linger = 0;
     reveal = null;
     input.reset();
+    sortTable();
     // A restored room waits, so nothing lands before the player has looked.
     paused.value = restored;
     renderer.setWorld(world);
@@ -363,6 +377,7 @@ export function createController(deps: {
       reveal = null;
       linger = 0;
       input.reset();
+      sortTable();
       renderer.setWorld(world);
       practice.value = lesson;
       rev.value++;
@@ -633,6 +648,7 @@ export function createController(deps: {
       save.saveSettings(storage, settings.value);
       renderer.applySettings(settings.value);
       audio.applySettings(settings.value);
+      sortTable();
     },
     uiSound: (s) => audio.ui(s),
 
@@ -645,10 +661,11 @@ export function createController(deps: {
         settings.value = save.loadSettings(storage);
         renderer.applySettings(settings.value);
         audio.applySettings(settings.value);
+        sortTable();
       }
     },
 
-    toggleCard: (i) => inFight(() => input.queueToggle(i))(),
+    toggleCard: (id) => inFight(() => input.queueToggle(id))(),
     playHand: inFight(() => input.queue('play')),
     aimDrag: (x, y) => inFight(() => input.aimDrag(x, y))(),
     aimRelease: inFight(() => input.aimRelease()),
@@ -668,7 +685,10 @@ export function createController(deps: {
       const held = paused.value || sheet.value !== null;
       if (w && !held) {
         lesson?.before();
-        step(w, input.frame(w, renderer, touch.value), dt);
+        const pressed = input.frame(w, renderer, touch.value);
+        step(w, pressed, dt);
+        // With the hand kept in order, pressing a sort changes the order kept, for good.
+        if (pressed.sort && sortOrder() && pressed.sort !== sortOrder()) api.setSettings({ autoSort: pressed.sort });
         if (w.events.length) {
           frameEvents = w.events;
           w.events = [];
@@ -682,6 +702,8 @@ export function createController(deps: {
           lesson.after(frameEvents, dt);
           sheet.value = lesson.sheet;
         }
+        // A card may have been dealt in beside the cursor, or taken from beside it.
+        input.follow(w);
       }
       renderer.frame(w, frameEvents, dt);
       audio.frame(held ? null : w, frameEvents, dt);

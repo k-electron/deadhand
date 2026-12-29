@@ -66,7 +66,11 @@ const REPEAT_EVERY = 130;
 const AIM_HOLD = 0.35;
 
 type Edge = 'dash' | 'best' | 'clear' | 'play' | 'discard';
-const emptyQueue = () => ({ dash: false, best: false, clear: false, play: false, discard: false, sort: null as FrameInput['sort'], toggle: [] as number[] });
+/** `toggle` holds positions with no card there yet; `toggleIds` the cards that were there when pressed. */
+const emptyQueue = () => ({
+  dash: false, best: false, clear: false, play: false, discard: false, sort: null as FrameInput['sort'],
+  toggle: [] as number[], toggleIds: [] as number[],
+});
 
 /** Turns keyboard, mouse, pad and touch into one FrameInput per frame. */
 export class InputManager {
@@ -81,7 +85,10 @@ export class InputManager {
   private padIndex: number | null = null;
   private navHeld: MenuCommand | null = null;
   private navAt = 0;
-  private handSize = 0;
+  /** The room whose hand is on screen, read as it is at the moment of a press. */
+  private world: World | null = null;
+  /** The card under the cursor, while the cursor shows. */
+  private cursorId: number | null = null;
   /** Keys pressed since the last frame, so a tap shorter than a frame still steps. */
   private readonly tapped = new Set<string>();
   /** World real time a card press started waiting for its card, or null. */
@@ -145,7 +152,7 @@ export class InputManager {
     this.keys.add(e.code);
     this.tapped.add(e.code);
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-    if (digit) this.queued.toggle.push(Number(digit[1]) - 1);
+    if (digit) this.pressAt(Number(digit[1]) - 1);
     else if (e.code === 'Escape') this.hooks.onPause();
     else if (action) this.apply(action);
   };
@@ -159,20 +166,48 @@ export class InputManager {
       case 'pause': this.hooks.onPause(); break;
       case 'cardPrev': this.moveCursor(-1); break;
       case 'cardNext': this.moveCursor(1); break;
-      case 'cardToggle': cursorShown.value = true; this.queued.toggle.push(cardCursor.peek()); break;
+      case 'cardToggle':
+        cursorShown.value = true;
+        if (this.world) this.follow(this.world);
+        this.pressAt(cardCursor.peek());
+        break;
       default: this.queued[action as Edge] = true;
     }
   }
 
   private moveCursor(by: number): void {
-    const n = Math.max(1, this.handSize);
+    if (this.world) this.follow(this.world);
+    const n = Math.max(1, this.world?.hand.cards.length ?? 0);
     // The first press only shows where the cursor is.
     cardCursor.value = cursorShown.peek() ? (cardCursor.peek() + by + n) % n : Math.min(cardCursor.peek(), n - 1);
     cursorShown.value = true;
+    this.cursorId = this.world?.hand.cards[cardCursor.peek()]?.id ?? null;
+  }
+
+  /** The card cursor stays on its card while others are dealt in around it, or the hand is sorted. */
+  follow(w: World): void {
+    if (w !== this.world) this.cursorId = null;
+    this.world = w;
+    const cards = w.hand.cards;
+    if (!cards.length) return;
+    let at = cursorShown.peek() ? cards.findIndex((c) => c.id === this.cursorId) : -1;
+    if (at < 0) at = Math.min(cardCursor.peek(), cards.length - 1);
+    cardCursor.value = at;
+    this.cursorId = cursorShown.peek() ? cards[at]!.id : null;
+  }
+
+  /** A key or button for position `i` means the card shown there now. */
+  private pressAt(i: number): void {
+    const hand = this.world?.hand;
+    const card = hand?.cards[i];
+    if (card) this.queued.toggleIds.push(card.id);
+    // A press ahead of the deal waits for its card. A sorted hand takes new cards in the middle, so there a position
+    // past the end names none: only an empty hand has a first card to wait for.
+    else if (!hand?.order || !hand.cards.length) this.queued.toggle.push(i);
   }
 
   queue(a: Edge): void { this.queued[a] = true; }
-  queueToggle(i: number): void { this.queued.toggle.push(i); }
+  queueToggle(id: number): void { this.queued.toggleIds.push(id); }
   queueSort(by: 'rank' | 'suit'): void { this.queued.sort = by; }
   setStick(x: number, y: number): void { this.stick.x = x; this.stick.y = y; }
   /** A finger on Play has moved to (x, y) from where it came down. */
@@ -303,21 +338,21 @@ export class InputManager {
 
     const aim = this.aimPoint(w, renderer, touch, mx, my);
     this.tapped.clear();
-    this.handSize = w.hand.cards.length;
-    if (this.handSize && cardCursor.peek() >= this.handSize) cardCursor.value = this.handSize - 1;
+    this.follow(w);
+    const held = w.hand.cards.length;
     const q = this.queued;
     const waiting = this.cardNotYetDealt(w);
     // Aiming with nothing picked chooses the best hand first, so there is something to see the shape of.
-    if (this.drag && !this.dragPicked && this.handSize && !w.hand.selected.length) {
+    if (this.drag && !this.dragPicked && held && !w.hand.selected.length) {
       this.queued.best = true;
       this.dragPicked = true;
     }
     // Playing with nothing selected picks the best hand first, so one button is enough to play.
-    if (!waiting && !this.handSize && (q.play || q.best) && w.status === 'fighting') emptyPress.value++;
-    const needsPick = q.play && !q.best && w.hand.selected.length === 0 && q.toggle.length === 0;
+    if (!waiting && !held && (q.play || q.best) && w.status === 'fighting') emptyPress.value++;
+    const needsPick = q.play && !q.best && w.hand.selected.length === 0 && q.toggle.length + q.toggleIds.length === 0;
     const input: FrameInput = {
       moveX: mx, moveY: my, aimX: aim.x, aimY: aim.y,
-      dash: q.dash, toggle: waiting ? [] : q.toggle, best: !waiting && (q.best || needsPick), clear: q.clear,
+      dash: q.dash, toggle: waiting ? [] : q.toggle, toggleIds: waiting ? [] : q.toggleIds, best: !waiting && (q.best || needsPick), clear: q.clear,
       play: !waiting && q.play && !needsPick, discard: !waiting && q.discard, sort: q.sort,
     };
     this.queued = waiting ? { ...q, dash: false, clear: false, sort: null } : emptyQueue();

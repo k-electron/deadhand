@@ -7,7 +7,7 @@ import type { EnemyKind, FrameInput, MetaState, Settings } from '../src/shared/t
 
 const params = new URLSearchParams(location.search);
 const meta: MetaState = loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
-const settings: Settings = { master: 0, music: 0, sfx: 0, shake: 0.7, reducedMotion: false, bigSuits: false, damageNumbers: true };
+const settings: Settings = { master: 0, music: 0, sfx: 0, shake: 0.7, reducedMotion: false, bigSuits: false, damageNumbers: true, autoSort: 'rank' };
 const KINDS: EnemyKind[] = ['chip', 'die', 'croupier', 'cherry', 'bouncer', 'cutpurse', 'shark', 'roulette', 'ante', 'shill', 'collector', 'cooler'];
 let seed = 11;
 const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;

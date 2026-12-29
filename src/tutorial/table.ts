@@ -27,6 +27,7 @@ export function createPractice(opening: readonly CardName[], next: readonly Card
   const all = [...w.hand.cards, ...w.hand.draw];
   const named = (name: CardName): Card => all.find((c) => nameOf(c) === name)!;
   w.hand.cards = opening.map(named);
+  w.hand.dealt = w.hand.cards.map((c) => c.id);
   const first = next.map(named);
   // The draw takes from the end.
   w.hand.draw = [...all.filter((c) => !w.hand.cards.includes(c) && !first.includes(c)), ...first.reverse()];
