@@ -29,7 +29,6 @@ function describe(e: GameEvent): Omit<Toast, 'id'> | null {
     case 'goldStolen': return { text: `${e.amount} gold stolen. Catch the thief.`, tone: 'bad' };
     case 'heal': return { text: `Healed ${e.amount}`, tone: 'good' };
     case 'cleared': return { text: 'Room cleared', tone: 'good' };
-    case 'playerDied': return { text: 'Dead. Again.', tone: 'bad' };
     default: return null;
   }
 }

@@ -7,12 +7,15 @@ import { blameText, edgePoint, hudBoxes, inView, markAlpha, MARK_S, placeTag, ty
 import type { Camera } from './camera';
 import { lettering, letterTexture } from './lettering';
 import { C } from './palette';
+import { still } from './enemies';
 import { Stamps } from './views';
 
 type Hit = Extract<GameEvent, { t: 'playerHit' }>;
 
 const CAP = 15;
 const TAG_H = CAP + 13;
+/** The culprit's picture in its name tag, square: on top of the player it is hard to make out. */
+const PIC = TAG_H - 2;
 /** Seconds the brackets take to close on the culprit. */
 const SNAP = 0.12;
 /** The dimmed table at a death is painted this many times smaller than the screen. */
@@ -27,6 +30,7 @@ export class Blame {
   private readonly marks: Stamps;
   private readonly tag = new Container();
   private readonly slab = new Graphics();
+  private readonly pics = [new Sprite(), new Sprite()];
   private readonly name: Sprite = lettering(' ', CAP, C.bone, 1);
   private readonly dim = new Sprite();
   private canvas: HTMLCanvasElement | null = null;
@@ -45,9 +49,10 @@ export class Blame {
   private readonly me: Point = { x: 0, y: 0 };
   private readonly player: Box = { x: 0, y: 0, w: 0, h: 0 };
 
-  constructor(tex: Atlas) {
+  constructor(private readonly tex: Atlas) {
     this.marks = new Stamps(tex);
-    this.tag.addChild(this.slab, this.name);
+    for (const s of this.pics) s.anchor.set(0.5);
+    this.tag.addChild(this.slab, ...this.pics, this.name);
     this.dim.visible = false;
     this.root.addChild(this.dim, this.marks.root, this.tag);
     this.clear();
@@ -76,10 +81,21 @@ export class Blame {
     if (!ev.by) return;
     const text = blameText(ev.how, ev.by.kind);
     this.name.texture = letterTexture(text, CAP, 1);
-    this.tagW = Math.ceil(this.name.texture.width) + 14;
+    const pic = still(ev.by.kind);
+    const lead = pic.keys.length ? PIC : 0;
+    this.pics.forEach((s, i) => {
+      const key = pic.keys[i];
+      s.visible = !!key;
+      if (!key) return;
+      s.texture = this.tex(key);
+      s.scale.set((PIC * 0.46) / pic.half);
+      s.position.set(1 + PIC / 2, TAG_H / 2);
+    });
+    this.tagW = Math.ceil(this.name.texture.width) + 14 + lead;
     this.slab.clear().rect(0, 0, this.tagW, TAG_H).fill(C.ink).stroke({ width: 2, color: C.bone })
       .rect(-2, -2, this.tagW + 4, TAG_H + 4).stroke({ width: 2, color: C.black });
-    this.name.position.set(this.tagW / 2, TAG_H / 2);
+    if (lead) this.slab.rect(1, 1, PIC, PIC).fill(C.bone);
+    this.name.position.set((this.tagW + lead) / 2, TAG_H / 2);
   }
 
   /** The last mark stays for as long as the death is on screen, with the rest of the table turned down. */

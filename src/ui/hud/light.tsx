@@ -55,6 +55,10 @@ export function LightWords() {
     if (box && box.width && x < box.right - frame.left && x + width > box.left - frame.left && y < box.bottom - frame.top && y + height > box.top - frame.top) {
       y = Math.max(roof, box.top - frame.top - height - 6);
     }
+    // Who just hit the player matters more: these words are back in a moment.
+    const b = lens.blame;
+    const covers = !!b && Math.abs(x + width / 2 - b.x) < width / 2 + b.across && Math.abs(y + height / 2 - b.y) < height / 2 + b.half;
+    el.style.visibility = covers ? 'hidden' : '';
     el.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
   });
 

@@ -242,6 +242,7 @@ class Renderer implements GameRenderer {
     this.aim.clear();
     this.threats.clear();
     this.blame.clear();
+    lens.blame = null;
     this.stall.reset();
     this.punctuation.clear();
     this.death.clear();
@@ -302,6 +303,7 @@ class Renderer implements GameRenderer {
     this.threats.update(w, this.camera, this.app.screen.width, this.app.screen.height);
     const sw = this.app.screen.width, sh = this.app.screen.height;
     this.blame.update(w, this.camera, this.world, dt, sw, sh, motion);
+    lens.blame = this.blame.keep ?? null;
     const boss = w.enemies.find((e) => e.boss && !e.dead);
     const keep = this.blame.keep ?? (boss && { ...this.camera.toScreen(boss.x, boss.y), half: boss.r * 1.4 * this.camera.zoom });
     this.grade(w, motion, this.punctuation.update(dt, sw, sh, motion, keep));

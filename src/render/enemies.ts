@@ -36,6 +36,10 @@ const SPECS: Record<Enemy['kind'], Spec> = {
   founder: { r: 52, s: 1.04, body: 'b.founder', top: 84 },
 };
 
+/** One of the staff as a still picture, back to front, and half its height. Bosses are too big and too well known to need one. */
+export const still = (kind: Enemy['kind']): { keys: string[]; half: number } =>
+  ({ keys: isBoss(kind) ? [] : kind === 'chip' ? ['e.chip', 'e.chip.face'] : [SPECS[kind].body], half: SPECS[kind].top });
+
 interface EnemyView extends View {
   root: Container;
   kind: Enemy['kind'];
