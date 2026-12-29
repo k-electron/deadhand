@@ -28,6 +28,10 @@
 .deadhand .hud .lesson-bar .btn { min-height: 32px; padding: 4px 12px; font-size: 13px; background: rgb(20 12 14 / .8); }
 .deadhand.touch .hud .lesson-bar .btn { min-height: 44px; }
 .deadhand .hud .lesson-bar .btn.urge { border-color: var(--gold); color: var(--gold); animation: dh-ring 1.1s ease-in-out infinite; }
+/* A narrow phone on its side: the count goes over the two ways out, which stay side by side. */
+@media (max-width: 720px) and (orientation: landscape) {
+  .deadhand.touch .lesson-bar > span { flex-basis: 100%; text-align: center; }
+}
 .deadhand .lesson-stuck { padding: 3px 10px; background: rgb(20 12 14 / .88); font-size: 13px; font-weight: 750; }
 
 .deadhand .lesson-words { display: contents; }

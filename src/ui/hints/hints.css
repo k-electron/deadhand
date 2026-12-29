@@ -12,7 +12,7 @@
   .deadhand.touch .hud .coach { max-width: min(340px, 46vw); }
 }
 @media (max-width: 640px) {
-  .deadhand.touch .hud .coach { max-width: calc(100% - 16px); }
+  .deadhand.touch .hud .coach { max-width: calc(100% - 2 * var(--edge)); }
 }
 .deadhand .hud .coach.narrow { flex-wrap: wrap; row-gap: 2px; max-width: 190px; }
 .deadhand .hud .coach.narrow span { flex-basis: 100%; }
@@ -111,10 +111,4 @@
   .deadhand .dossier:has(.notes .coach-screen) .dossier-vices .slot.empty { display: none; }
   .deadhand .dossier:has(.notes .coach-screen) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .deadhand .dossier > .notes:has(.coach-screen) { max-height: none; align-self: stretch; gap: 3px; }
-}
-
-/* A phone on its side: the buttons stand at the right above the hand's row, and the words under the sum make it wide
-   enough to reach them. It is centred over the hand instead. */
-@media (max-height: 560px) {
-  .deadhand.touch .hud.coached .preview-slot { padding-right: calc(160px + var(--safe-r)); }
 }

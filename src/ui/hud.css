@@ -1,8 +1,8 @@
 /* Combat overlay. Only real controls take the pointer, and the middle of the table stays clear. */
-.deadhand .hud { --hand-cw: 76px; --hand-gap: 4px; position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
+.deadhand .hud { --hand-cw: 76px; --hand-gap: 4px; --edge: 12px; position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
 .deadhand .hud button { pointer-events: auto; }
 
-.deadhand .hud-top { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: start; gap: 12px; padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l)); }
+.deadhand .hud-top { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: start; gap: 12px; padding: calc(10px + var(--safe-t)) calc(var(--edge) + var(--safe-r)) 0 calc(var(--edge) + var(--safe-l)); }
 .deadhand .hud-centre { display: flex; flex-direction: column; align-items: center; gap: 7px; width: min(440px, 46vw); text-align: center; }
 
 .deadhand .vitals-hud { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -89,7 +89,7 @@
 
 /* ---------- Bottom: preview, draw pile, hand, actions ---------- */
 
-.deadhand .hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 calc(12px + var(--safe-r)) calc(10px + var(--safe-b)) calc(12px + var(--safe-l)); }
+.deadhand .hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 calc(var(--edge) + var(--safe-r)) calc(10px + var(--safe-b)) calc(var(--edge) + var(--safe-l)); }
 /* One slim line that sits on the cards: it must not cost the table much. */
 .deadhand .preview-slot { display: flex; justify-content: center; align-items: flex-end; min-height: 42px; max-width: 100%; margin-bottom: -4px; }
 .deadhand .preview { display: flex; align-items: stretch; height: 42px; max-width: 100%; background: var(--ink); border: 2px solid var(--bone); border-radius: 4px; box-shadow: 4px 4px 0 #060304; animation: dh-slam .14s ease-out; }
@@ -182,41 +182,86 @@
 
 /* ---------- Touch ---------- */
 
-/* Runs to the foot of the screen, where a resting thumb is. Cards and buttons lie over it and keep their taps. */
-.deadhand .stick-zone { --rest: 130px; position: absolute; left: 0; top: 112px; bottom: 0; width: 46%; pointer-events: auto; touch-action: none; }
-.deadhand.touch .hud-bottom { position: relative; }
-.deadhand .stick { position: absolute; left: calc(26px + var(--safe-l)); bottom: calc(var(--rest) + 14px); width: 112px; height: 112px; border: 3px solid var(--bone); border-radius: 50%; box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 5px var(--bone-dim); opacity: .42; }
+/* Runs to the foot of the screen, where a resting thumb is. Cards and buttons lie over it and keep their taps.
+   --rest is how far above the home bar the resting stick stands: clear of the pile under it. */
+.deadhand .stick-zone { --rest: 100px; position: absolute; left: 0; top: 112px; bottom: 0; width: 46%; pointer-events: auto; touch-action: none; }
+.deadhand.touch .hud-bottom { position: relative; padding-inline: calc(var(--edge) + var(--safe-l)) calc(var(--edge) + var(--safe-r)); }
+.deadhand .stick { position: absolute; left: calc(var(--edge) + var(--safe-l)); bottom: calc(var(--rest) + var(--safe-b)); width: 112px; height: 112px; border: 3px solid var(--bone); border-radius: 50%; box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 5px var(--bone-dim); opacity: .42; }
 .deadhand .stick i { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; background: var(--red); border: 3px solid var(--bone); border-radius: 50%; }
 .deadhand .stick.live { opacity: .9; }
 
 .deadhand.touch .hud button { touch-action: none; }
+/* The meters and the wave count are drawn over the resting stick, never under it. */
+.deadhand.touch .hud-top { position: relative; z-index: 1; }
+/* Never wider than what the meters and the purse leave it. */
+.deadhand.touch .hud-centre { max-width: 100%; }
 .deadhand.touch .sort { display: none; }
 /* The count is on the discard button too, where the thumb is. */
 .deadhand.touch .purse .discard-counter { display: none; }
-.deadhand.touch .hud { --hand-cw: 50px; --hand-gap: 3px; }
+.deadhand.touch .hud { --hand-cw: 50px; --hand-gap: 3px; --act-w: 72px; --pile-cw: 36px; --pile-w: calc(var(--pile-cw) + 13px); }
 .deadhand.touch .hand-card .face .corner { font-size: 17px; }
 .deadhand.touch .hand-card .face .corner .icon { width: 14px; height: 14px; }
 .deadhand.touch .hand-card kbd { display: none; }
-.deadhand.touch .hand { min-height: 90px; padding-top: 16px; }
-.deadhand.touch .draw-pile { flex: none; width: 60px; }
-.deadhand.touch .draw-pile > span { min-height: 2.8em; white-space: normal; text-align: center; line-height: 1.25; }
-.deadhand.touch .pile .face { --cw: 36px; }
-.deadhand.touch .pile > b { width: 36px; font-size: 17px; }
-.deadhand.touch .draw-pile > span { font-size: 8px; letter-spacing: .02em; }
-.deadhand.touch .actions { position: absolute; right: calc(10px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); grid-template-columns: 72px 72px; grid-template-rows: 58px 72px; gap: 9px; width: auto; }
+.deadhand.touch .hand { min-height: calc(var(--hand-cw) * 1.4 + 20px); padding-top: 16px; }
+.deadhand.touch .draw-pile { flex: none; width: var(--pile-w); }
+/* The card flush with one side of its label and the draw timer with the other. */
+.deadhand.touch .pile { align-self: stretch; padding-right: 0; }
+.deadhand.touch .draw-pile > span { display: grid; place-content: center; align-self: stretch; min-height: 2.8em; padding: 1px 0; white-space: normal; text-align: center; line-height: 1.25; font-size: 8px; letter-spacing: .02em; }
+.deadhand.touch .pile .face { --cw: var(--pile-cw); }
+.deadhand.touch .pile > b { width: var(--pile-cw); font-size: 17px; }
+.deadhand.touch .actions { grid-template-columns: var(--act-w) var(--act-w); grid-template-rows: 58px 72px; gap: 9px; width: auto; }
 .deadhand.touch .act { flex-direction: column; justify-content: center; gap: 5px; min-height: 0; padding: 0 4px; font-size: 13px; border-radius: 8px; }
 .deadhand.touch .act.best { grid-area: 1 / 1; }
 .deadhand.touch .act.discard { grid-area: 1 / 2; flex-direction: column; font-size: 11px; }
 .deadhand.touch .act.discard b { margin: 0; }
 .deadhand.touch .act.play { grid-area: 2 / 1; font-size: 18px; }
-.deadhand.touch .act.play.aiming { font-size: 13px; background: var(--gold); color: var(--ink); border-color: var(--ink); }
+/* A filled button's border is its own colour or bone: an ink one vanishes into the table and it looks a size small. */
+.deadhand.touch .act.play.aiming { font-size: 13px; background: var(--gold); color: var(--ink); border-color: var(--gold); }
 .deadhand.touch .act.play.aiming.cancel { background: var(--ink); color: var(--bone); border-style: dashed; border-color: var(--bone); }
-.deadhand.touch .act.dash { grid-area: 2 / 2; background: var(--bone); color: var(--ink); border-color: var(--ink); font-size: 15px; }
+.deadhand.touch .act.dash { grid-area: 2 / 2; background: var(--bone); color: var(--ink); font-size: 15px; }
 .deadhand.touch .act.dash .icon { width: 24px; height: 24px; }
 
-/* Landscape phones: the cluster sits beside the hand, so keep the hand clear of it. */
+/* Sideways phones and tablets: pile, hand and buttons stand on one line. The hand is in the middle of the screen
+   where that leaves the buttons their room, and gives way to the pile's side where it does not. The sum over it
+   goes by the same rule, so it may be wider than the hand and still never reaches the buttons. */
+@media (orientation: landscape), (min-width: 700.02px) {
+  .deadhand.touch .hud { --left: var(--pile-w); --right: calc(2 * var(--act-w) + 9px); }
+  .deadhand.touch :is(.table-row, .preview-slot) { display: grid; grid-template-columns: minmax(var(--left), 1fr) minmax(0, var(--mid)) minmax(var(--right), 1fr); column-gap: 8px; width: 100%; }
+  .deadhand.touch .table-row { --mid: calc(9 * var(--hand-cw) + 8 * var(--hand-gap)); }
+  .deadhand.touch .preview-slot { --mid: max-content; align-items: end; justify-items: center; }
+  .deadhand.touch :is(.preview, .hand-column) { grid-area: 1 / 2; }
+  .deadhand.touch .draw-pile { grid-area: 1 / 1; justify-self: start; }
+  .deadhand.touch .actions { position: absolute; right: calc(var(--edge) + var(--safe-r)); bottom: calc(10px + var(--safe-b)); }
+  .deadhand.touch.thumb-left .hud { --left: calc(2 * var(--act-w) + 9px); --right: var(--pile-w); }
+  .deadhand.touch.thumb-left .draw-pile { grid-area: 1 / 3; justify-self: end; }
+  .deadhand.touch.thumb-left .actions { right: auto; left: calc(var(--edge) + var(--safe-l)); }
+}
+
+/* Low enough that the stick has to come down to keep clear of the meters. */
+@media (max-height: 400px) and (orientation: landscape) {
+  .deadhand.touch .stick-zone { --rest: 94px; }
+}
+
+/* Where the hand's place reaches in under the resting stick, the sum starts past it. */
+@media (max-width: 900px) and (min-height: 341px) and (orientation: landscape) {
+  .deadhand.touch:not(.thumb-right, .thumb-left) .preview { margin-left: calc(112px - var(--pile-w)); max-width: calc(100% - 112px + var(--pile-w)); }
+}
+/* The shortest screens have no height for a sum that wraps: it takes the pile's side as well. */
+@media (max-height: 340px) and (orientation: landscape) {
+  .deadhand.touch:not(.thumb-left) .preview-slot { display: flex; padding-right: calc(var(--right) + 8px); }
+}
+/* A tablet has the height to rest the stick above the sum instead. */
+@media (min-width: 700.02px) and (min-height: 700px) {
+  .deadhand.touch .stick-zone { --rest: 180px; }
+}
+
+/* Too narrow for wide buttons beside eight cards. */
+@media (max-width: 600px) and (orientation: landscape) {
+  .deadhand.touch .hud { --edge: 8px; --act-w: 60px; --pile-cw: 32px; }
+}
+
+/* Landscape phones: less height for everything. */
 @media (max-height: 560px) {
-  .deadhand.touch .table-row { padding-right: calc(160px + var(--safe-r)); gap: 8px; }
   .deadhand.touch .hand { min-height: 84px; padding-top: 12px; }
   .deadhand.touch .hand-card.on { translate: 0 -12px; }
   .deadhand .hud-bottom { gap: 3px; }
@@ -224,7 +269,7 @@
   .deadhand .boss { padding: 4px 10px 6px; }
   .deadhand .boss h2 { font-size: 14px; margin-bottom: 4px; }
   .deadhand .boss-bar { height: 8px; }
-  .deadhand.touch .stick-zone { --rest: 104px; top: 100px; }
+  .deadhand.touch .stick-zone { top: 100px; }
   .deadhand .vitals-hud { gap: 4px; }
   .deadhand:not(.touch) .hud { --hand-cw: 56px; }
   .deadhand:not(.touch) .hand { min-height: 100px; }
@@ -245,28 +290,48 @@
   .deadhand:not(.touch) .actions { grid-template-columns: repeat(3, auto); width: auto; align-self: center; }
 }
 
-@media (max-width: 640px) and (orientation: portrait) {
-  /* One row of cards, then one row of thumb buttons: the table stays visible above them. */
-  .deadhand.touch .hud-bottom { gap: 5px; padding-inline: calc(4px + var(--safe-l)) calc(4px + var(--safe-r)); }
-  .deadhand.touch .table-row { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'hand hand' 'pile actions'; align-items: center; gap: 8px 6px; }
+@media (max-width: 700px) and (orientation: portrait) {
+  /* One row of cards, then one row of thumb buttons: the table stays visible above them. Eight cards fill the row from
+     edge to edge, so the cards and the buttons under them start and end together. */
+  .deadhand.touch .hud { --hand-cw: clamp(50px, (100vw - 2 * var(--edge) - var(--safe-l) - var(--safe-r)) / 8, 56px); --hand-gap: 0px; --act-h: 64px; --pile-cw: 32px; --pile-w: 48px; }
+  /* The wider of these screens too: the middle goes under the meters, or the lesson's buttons break in two. */
+  .deadhand.touch .hud .hud-top { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
+  .deadhand.touch .hud-top > .purse { grid-column: 2; grid-row: 1; flex-direction: column-reverse; align-items: flex-end; }
+  .deadhand.touch .hud-centre { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .deadhand.touch .hud-bottom { gap: 5px; }
+  .deadhand.touch .table-row { display: grid; grid-template-columns: var(--pile-w) minmax(0, 1fr); grid-template-areas: 'hand hand' 'pile actions'; gap: 8px 6px; }
   .deadhand.touch .hand-column { grid-area: hand; }
-  .deadhand.touch .hud { --hand-gap: 0px; }
-  .deadhand.touch .draw-pile { grid-area: pile; width: 52px; }
-  .deadhand.touch .draw-pile > span { line-height: 1.25; }
-  .deadhand.touch .actions { grid-area: actions; position: static; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: 60px; gap: 7px; width: 100%; padding-right: 3px; }
+  /* The pile is as tall as a button: its stack starts at their top and its label ends at their foot. */
+  .deadhand.touch .draw-pile { grid-area: pile; justify-content: space-between; gap: 0; height: var(--act-h); }
+  .deadhand.touch .pile { padding-top: 3px; }
+  .deadhand.touch .pile .face { box-shadow: inset 0 0 0 3px var(--bone), inset 0 0 0 5px var(--ink), 2px -2px 0 var(--ink), 2px -2px 0 1px var(--bone-dim); }
+  .deadhand.touch .pile > b { font-size: 16px; }
+  .deadhand.touch .draw-pile > span { min-height: 2em; padding: 0; line-height: 1; }
+  .deadhand.touch .actions { grid-area: actions; position: static; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: var(--act-h); gap: 7px; width: 100%; }
   .deadhand.touch .act.best { grid-area: 1 / 1; }
   .deadhand.touch .act.discard { grid-area: 1 / 2; }
   .deadhand.touch .act.play { grid-area: 1 / 3; }
   .deadhand.touch .act.dash { grid-area: 1 / 4; }
-  .deadhand.touch .stick-zone { --rest: 240px; top: 190px; }
+  .deadhand.touch .stick-zone { --rest: 248px; top: 190px; }
+  .deadhand.touch.thumb-left .table-row { grid-template-columns: minmax(0, 1fr) var(--pile-w); grid-template-areas: 'hand hand' 'actions pile'; }
+  .deadhand.touch.thumb-left .act.dash { grid-area: 1 / 1; }
+  .deadhand.touch.thumb-left .act.play { grid-area: 1 / 2; }
+  .deadhand.touch.thumb-left .act.discard { grid-area: 1 / 3; }
+  .deadhand.touch.thumb-left .act.best { grid-area: 1 / 4; }
 }
 
 /* Nine cards across a narrow phone would be under a fingertip each: deal them in two overlapping rows. */
 @media (max-width: 400px) and (orientation: portrait) {
-  .deadhand.touch .hand.crowded { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; align-items: start; gap: 0; }
-  .deadhand.touch .hand.crowded .hand-card { width: var(--hand-cw); }
+  .deadhand.touch .hud { --edge: 8px; }
+  .deadhand.touch .hand.crowded { display: grid; grid-template-columns: repeat(5, var(--hand-cw)); justify-content: space-between; align-items: start; gap: 0; }
+  /* The strip may run under the purse, which ends above it, sooner than break six vices five and one. */
+  .deadhand.touch .vice-strip { width: max-content; }
   .deadhand.touch .hand.crowded .hand-card:nth-child(n+6) { margin-top: -18px; z-index: 1; }
   .deadhand.touch .hand.crowded .hand-card.on { translate: 0 -8px; }
+}
+/* Where there is height for it, the resting stick stands clear of the second row too. */
+@media (max-width: 400px) and (min-height: 660px) and (orientation: portrait) {
+  .deadhand.touch .hud:has(.hand.crowded) .stick-zone { --rest: 300px; }
 }
 @media (max-height: 560px) {
   .deadhand.touch .hand.crowded { gap: 0; }
@@ -277,13 +342,11 @@
   .deadhand.touch .hud-top { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
   .deadhand.touch .hud-top > .purse { grid-column: 3; flex-direction: row; align-items: center; }
   .deadhand.touch .hud-centre { grid-column: 2; grid-row: 1; width: min(440px, 40vw); }
-  .deadhand.touch .hud-bottom { padding-inline: calc(4px + var(--safe-l)) calc(4px + var(--safe-r)); }
-  .deadhand.touch .draw-pile { width: 46px; }
 }
 
 /* The narrowest phones: eight cards need every pixel to stay a fingertip wide. */
 @media (max-width: 370px) and (orientation: portrait) {
-  .deadhand.touch .hud-bottom { padding-inline: calc(2px + var(--safe-l)) calc(2px + var(--safe-r)); }
+  .deadhand.touch .hud { --edge: 4px; }
 }
 
 /* With a boss up, the middle of the top row takes only what the meters and the purse leave, mouse or finger, so its
@@ -315,18 +378,13 @@
 
 /* One thumb: drag anywhere to move, with the buttons on the side of the hand that holds the phone. */
 .deadhand.thumb-right .stick-zone, .deadhand.thumb-left .stick-zone { width: 100%; }
-.deadhand.thumb-right .stick { left: auto; right: calc(26px + var(--safe-r)); }
-.deadhand.touch.thumb-left .actions { right: auto; left: calc(10px + var(--safe-l)); }
-@media (max-height: 560px) {
-  .deadhand.touch.thumb-right .stick-zone, .deadhand.touch.thumb-left .stick-zone { --rest: 164px; top: 60px; }
-  .deadhand.touch.thumb-left .table-row { padding-right: 0; padding-left: calc(160px + var(--safe-l)); }
+.deadhand.thumb-right .stick { left: auto; right: calc(var(--edge) + var(--safe-r)); }
+@media (orientation: landscape), (min-width: 700.02px) {
+  /* Here the buttons stand under the stick, two rows of them. */
+  .deadhand.touch.thumb-right .stick-zone, .deadhand.touch.thumb-left .stick-zone { --rest: 161px; }
 }
-@media (max-width: 640px) and (orientation: portrait) {
-  .deadhand.touch.thumb-left .table-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'hand hand' 'actions pile'; }
-  .deadhand.touch.thumb-left .act.dash { grid-area: 1 / 1; }
-  .deadhand.touch.thumb-left .act.play { grid-area: 1 / 2; }
-  .deadhand.touch.thumb-left .act.discard { grid-area: 1 / 3; }
-  .deadhand.touch.thumb-left .act.best { grid-area: 1 / 4; }
+@media (max-height: 560px) {
+  .deadhand.touch.thumb-right .stick-zone, .deadhand.touch.thumb-left .stick-zone { top: 60px; }
 }
 
 /* The top of the deck, for the Card Counter who reads it. */
