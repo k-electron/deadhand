@@ -1,6 +1,6 @@
 // Boss AI, plus the movement and bullet primitives that enemies.ts and director.ts share
 // (they live here so the imports only ever point one way).
-import type { BossKind, Bullet, Enemy, HandType, HouseRule, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
+import type { BossKind, Bullet, Enemy, HandType, HouseRule, Source, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
 import { chance, hashSeed, int, pick, range } from '../shared/rng';
 import type { CombatApi } from './api';
 import { AI, BEYOND, BOSS, BOSS_STATS, ENDLESS, SCALE, WAVES, bulletScale, tempo } from './enemyConfig';
@@ -195,8 +195,13 @@ export function spawnAdd(w: World, api: CombatApi, kind: EnemyKind, r: number, n
   return api.spawnEnemy(w, kind, p.x, p.y, { elite: affixes.length > 0, affixes, spawnT: AI.spawnT });
 }
 
+/** An enemy as the cause of something: a copy, since the enemy itself may die or walk on. */
+export const sourceOf = (e: Enemy): Source => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, elite: e.elite });
+
 /** Volatile corpses: the blast outlives its enemy, so it is kept in the director's scratch space. */
-export function queueBlast(w: World, id: number, x: number, y: number): void {
+export function queueBlast(w: World, e: Enemy): void {
+  const { id, x, y } = e;
+  w.fuses = { ...w.fuses, [id]: sourceOf(e) };
   w.director[`vt${id}`] = AI.volatile.delay;
   w.director[`vx${id}`] = x;
   w.director[`vy${id}`] = y;
@@ -217,7 +222,8 @@ export function stepBlasts(w: World, api: CombatApi, dt: number): boolean {
     }
     const x = w.director[`vx${id}`]!;
     const y = w.director[`vy${id}`]!;
-    api.hostileBlast(w, x, y, AI.volatile.radius, 1);
+    api.hostileBlast(w, x, y, AI.volatile.radius, 1, w.fuses?.[Number(id)] ?? null);
+    delete w.fuses?.[Number(id)];
     delete w.director[key];
     delete w.director[`vx${id}`];
     delete w.director[`vy${id}`];

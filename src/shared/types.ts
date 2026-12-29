@@ -48,6 +48,8 @@ export interface RunStats {
   kills: number; handsPlayed: number; bestHit: number; goldEarned: number;
   damageTaken: number; roomsCleared: number; worldTime: number; realTime: number;
   handCounts: Partial<Record<HandType, number>>;
+  /** Health lost to each kind of enemy. */
+  hurtBy?: Partial<Record<Enemy['kind'], number>>;
 }
 
 export type NodeKind = 'fight' | 'elite' | 'shop' | 'rest' | 'event' | 'treasure' | 'boss';
@@ -118,7 +120,7 @@ export interface RunState {
   removalsBought: number;
   stats: RunStats;
   /** What landed the killing blow, for the end screen. `by` is the enemy, or the boss in the room. */
-  killedBy?: { how: 'touch' | 'blast' | Bullet['kind']; by: Enemy['kind'] | null };
+  killedBy?: { how: HitKind; by: Enemy['kind'] | null };
 }
 
 /** Everything a room needs that is derived from the run. Base values in sim/config.ts. */
@@ -203,6 +205,10 @@ export interface Enemy extends Vec {
 }
 
 /** Enemy projectiles. */
+/** Who did it, and where they stood when they did: they may be gone by the time it lands. */
+export interface Source extends Vec { id: number; kind: Enemy['kind']; elite: boolean }
+export type HitKind = 'touch' | 'blast' | Bullet['kind'];
+
 export interface Bullet extends Vec {
   id: number; vx: number; vy: number; r: number;
   kind: 'pellet' | 'card' | 'shard' | 'slug';
@@ -210,6 +216,8 @@ export interface Bullet extends Vec {
   damage: number; dead: boolean;
   /** Keeps its own time: it moves in real seconds, whether or not the player does. */
   own?: boolean;
+  /** Who fired it. */
+  by?: Source | null;
 }
 
 /** Player projectiles. */
@@ -306,6 +314,10 @@ export interface World {
   hand: HandState;
   enemies: Enemy[];
   bullets: Bullet[];
+  /** The enemy whose move, or death, is being worked out: whatever it lets loose is its own. */
+  acting?: Enemy | null;
+  /** Corpses about to go off, by enemy id. */
+  fuses?: Record<number, Source>;
   shots: Shot[];
   effects: Effect[];
   pickups: Pickup[];
@@ -353,7 +365,8 @@ export type GameEvent =
   | { t: 'telegraph'; x: number; y: number; kind: string }
   | { t: 'enemyShoot'; x: number; y: number }
   | { t: 'explosion'; x: number; y: number; r: number; hostile: boolean }
-  | { t: 'playerHit'; x: number; y: number; damage: number }
+  /** `x`, `y` is the player; `fromX`, `fromY` the shot, body or middle of the blast that landed. */
+  | { t: 'playerHit'; x: number; y: number; damage: number; how: HitKind; by: Source | null; fromX: number; fromY: number }
   | { t: 'playerDied' }
   | { t: 'dash'; x: number; y: number; dx: number; dy: number }
   | { t: 'heal'; amount: number }
@@ -377,7 +390,7 @@ export interface RunRecord {
   /** Enemy or boss kind that ended it. Null for a win, a walk-out, or a blow from nothing in particular. */
   killer: EnemyKind | BossKind | null;
   /** Losses only: what struck the last blow, or 'walked' when the player left. Records from before this lack it. */
-  how?: NonNullable<RunState['killedBy']>['how'] | 'walked';
+  how?: HitKind | 'walked';
   /** Rooms won past the House, when the run went on. */
   beyond?: number;
   weekly?: boolean;

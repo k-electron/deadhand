@@ -280,7 +280,7 @@ const EVENTS: GameEvent[] = [
   { t: 'telegraph', ...at, kind: 'dash' },
   { t: 'enemyShoot', ...at },
   { t: 'explosion', ...at, r: 120, hostile: true },
-  { t: 'playerHit', ...at, damage: 1 },
+  { t: 'playerHit', ...at, damage: 1, how: 'pellet', by: null, fromX: 0, fromY: 0 },
   { t: 'playerDied' },
   { t: 'dash', ...at, dx: 1, dy: 0 },
   { t: 'heal', amount: 1 },

@@ -114,7 +114,7 @@ describe('vibration', () => {
   it('answers hits, big hands and death, the worst first', () => {
     expect(pulseFor([played('pair')])).toBeNull();
     expect(pulseFor([played('four')])).toEqual([30, 40, 30]);
-    expect(pulseFor([played('royal'), { t: 'playerHit', x: 0, y: 0, damage: 1 }])).toEqual([70]);
-    expect(pulseFor([{ t: 'playerHit', x: 0, y: 0, damage: 1 }, { t: 'playerDied' }])).toEqual([90, 60, 180]);
+    expect(pulseFor([played('royal'), { t: 'playerHit', x: 0, y: 0, damage: 1, how: 'touch', by: null, fromX: 0, fromY: 0 }])).toEqual([70]);
+    expect(pulseFor([{ t: 'playerHit', x: 0, y: 0, damage: 1, how: 'touch', by: null, fromX: 0, fromY: 0 }, { t: 'playerDied' }])).toEqual([90, 60, 180]);
   });
 });

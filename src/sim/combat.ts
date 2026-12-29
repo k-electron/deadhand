@@ -13,7 +13,7 @@ import {
   applySelection, createHand, discardSelected, drawCards, eachVice, playSelected, refreshPreview, updateDraw,
 } from './handState';
 import { movePlayer, sidearmKill, updatePlayer } from './player';
-import { isBoss, lawRule } from './bosses';
+import { isBoss, lawRule, sourceOf } from './bosses';
 
 
 interface Private {
@@ -58,12 +58,16 @@ function kill(w: World, e: Enemy, source: string): void {
   if (e.boss) addHitstop(w, TUNING.hitstop.bossKill);
   else if (source === 'hand' && (e.elite || e.r >= TUNING.hitstop.bigRadius)) addHitstop(w, TUNING.hitstop.bigKill);
 
+  const before = w.acting;
+  w.acting = e;
   enemies.onDeath(w, api, e);
   if (!e.boss && w.run.character === 'undertaker') api.drawCards(w, CHARACTER_RULES.undertaker.kill);
   if (!e.boss && w.run.laws.includes('lastwords')) {
     const t = LAWS_IN_FIGHT.lastWords;
     for (let i = 0; i < 4; i++) api.spawnBullet(w, { x: e.x, y: e.y, angle: Math.PI / 4 + (i * Math.PI) / 2, speed: t.speed, life: t.life });
   }
+
+  w.acting = before ?? null;
 
   if (e.gold > 0) {
     const coins = Math.min(e.gold, TUNING.pickup.maxCoins);
@@ -90,11 +94,6 @@ function shove(w: World): void {
     e.data.kbx = (e.data.kbx ?? 0) + (e.x - p.x) * k;
     e.data.kby = (e.data.kby ?? 0) + (e.y - p.y) * k;
   }
-}
-
-/** Records what killed the player, when `hurt` was the blow that did it. */
-function slain(w: World, hurt: boolean, how: NonNullable<RunState['killedBy']>['how'], by?: Enemy['kind']): void {
-  if (hurt && w.status === 'dead') w.run.killedBy = { how, by: by ?? w.enemies.find((e) => e.boss && !e.dead)?.kind ?? null };
 }
 
 export const api: CombatApi = {
@@ -145,7 +144,7 @@ export const api: CombatApi = {
     if (e.hp <= 0) kill(w, e, source);
   },
 
-  hurtPlayer(w, amount, x, y) {
+  hurtPlayer(w, amount, x, y, how = 'touch', by = null) {
     const p = w.player;
     if (w.status !== 'fighting' || !(amount > 0) || p.invuln > 0 || p.dashT > 0) return false;
     let prevented = false;
@@ -159,7 +158,7 @@ export const api: CombatApi = {
     const price = hitPrice(w.run) * amount;
     if (price > 0 && w.run.gold + w.goldEarned >= price) {
       w.goldEarned -= price;
-      w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: 0 });
+      w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: 0, how, by, fromX: x, fromY: y });
       // The vice line is the one place the HUD will print any words it is handed.
       w.events.push({ t: 'viceTriggered', viceId: 'Paid in gold', text: `${price}` });
       addHitstop(w, TUNING.hitstop.playerHit);
@@ -167,14 +166,17 @@ export const api: CombatApi = {
       return true;
     }
     p.hp = Math.max(0, p.hp - amount);
-    w.run.stats.damageTaken += amount;
-    w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: amount });
+    const { stats } = w.run;
+    stats.damageTaken += amount;
+    w.events.push({ t: 'playerHit', x: p.x, y: p.y, damage: amount, how, by, fromX: x, fromY: y });
+    if (by) stats.hurtBy = { ...stats.hurtBy, [by.kind]: (stats.hurtBy?.[by.kind] ?? 0) + amount };
     addHitstop(w, TUNING.hitstop.playerHit);
     // Harmless: only shows the direction the hit came from.
     api.spawnEffect(w, { kind: 'blast', x, y, dur: TUNING.damage.hurtMark, data: { hurt: 1 } });
     shove(w);
     if (p.hp <= 0) {
       w.status = 'dead';
+      w.run.killedBy = { how, by: by?.kind ?? w.enemies.find((e) => e.boss && !e.dead)?.kind ?? null };
       w.events.push({ t: 'playerDied' });
     }
     return true;
@@ -231,7 +233,7 @@ export const api: CombatApi = {
     const { speed, ...rest } = b;
     const bullet: Bullet = {
       id: w.nextId++, vx: Math.cos(b.angle) * speed, vy: Math.sin(b.angle) * speed, r: TUNING.bullet.radius,
-      kind: 'pellet', life: TUNING.bullet.life, spin: 0, damage: 1, dead: false, ...rest,
+      kind: 'pellet', life: TUNING.bullet.life, spin: 0, damage: 1, dead: false, by: w.acting ? sourceOf(w.acting) : null, ...rest,
     };
     w.bullets.push(bullet);
     // One sound per volley, however many bullets it holds.
@@ -265,11 +267,11 @@ export const api: CombatApi = {
     });
   },
 
-  hostileBlast(w, x, y, r, damage) {
+  hostileBlast(w, x, y, r, damage, by) {
     w.events.push({ t: 'explosion', x, y, r, hostile: true });
     api.spawnEffect(w, { kind: 'blast', x, y, r, dur: TUNING.attack.blastDur, data: { hostile: 1 } });
     const p = w.player;
-    if ((p.x - x) ** 2 + (p.y - y) ** 2 < (r + p.r) ** 2) slain(w, api.hurtPlayer(w, damage, x, y), 'blast');
+    if ((p.x - x) ** 2 + (p.y - y) ** 2 < (r + p.r) ** 2) api.hurtPlayer(w, damage, x, y, 'blast', by);
   },
 
   clearBullets(w, x, y, r) {
@@ -353,7 +355,9 @@ function updateEnemies(w: World, dt: number): void {
         if (e.dead) continue;
       }
     }
+    w.acting = e;
     enemies.update(w, api, e, dt);
+    w.acting = null;
     if (e.dead) continue;
     const pace = 1 - Math.min(1, e.slow) * d.slowStrength;
     e.slow = Math.max(0, e.slow - d.slowDecay * dt);
@@ -376,7 +380,7 @@ function updateEnemies(w: World, dt: number): void {
     const reach = e.r + p.r * TUNING.player.hurtScale;
     if ((e.x - p.x) ** 2 + (e.y - p.y) ** 2 >= reach * reach) continue;
     const damage = enemies.contactDamage(e);
-    if (damage > 0) slain(w, api.hurtPlayer(w, damage, e.x, e.y), 'touch', e.kind);
+    if (damage > 0) api.hurtPlayer(w, damage, e.x, e.y, 'touch', sourceOf(e));
   }
 }
 
@@ -433,7 +437,7 @@ function updateBullets(w: World, worldDt: number, realDt: number): void {
     const reach = b.r + p.r * TUNING.player.hurtScale;
     if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= reach * reach) continue;
     b.dead = true;
-    slain(w, api.hurtPlayer(w, b.damage, b.x, b.y), b.kind);
+    api.hurtPlayer(w, b.damage, b.x, b.y, b.kind, b.by ?? null);
   }
 }
 

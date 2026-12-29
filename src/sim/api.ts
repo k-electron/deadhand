@@ -1,4 +1,4 @@
-import type { Card, Effect, Enemy, EnemyKind, BossKind, Affix, Bullet, HandScore, HandType, PlayerStats, Shot, Suit, World } from '../shared/types';
+import type { Card, Effect, Enemy, EnemyKind, BossKind, Affix, Bullet, HandScore, HandType, HitKind, PlayerStats, Shot, Source, Suit, World } from '../shared/types';
 
 /**
  * Verbs the combat core offers to enemies and vices. They never touch each other's arrays directly.
@@ -8,7 +8,7 @@ export interface CombatApi {
   /** Damages an enemy: applies armour, shields, damage numbers, burn, vampiric, death and kill hooks. */
   damageEnemy(w: World, e: Enemy, amount: number, opts?: { crit?: boolean; suit?: Suit | null; kx?: number; ky?: number; burn?: boolean; source?: 'gun' | 'hand' | 'vice' | 'burn' }): void;
   /** Tries to hurt the player; false if invulnerable or a vice prevented it. */
-  hurtPlayer(w: World, amount: number, fromX: number, fromY: number): boolean;
+  hurtPlayer(w: World, amount: number, fromX: number, fromY: number, how?: HitKind, by?: Source | null): boolean;
   heal(w: World, amount: number): void;
   addGold(w: World, amount: number, x?: number, y?: number): void;
   drawCards(w: World, n: number): void;
@@ -19,7 +19,7 @@ export interface CombatApi {
   /** Friendly blast: damages enemies in radius now. */
   explode(w: World, x: number, y: number, r: number, damage: number, opts?: { knockback?: number; burn?: boolean; suit?: Suit | null }): void;
   /** Hostile blast: hurts the player in radius now. */
-  hostileBlast(w: World, x: number, y: number, r: number, damage: number): void;
+  hostileBlast(w: World, x: number, y: number, r: number, damage: number, by: Source | null): void;
   clearBullets(w: World, x: number, y: number, r: number): number;
   nearestEnemy(w: World, x: number, y: number, maxDist?: number, except?: number[]): Enemy | null;
   enemiesInRadius(w: World, x: number, y: number, r: number): Enemy[];

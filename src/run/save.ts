@@ -5,6 +5,7 @@ import type {
   PlayerStats, RunRecord, RunState, RunStats, Settings, ShopItem, Suit,
 } from '../shared/types';
 import { BASE_STATS } from '../sim/config';
+import { BOSS_STATS, ENEMY_STATS } from '../sim/enemyConfig';
 import { HAND_ORDER } from '../sim/hands';
 import { CHARACTERS } from './characters';
 import { CONTRACTS, grant, judge } from './contracts';
@@ -302,10 +303,16 @@ function readStats(v: unknown): RunStats {
     const n = whole(obj(s.handCounts)[h], 0);
     if (n) handCounts[h] = n;
   }
+  const hurtBy: NonNullable<RunStats['hurtBy']> = {};
+  for (const k of Object.keys({ ...ENEMY_STATS, ...BOSS_STATS }) as (keyof typeof hurtBy)[]) {
+    const n = num(obj(s.hurtBy)[k], 0);
+    if (n > 0) hurtBy[k] = n;
+  }
   return {
     kills: whole(s.kills, 0), handsPlayed: whole(s.handsPlayed, 0), bestHit: num(s.bestHit, 0),
     goldEarned: num(s.goldEarned, 0), damageTaken: num(s.damageTaken, 0), roomsCleared: whole(s.roomsCleared, 0),
     worldTime: num(s.worldTime, 0), realTime: num(s.realTime, 0), handCounts,
+    ...(Object.keys(hurtBy).length ? { hurtBy } : {}),
   };
 }
 

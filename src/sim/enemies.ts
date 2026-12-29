@@ -641,7 +641,7 @@ export const enemies: EnemyModule = {
       const r = ENEMY_STATS.chip.r;
       api.spawnEnemy(w, 'chip', clamp(e.x + Math.cos(a) * 26, r, w.arena.w - r), clamp(e.y + Math.sin(a) * 26, r, w.arena.h - r), { spawnT: AI.spawnT });
     }
-    if (e.affixes.includes('volatile')) queueBlast(w, e.id, e.x, e.y);
+    if (e.affixes.includes('volatile')) queueBlast(w, e);
   },
 
   contactDamage(e) {
