@@ -338,6 +338,10 @@
   .deadhand .dossier .dossier-actions .btn { gap: 2px; padding-inline: 2px; font-size: 12px; box-shadow: none; }
   .deadhand .dossier-actions .icon { width: 13px; height: 13px; }
   .deadhand .dossier-actions .codex-count { padding: 0 3px; }
+  /* Three words fit this panel on a phone; three words and their pictures touch the borders. */
+  .deadhand.touch .dossier-actions .icon { display: none; }
+  .deadhand.touch .dossier-actions .codex-door { flex-grow: 1.3; }
+  .deadhand.touch .dossier header .cut { flex-wrap: nowrap; gap: .3em; }
   .deadhand .dossier-actions .codex-count i { display: none; }
 }
 .deadhand .door-ask .ace-token { display: inline-grid; place-items: center; width: 16px; height: 20px; margin-right: 6px; background: var(--bone); color: var(--red-deep); border: 1px solid var(--ink); border-radius: 2px; font-style: normal; font-size: 13px; }

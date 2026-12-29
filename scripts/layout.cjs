@@ -253,7 +253,7 @@ function tidy() {
   for (const button of top.querySelectorAll('.dossier-actions .btn')) {
     const icon = button.querySelector('.icon');
     const text = [...button.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
-    if (!icon || !text) continue;
+    if (!icon || !shown(icon) || !text) continue;
     const range = document.createRange();
     range.selectNodeContents(text);
     const a = icon.getBoundingClientRect();
