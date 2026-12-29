@@ -1,8 +1,10 @@
 // Reads what the hints need from the World and its events. It only looks: nothing here changes a fight.
 import { bestHand, evaluate, mergedRules } from '../../sim/hands';
 import { TUNING } from '../../sim/config';
+import { isBoss } from '../../sim/bosses';
 import { lens } from '../../render/aim-point';
-import type { Card, Enemy, GameEvent, HandType, World } from '../../shared/types';
+import type { Card, GameEvent, HandType, World } from '../../shared/types';
+import { partingShot } from '../cause';
 import type { Deeds, Facts } from './rules';
 
 /** World units: how near counts as crowding, as a shot to get out of, and as too busy for words. */
@@ -114,27 +116,22 @@ export function facts(w: World, dt: number, stalled: boolean): Facts {
   };
 }
 
-/** What hit them: a body they are touching, a blast, the boss's shot or anyone's. */
-function cause(w: World, events: readonly GameEvent[]): string {
-  if (events.some((e) => e.t === 'explosion' && e.hostile)) return 'blast';
-  // The hit leaves a mark where it came from: an enemy's own spot when it was its body.
-  const from = w.effects.filter((f) => f.data.hurt).sort((a, b) => b.id - a.id)[0];
-  const touching = (e: Enemy): boolean =>
-    !e.dead && e.spawnT <= 0 && !!from && Math.hypot(e.x - from.x, e.y - from.y) < 4;
-  const by = w.enemies.find(touching);
-  if (by) return by.boss ? 'boss' : by.kind;
-  return w.enemies.some((e) => e.boss && !e.dead) ? 'boss' : 'shot';
+/** What hit them, as the hints name it: a blast, the boss, the enemy that did it, or just a shot. */
+function cause({ how, by }: Extract<GameEvent, { t: 'playerHit' }>): string {
+  if (how === 'blast') return 'blast';
+  if (!by || partingShot(how, by.kind)) return 'shot';
+  return isBoss(by.kind) ? 'boss' : by.kind;
 }
 
 /** Adds a frame's events to what has been done since the last look. */
-export function gather(d: Deeds, w: World, events: readonly GameEvent[]): void {
+export function gather(d: Deeds, events: readonly GameEvent[]): void {
   let picks = 0;
   for (const e of events) {
     if (e.t === 'handPlayed') d.played.push(e.score.type);
     else if (e.t === 'discard') d.discarded = true;
     else if (e.t === 'dash') d.dashed = true;
     else if (e.t === 'draw') d.drew++;
-    else if (e.t === 'playerHit') d.hurt.push(cause(w, events));
+    else if (e.t === 'playerHit') d.hurt.push(cause(e));
     else if (e.t === 'kill') d.killed.push(e.kind);
     else if (e.t === 'bossPhase') d.phased = true;
     else if (e.t === 'heal') d.healed = true;

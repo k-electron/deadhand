@@ -8,7 +8,8 @@ import { ACES } from '../../run/run';
 import './late.css';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
-import { causeOfDeath } from '../cause';
+import { causeOfDeath, howToDeal, mostLost } from '../cause';
+import { EnemyArt } from '../codex/art';
 import { Tip } from '../hints/screen';
 import { plain } from '../../codex';
 import { Say } from '../describe';
@@ -79,16 +80,34 @@ function Ending() {
   );
 }
 
+/** Who did it, what to do about them, and who else cost the most: the first thing read after a death. */
+function Killer({ run }: { run: RunState }) {
+  const { killedBy } = run;
+  if (!killedBy) return <section class="killer"><div><h2><Cut text="You walked away" /></h2></div></section>;
+  const lost = mostLost(run.stats.hurtBy, killedBy.by);
+  return (
+    <section class="killer">
+      {killedBy.by && <span class="killer-pic"><EnemyArt kind={killedBy.by} /></span>}
+      <div>
+        <h2><Cut text={`Killed by ${causeOfDeath(killedBy)}`} /></h2>
+        <p>{howToDeal(killedBy)}</p>
+        {lost && <p class="killer-tally">{lost}</p>}
+      </div>
+    </section>
+  );
+}
+
 export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> }) {
   const { game } = useUi();
   const run = game.run.value;
   const s = run?.stats;
-  const killer = !screen.won && run ? causeOfDeath(run.killedBy) : null;
   // The fourth floor cleared: the true ending.
   const ended = screen.won && !screen.stairs && run?.beyond?.mode === 'upstairs';
+  // A death is headed by who did it, and the best hit goes down among the rest.
+  const lost = !screen.won && !!run;
   const rows: [string, string | number][] = run && s ? [
+    ...(lost ? [['Best hit', s.bestHit]] as [string, number][] : []),
     ['Reached', ended ? 'The top of the House' : screen.won ? 'All three acts' : reached(run)],
-    ...(screen.won ? [] : [['Killed by', killer ?? 'You walked away']] as [string, string][]),
     ['Best hand', bestHandPlayed(run)],
     ['Favourite hand', favourite(run)],
     ['Rooms cleared', s.roomsCleared],
@@ -120,7 +139,8 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
         <h1><Cut text={ended ? 'The watch stops' : screen.won ? 'You walked out' : run?.beyond ? 'The stairs keep you' : 'The House keeps you'} /></h1>
         {ended ? <Ending /> : <p class="story"><Say text={wonStory(screen, run)} /></p>}
         <div class="sheet receipt">
-          {s && (
+          {lost && <Killer run={run} />}
+          {s && !lost && (
             <div class="headline-stat">
               <span>Best hit</span>
               <b><Cut text={s.bestHit} /></b>

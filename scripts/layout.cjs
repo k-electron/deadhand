@@ -539,7 +539,7 @@ function scenes(fresh, touch) {
   const enter = (kind) => `${run()} const first = r.map.nodes.filter((n) => n.row === 0); first.forEach((n) => { n.kind = '${kind}'; }); d.chooseNode(first[0].id);`;
   const to = (screen) => `d.goto('${screen}');`;
   const end = (won, extra) => `${run()} r.stats.bestHit = 123456; r.stats.handCounts = { high: 89, straightFlush: 3 }; r.stats.goldEarned = 66300; r.stats.worldTime = 1390;
-    ${won ? '' : "r.killedBy = { how: 'slug', by: null };"}
+    ${won ? '' : "r.killedBy = { how: 'blast', by: 'croupier' }; r.stats.hurtBy = { collector: 12, snakeEyes: 9 };"}
     d.screen.value = Object.assign({ id: 'end', won: ${won}, markers: 190, unlocked: [], done: [] }, ${JSON.stringify(extra)});`;
   const first = [
     ['title', to('title')],

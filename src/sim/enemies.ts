@@ -8,25 +8,26 @@ import {
 } from './bosses';
 import { segmentDistSq } from './collide';
 
+/** `hint` is what to do about it: the end screen says it to whoever it has just killed. */
 export const ENEMY_INFO: Record<EnemyKind | BossKind, { name: string; hint: string }> = {
-  chip: { name: 'Chip', hint: 'Swarms you. Weak alone, deadly as a wall.' },
-  die: { name: 'Die', hint: 'Stops, aims, then dashes in a straight line. Step aside.' },
-  croupier: { name: 'Croupier', hint: 'Keeps its distance and deals slow cards at you.' },
-  cherry: { name: 'Cherry', hint: 'Runs in and bursts into a ring of shot. Dying sets it off too.' },
-  bouncer: { name: 'Bouncer', hint: 'Heavy charger. Bait it into a wall to stun it.' },
+  chip: { name: 'Chip', hint: 'Thin them out early, and step aside when one winds up to lunge.' },
+  die: { name: 'Die', hint: 'Step off its line, then stay clear: it throws four shots where it stops.' },
+  croupier: { name: 'Croupier', hint: 'Its cards are slow. Slip between them, or dash through.' },
+  cherry: { name: 'Cherry', hint: 'Shoot it from far off, then slip through its ring of shots.' },
+  bouncer: { name: 'Bouncer', hint: 'Sidestep its charge into a wall to stun it, and keep clear of its shards.' },
   cutpurse: { name: 'Cutpurse', hint: 'Steals gold and runs. Kill it to get back double.' },
-  shark: { name: 'Shark', hint: 'Circles, then lunges when you give it an opening.' },
+  shark: { name: 'Shark', hint: 'Step out of its lunge, then watch for the shards it throws sideways.' },
   roulette: { name: 'Roulette', hint: 'Never moves. Walk between the arms of its spiral.' },
-  shill: { name: 'Shill', hint: 'Shields the staff around it. Take it out first.' },
-  collector: { name: 'Collector', hint: 'Paints you with a laser, then fires one very fast slug.' },
-  ante: { name: 'Ante', hint: 'A slow stack that throws shot and splits into chips.' },
-  cooler: { name: 'Cooler', hint: 'You draw no cards while standing in its chill.' },
-  dealer: { name: 'The Dealer', hint: 'Fans, rings and cards that hang before they come for you.' },
-  pilot: { name: 'The Pilot', hint: 'Sends walls of current across the deck. Ride the gap.' },
-  snakeEyes: { name: 'Snake Eyes', hint: 'Each face is an attack. Double ones is the worst roll.' },
-  bookmaker: { name: 'The Bookmaker', hint: 'Every lane fills but one. Find it, then watch for his charge.' },
-  house: { name: 'The House', hint: 'Writes the rules as it goes. Find the doorway in every wall.' },
-  founder: { name: 'The Founder', hint: 'Two hands sweep the room, his interest closes on you, and his gold shot keeps its own time.' },
+  shill: { name: 'Shill', hint: 'Kill it first: it shields the staff around it. Dodge its three shots.' },
+  collector: { name: 'Collector', hint: 'When its laser stops following you, step off the line.' },
+  ante: { name: 'Ante', hint: 'Keep back and slip through its rings. Killing it lets out four Chips.' },
+  cooler: { name: 'Cooler', hint: 'Stay out of its chill so you keep drawing, and dodge its three shots.' },
+  dealer: { name: 'The Dealer', hint: 'Slip between his cards. When the hanging ones fly, change direction.' },
+  pilot: { name: 'The Pilot', hint: 'Find the gap in each wall of shots and ride it through.' },
+  snakeEyes: { name: 'Snake Eyes', hint: 'Sidestep their charges, and walk through the gaps in their shots.' },
+  bookmaker: { name: 'The Bookmaker', hint: 'Stand in the lane he leaves open, then sidestep his charge.' },
+  house: { name: 'The House', hint: 'Find the doorway in every wall of shots.' },
+  founder: { name: 'The Founder', hint: 'Leave his closing ring by the gap. His gold shot moves even if you stop.' },
 };
 
 

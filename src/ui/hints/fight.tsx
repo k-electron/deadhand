@@ -248,7 +248,7 @@ export function FightHints({ script }: { script?: Script }) {
   useSignalEffect(() => {
     const events = game.events.value;
     const w = game.hud.peek()?.world;
-    if (w && events !== stale.current) gather(deeds.current, w, events);
+    if (w && events !== stale.current) gather(deeds.current, events);
   });
 
   useHudEffect((w) => {
