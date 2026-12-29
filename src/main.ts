@@ -55,7 +55,7 @@ async function boot(): Promise<void> {
   const settings = loadSettings(storage);
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) settings.reducedMotion = true;
   const renderer = await createRenderer(stage, settings);
-  const audio = createAudio(settings);
+  const audio = createAudio(settings, matchMedia('(pointer: coarse)').matches);
   initInput(storage, window.matchMedia('(pointer: coarse)').matches);
   initComfort(storage);
   initTransfer(storage, lasts(storage));

@@ -25,6 +25,10 @@ export interface Graph {
 }
 
 export const FILTER_OPEN = 14000;
+/** Where the music filter closes to while time stands still. A phone speaker plays almost nothing under 500 Hz. */
+export const FILTER_SHUT = { room: 430, phone: 1300 };
+/** Lift into the limiter for a phone speaker, and the bass it cannot play that would only eat the headroom. */
+const PHONE = { drive: 4, cut: 140, music: 1.6 };
 const CEILING = 0.95;
 
 function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
@@ -69,7 +73,7 @@ function clipCurve(): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-export function createGraph(ctx: BaseAudioContext): Graph {
+export function createGraph(ctx: BaseAudioContext, phone = false): Graph {
   const gain = (to: AudioNode, value = 1): GainNode => {
     const g = ctx.createGain();
     g.gain.value = value;
@@ -90,8 +94,16 @@ export function createGraph(ctx: BaseAudioContext): Graph {
   comp.release.value = 0.22;
   comp.connect(trim);
 
-  const sfxVol = gain(comp);
-  const musicVol = gain(comp);
+  let mix: AudioNode = comp;
+  if (phone) {
+    const cut = ctx.createBiquadFilter();
+    cut.type = 'highpass';
+    cut.frequency.value = PHONE.cut;
+    cut.connect(gain(comp, PHONE.drive));
+    mix = cut;
+  }
+  const sfxVol = gain(mix);
+  const musicVol = gain(phone ? gain(mix, PHONE.music) : mix);
   const duck = gain(musicVol);
   const musicFilter = ctx.createBiquadFilter();
   musicFilter.type = 'lowpass';

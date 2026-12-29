@@ -217,6 +217,38 @@ async function renderMasking(warning: SfxName, scene: Scene): Promise<Masking> {
   return { median: (best[3]! + best[4]!) / 2, worst: best[0]!, clear: best.filter((v) => v >= 10).length / best.length };
 }
 
+/** What a phone's speaker would play, above 300 Hz at the default sliders: dB, and how much of it is pushed into the limiter's curve. */
+async function renderPhone(what: Scene | SfxName, phone = true, timeScale = 1): Promise<{ db: number; peak: number; bent: number }> {
+  seeded();
+  const scene = (SCENES as readonly string[]).includes(what);
+  const ctx = new OfflineAudioContext(2, (scene ? 12 : 1.5) * RATE, RATE);
+  const engine = createEngine(ctx, { ...FULL, master: 0.8, music: 0.6, sfx: 0.8 }, phone);
+  engine.setTime(timeScale, 0);
+  if (scene) {
+    engine.music.setScene(what as Scene);
+    engine.music.schedule(12);
+  } else engine.play(what as SfxName, 0.02, { k: 3 });
+  const level = 0.8 ** 2;
+  const d = (await ctx.startRendering()).getChannelData(0);
+  let peak = 0, bent = 0;
+  for (const v of d) { peak = Math.max(peak, Math.abs(v)); if (Math.abs(v) > 0.8 * level) bent++; }
+  const out = new OfflineAudioContext(1, d.length, RATE);
+  const src = out.createBufferSource();
+  src.buffer = new AudioBuffer({ length: d.length, sampleRate: RATE });
+  src.buffer.copyToChannel(d, 0);
+  const cut = out.createBiquadFilter();
+  cut.type = 'highpass';
+  cut.frequency.value = 300;
+  src.connect(cut).connect(out.destination);
+  src.start();
+  const h = (await out.startRendering()).getChannelData(0);
+  // The loudest tenth of a second for an effect, the whole of it for music.
+  const size = scene ? h.length : RATE / 10;
+  let best = 0;
+  for (let at = 0; at + size <= h.length; at += size) { let e = 0; for (let k = at; k < at + size; k++) e += h[k]! ** 2; best = Math.max(best, e / size); }
+  return { db: 10 * Math.log10(best + 1e-12), peak, bent: bent / d.length };
+}
+
 // ---------- Live bench, driven through the real GameAudio interface ----------
 
 const settings: Settings = { ...FULL, master: 0.8, music: 0.7, sfx: 0.8 };
@@ -311,5 +343,5 @@ for (const e of EVENTS) {
 }
 for (const u of UI) button('ui', u, () => audio.ui(u));
 
-const bench = { SFX_NAMES, SCENES, UI, EVENTS, FULL, renderSfx, renderScene, renderMasking, renderStress, renderTransitions, audio, createAudio, fakeWorld };
+const bench = { renderPhone, SFX_NAMES, SCENES, UI, EVENTS, FULL, renderSfx, renderScene, renderMasking, renderStress, renderTransitions, audio, createAudio, fakeWorld };
 Object.assign(window, { audioBench: bench });

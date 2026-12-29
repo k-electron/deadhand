@@ -1,6 +1,6 @@
 import type { GameAudio } from '../game/contracts';
 import type { BossKind, EnemyKind, GameEvent, Settings, SidearmId, World } from '../shared/types';
-import { FILTER_OPEN, applyVolumes, createGraph } from './graph';
+import { FILTER_OPEN, FILTER_SHUT, applyVolumes, createGraph } from './graph';
 import { Music } from './music';
 import { SfxPlayer, type PlayOptions, type SfxName } from './sfx';
 
@@ -32,8 +32,9 @@ const DUCK: Partial<Record<SfxName, [number, number]>> = {
 const CLEARS_THE_BED: Partial<Record<SfxName, number>> = { foghorn: 0.55, offBell: 0.55, phase: 1, stamp: 0.4 };
 
 /** The whole mix on a given context: live in the game, offline in the audio check. */
-export function createEngine(ctx: BaseAudioContext, settings: Settings) {
-  const graph = createGraph(ctx);
+export function createEngine(ctx: BaseAudioContext, settings: Settings, phone = false) {
+  const graph = createGraph(ctx, phone);
+  const shut = phone ? FILTER_SHUT.phone : FILTER_SHUT.room;
   applyVolumes(graph, settings);
   const sfx = new SfxPlayer(graph);
   const music = new Music(graph);
@@ -71,14 +72,22 @@ export function createEngine(ctx: BaseAudioContext, settings: Settings) {
       if (Math.abs(x - lastTs) < 0.01 && !(x === 1 && lastTs !== 1)) return;
       lastTs = x;
       // 0.05s time constant: 95% of the way there in 0.15s.
-      graph.musicFilter.frequency.setTargetAtTime(430 * (FILTER_OPEN / 430) ** x, t, 0.05);
+      graph.musicFilter.frequency.setTargetAtTime(shut * (FILTER_OPEN / shut) ** x, t, 0.05);
       graph.tape.offset.setTargetAtTime(-90 * (1 - x), t, 0.05);
       music.rate = 0.86 + 0.14 * x;
     },
   };
 }
 
-export function createAudio(settings: Settings): GameAudio {
+/** iOS treats web sound as background noise and mutes it with the silent switch, unless the page says it is media. */
+function claimSpeaker(s: Settings): void {
+  const session = (navigator as { audioSession?: { type: string } }).audioSession;
+  // As media it also stops the player's own music, so a game turned right down gives that up.
+  if (session) session.type = s.master > 0 && (s.music > 0 || s.sfx > 0) ? 'playback' : 'ambient';
+}
+
+/** `phone`: played through a phone's speaker, and paused by a phone's system. */
+export function createAudio(settings: Settings, phone = false): GameAudio {
   let current = settings;
   let ctx: AudioContext | null = null;
   let engine: ReturnType<typeof createEngine> | null = null;
@@ -88,6 +97,9 @@ export function createAudio(settings: Settings): GameAudio {
   let comboAt = 0;
   let coins = 0;
   let coinAt = 0;
+  let ticking = false;
+  /** When a gesture first asked a context that is still not running to start. */
+  let askedAt = 0;
 
   const live = (): boolean => ctx !== null && engine !== null && ctx.state === 'running';
 
@@ -95,8 +107,19 @@ export function createAudio(settings: Settings): GameAudio {
     if (live()) engine!.music.schedule(ctx!.currentTime + LOOKAHEAD);
   }
 
+  function drop(): void {
+    void ctx?.close().catch(() => {});
+    ctx = null;
+    engine = null;
+  }
+
   function onVisibility(): void {
     if (!ctx || ctx.state === 'closed') return;
+    // iOS can hand a context back that says it is running and plays nothing. The next touch makes a new one.
+    if (phone) {
+      if (document.hidden) drop();
+      return;
+    }
     void (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {});
   }
 
@@ -105,15 +128,16 @@ export function createAudio(settings: Settings): GameAudio {
     if (!Ctor) return;
     try {
       ctx = new Ctor({ latencyHint: 'interactive' });
-      engine = createEngine(ctx, current);
+      engine = createEngine(ctx, current, phone);
     } catch {
       // Audio is optional: a blocked or exhausted device must not stop the game.
-      void ctx?.close().catch(() => {});
-      ctx = null;
-      engine = null;
+      drop();
       return;
     }
+    askedAt = 0;
     engine.music.setScene(scene);
+    if (ticking) return;
+    ticking = true;
     setInterval(tick, TICK_MS);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
   }
@@ -179,8 +203,17 @@ export function createAudio(settings: Settings): GameAudio {
 
   return {
     unlock() {
-      if (!ctx) start();
-      if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+      if (phone && askedAt && ctx?.state !== 'running' && performance.now() - askedAt > 1500) drop();
+      if (!ctx) {
+        claimSpeaker(current);
+        start();
+      }
+      if (!ctx || ctx.state === 'closed') return;
+      if (ctx.state === 'running') askedAt = 0;
+      else {
+        askedAt ||= performance.now();
+        void ctx.resume().catch(() => {});
+      }
     },
     frame(w, events, _realDt) {
       if (!live()) return;
@@ -208,6 +241,7 @@ export function createAudio(settings: Settings): GameAudio {
     },
     applySettings(s) {
       current = s;
+      if (ctx) claimSpeaker(s);
       if (engine) applyVolumes(engine.graph, s);
     },
   };
