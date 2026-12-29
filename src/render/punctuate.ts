@@ -18,12 +18,15 @@ const RANK: Partial<Record<Card['rank'], string>> = { 11: 'J', 12: 'Q', 13: 'K',
 
 const smooth = (k: number): number => k * k * (3 - 2 * k);
 
+/** Something a stamp stays off: its middle on the screen and half its size, `across` where that differs. */
+export interface Keep { x: number; y: number; half: number; across?: number }
+
 /**
  * The height for a stamp `tall` either side of `y` that misses `keep`, staying below `roof` (what hangs from the top of
  * the screen) and above the hand.
  */
-export function clearY(y: number, height: number, tall: number, x: number, wide: number, roof: number, keep?: { x: number; y: number; half: number }): number {
-  if (!keep || Math.abs(keep.x - x) > wide + keep.half || Math.abs(keep.y - y) > tall + keep.half) return y;
+export function clearY(y: number, height: number, tall: number, x: number, wide: number, roof: number, keep?: Keep): number {
+  if (!keep || Math.abs(keep.x - x) > wide + (keep.across ?? keep.half) || Math.abs(keep.y - y) > tall + keep.half) return y;
   const below = keep.y + keep.half + tall + 6, above = keep.y - keep.half - tall - 6;
   const fits = [below, above].filter((at) => at - tall >= roof && at < height * 0.68);
   return fits.sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0] ?? y;
@@ -65,8 +68,8 @@ export class Punctuation {
     if (BIG.has(type)) this.hit(HAND_SPECS[type].name, cards, motion);
   }
 
-  /** `motion` false (reduced motion) keeps the stamp and drops the inversion. */
-  hit(title: string, cards: readonly Card[], motion: boolean): void {
+  /** `motion` false (reduced motion) keeps the stamp and drops the inversion. The stamp comes `wait` seconds after. */
+  hit(title: string, cards: readonly Card[], motion: boolean, wait = 0): void {
     const now = performance.now() / 1000;
     if (motion && now - this.cutAt >= CUT_GAP) {
       this.cutAt = now;
@@ -75,18 +78,20 @@ export class Punctuation {
     this.stamp?.destroy({ children: true });
     this.stamp = this.print(title, cards);
     this.y = null;
+    this.stamp.visible = !wait;
     this.root.addChild(this.stamp);
-    this.age = 0;
+    this.age = -wait;
   }
 
   /**
-   * Lays the stamp out and returns how far the negative is in, 0..1. `keep` is where a boss stands on the screen and
-   * half its size there: the stamp that names him is not printed over him.
+   * Lays the stamp out and returns how far the negative is in, 0..1. `keep` is where a boss or a killer's name is on
+   * the screen: the stamp is not printed over it.
    */
-  update(dt: number, width: number, height: number, motion: boolean, keep?: { x: number; y: number; half: number }): number {
+  update(dt: number, width: number, height: number, motion: boolean, keep?: Keep): number {
     const s = this.stamp;
-    if (s) {
-      this.age += dt;
+    if (s) this.age += dt;
+    if (s && this.age >= 0) {
+      s.visible = true;
       // Phones: smaller and lower, clear of the meters and hints along the top.
       const low = height < 500;
       const fit = Math.min(low ? 0.72 : 1, (width - 16) / s.width * s.scale.x);

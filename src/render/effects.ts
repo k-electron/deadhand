@@ -25,8 +25,8 @@ export class Effects {
     this.air.begin();
     for (const f of w.effects) {
       if (f.dead) continue;
-      if (f.data.hurt) this.hurtMark(f, w);
-      else this.draw(f, w.time);
+      // The mark of who hit the player is drawn by Blame, from the hit itself.
+      if (!f.data.hurt) this.draw(f, w.time);
     }
     this.ground.end();
     this.air.end();
@@ -39,20 +39,6 @@ export class Effects {
     g.put('px.band', f.x, f.y, C.black, alpha * 0.8, angle, sx, (width * 1.75) / 26, 0);
     g.put('px.band', f.x, f.y, color, alpha, angle, sx, (width * 1.35) / 26, 0);
     g.put('px.band', f.x, f.y, C.white, alpha, angle, sx, (width * 0.55) / 26, 0);
-  }
-
-  /** A thick streak beside the player pointing back at what hit them, and a burst where it was. */
-  private hurtMark(f: Effect, w: World): void {
-    const p = w.player;
-    const fade = 1 - (f.t / f.dur) ** 2;
-    const angle = Math.atan2(f.y - p.y, f.x - p.x);
-    for (const [off, len] of [[-0.45, 44], [0, 70], [0.45, 44]] as const) {
-      const x = p.x + Math.cos(angle + off) * 34;
-      const y = p.y + Math.sin(angle + off) * 34;
-      this.air.line(x, y, angle + off, len, 11, C.black, fade * 0.8);
-      this.air.line(x, y, angle + off, len, 6, C.redLight, fade);
-    }
-    this.air.put('px.burst', f.x, f.y, C.redLight, fade, f.id, 0.55);
   }
 
   private draw(f: Effect, time: number): void {

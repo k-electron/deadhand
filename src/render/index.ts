@@ -3,6 +3,7 @@ import type { GameRenderer } from '../game/contracts';
 import type { GameEvent, HandType, Settings, SidearmId, Vec, World } from '../shared/types';
 import { ENEMY_INFO } from '../sim/enemies';
 import { Aim } from './aim';
+import { Blame } from './blame';
 import { Threats } from './threats';
 import { aimed, lens } from './aim-point';
 import { bakeAtlas, type Atlas } from './art/atlas';
@@ -23,7 +24,7 @@ import { Quality } from './quality';
 import { Table } from './table';
 import { ObjectiveMarks } from './objective';
 import { Telegraphs } from './telegraphs';
-import { DeathScene } from './death';
+import { DeathScene, HOLD } from './death';
 import { createPrintFilter } from './print';
 import { Punctuation } from './punctuate';
 import { Stall } from './stall';
@@ -114,6 +115,7 @@ class Renderer implements GameRenderer {
   private readonly numbers = new DamageNumbers();
   private readonly aim: Aim;
   private readonly threats: Threats;
+  private readonly blame: Blame;
   private readonly pickups: Stamps;
   private readonly obstacleLayer = new Container();
   private readonly obstacles: Keyed<ObstacleView>;
@@ -138,6 +140,7 @@ class Renderer implements GameRenderer {
     this.particles = new Particles(this.tex);
     this.aim = new Aim(this.tex);
     this.threats = new Threats(this.tex);
+    this.blame = new Blame(this.tex);
     this.punctuation = new Punctuation(this.tex);
     this.death = new DeathScene(this.tex);
     this.pickups = new Stamps(this.tex);
@@ -182,7 +185,7 @@ class Renderer implements GameRenderer {
     );
     this.scene.addChild(this.world, this.idle);
     this.vignette.alpha = 0;
-    app.stage.addChild(this.scene, this.vignette, this.punctuation.root);
+    app.stage.addChild(this.scene, this.vignette, this.blame.root, this.punctuation.root);
 
     this.print = app.renderer.type === RendererType.WEBGL ? createPrintFilter() : null;
     if (this.print) this.scene.filters = [this.print.filter];
@@ -238,6 +241,7 @@ class Renderer implements GameRenderer {
     this.effects.clear();
     this.aim.clear();
     this.threats.clear();
+    this.blame.clear();
     this.stall.reset();
     this.punctuation.clear();
     this.death.clear();
@@ -281,6 +285,7 @@ class Renderer implements GameRenderer {
 
     this.drawObstacles(w);
     this.drawPickups(w);
+    this.enemies.lit = this.blame.lit;
     this.enemies.update(w);
     this.telegraphs.update(w);
     this.objective.update(w, motion);
@@ -296,8 +301,9 @@ class Renderer implements GameRenderer {
     this.camera.follow(this.world, w, dt, this.settings.shake, motion);
     this.threats.update(w, this.camera, this.app.screen.width, this.app.screen.height);
     const sw = this.app.screen.width, sh = this.app.screen.height;
+    this.blame.update(w, this.camera, this.world, dt, sw, sh, motion);
     const boss = w.enemies.find((e) => e.boss && !e.dead);
-    const keep = boss && { ...this.camera.toScreen(boss.x, boss.y), half: boss.r * 1.4 * this.camera.zoom };
+    const keep = this.blame.keep ?? (boss && { ...this.camera.toScreen(boss.x, boss.y), half: boss.r * 1.4 * this.camera.zoom });
     this.grade(w, motion, this.punctuation.update(dt, sw, sh, motion, keep));
   }
 
@@ -490,12 +496,14 @@ class Renderer implements GameRenderer {
       case 'playerHit':
         this.camera.shake(0.65);
         this.camera.punch(0.04);
-        this.splash(p.x, p.y, 20, [C.bone, C.red, C.white], 300, 1.2);
-        this.ringOut(p.x, p.y, 70, C.red, 'px.ring');
+        this.splash(p.x, p.y, 12, [C.bone, C.red, C.white], 260, 1);
+        this.blame.show(ev);
         break;
       case 'playerDied':
         this.alive = false;
-        this.punctuation.hit('Dead hand', [], motion);
+        // Who did it is read first; the stamp comes down with the hat.
+        this.punctuation.hit('Dead hand', [], motion, HOLD);
+        this.blame.die();
         fx.cut(this.tex('p.bare'), p.x, p.y, 1.3, 1.3, 0);
         this.death.start(p.x, p.y, Math.cos(p.aim) < 0 ? 1 : -1, motion);
         fx.stain(p.x, p.y + 6, 1.8, C.redDark);

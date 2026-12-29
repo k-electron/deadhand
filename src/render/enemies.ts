@@ -64,6 +64,8 @@ export function crown(e: Enemy): number {
 export class Enemies {
   readonly root = new Container({ sortableChildren: true });
   private readonly views: Keyed<EnemyView>;
+  /** The enemy that just hit the player: edged in bone and drawn in front of the crowd. */
+  lit = 0;
 
   constructor(private readonly tex: Atlas, private readonly bossTex: Atlas) {
     this.views = new Keyed(this.root, () => this.make());
@@ -155,7 +157,7 @@ export class Enemies {
     const moving = Math.abs(e.vx) + Math.abs(e.vy) > 5;
     v.kind = e.kind;
     v.root.position.set(e.x, e.y);
-    v.root.zIndex = e.y;
+    v.root.zIndex = e.id === this.lit ? e.y + 1e5 : e.y;
     v.root.alpha = e.spawnT > 0 ? 0.4 : 1;
 
     shadow.texture = this.tex('px.disc');
@@ -292,13 +294,14 @@ export class Enemies {
       a.texture = this.bossTex('b.founder.watch:flash');
     }
 
-    rim.visible = e.elite && !e.boss;
+    const lit = e.id === this.lit;
+    rim.visible = (e.elite || lit) && !e.boss;
     if (rim.visible) {
       rim.texture = this.tex(`${key}:rim`);
       rim.position.copyFrom(body.position);
       rim.rotation = body.rotation;
       rim.scale.copyFrom(body.scale);
-      rim.tint = C.gold;
+      rim.tint = lit ? C.white : C.gold;
     }
 
     this.drawStatus(v, e, spec.top * k);
