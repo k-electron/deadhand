@@ -2,6 +2,8 @@
 // overlap, run off the screen or lie under something else; for descriptions that do not sit beside what they
 // describe; for rows of tickets that do not line up; and for a boss fight's HUD with its boxes on one another.
 // Usage: node scripts/layout.cjs [url] [screenshotDir] [sizeFilter] [codex: only the Codex's pages]
+// `phones` as the last argument goes round real phones and tablets instead, each with its notch, its browser's bars and
+// a font like its own, and also looks for things a few pixels out of place. The filter is then part of a phone's name.
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -17,6 +19,29 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const SIZES = [[1280, 720, false], [1024, 640, false], [390, 844, true], [375, 667, true], [844, 390, true]]
   .filter(([w, h]) => !only || only === `${w}x${h}`);
 const TEXT = [0, 1, 2];
+
+/** Name, width, height, notch (top, right, bottom, left). What is left of the screen when a browser's bars are up has no notch. */
+const PHONES = [
+  ['ios-se1', 320, 568], ['ios-se-bars', 375, 553], ['ios-se', 375, 667], ['ios-mini', 375, 812, [50, 0, 34, 0]], ['ios-bars', 390, 664],
+  ['ios-14', 390, 844, [47, 0, 34, 0]], ['ios-15', 393, 852, [59, 0, 34, 0]], ['ios-16pro', 402, 874, [62, 0, 34, 0]], ['ios-xr', 414, 896, [48, 0, 34, 0]],
+  ['ios-max', 430, 932, [59, 0, 34, 0]], ['ios-17max', 440, 956, [62, 0, 34, 0]],
+  // How iOS opens a home screen app until the page makes it grow: a status bar short, with the notch still counted.
+  ['ios-17max-short', 440, 894, [62, 0, 34, 0]], ['ios-pad', 820, 1180, [24, 0, 20, 0]],
+  ['droid-small', 360, 640], ['droid-bars', 360, 668], ['droid-s', 360, 780, [32, 0, 0, 0]], ['droid-pixel-bars', 412, 732],
+  ['droid-pixel', 412, 915, [40, 0, 24, 0]], ['droid-fold', 344, 882, [36, 0, 0, 0]], ['droid-unfold', 673, 841, [36, 0, 0, 0]],
+  ['wide-se1', 568, 320], ['wide-droid-small', 640, 360], ['wide-ios-se', 667, 375], ['wide-droid-s', 780, 360, [0, 0, 0, 32]],
+  ['wide-ios-mini', 812, 375, [0, 50, 21, 50]], ['wide-ios-bars', 750, 342], ['wide-ios-15', 852, 393, [0, 59, 21, 59]], ['wide-droid-pixel', 915, 412, [0, 24, 0, 40]],
+  ['wide-ios-17max', 956, 440, [0, 62, 21, 62]], ['wide-ios-pad', 1180, 820, [24, 0, 20, 0]],
+].filter(([name]) => !only || only.split(',').some((x) => name === x));
+
+/** iPhones draw the game in Avenir Next, which only Apple has; Nunito Sans in its line height is the nearest free one. */
+const fontFace = (ios) => {
+  const [dir, file, family, extra] = ios
+    ? ['nunito-sans', 'nunito-sans-latin-wght-normal.woff2', 'Avenir Next', 'ascent-override: 100%; descent-override: 36.6%; line-gap-override: 0%; size-adjust: 103%;']
+    : ['roboto', 'roboto-latin-wght-normal.woff2', 'Avenir Next', ''];
+  const data = fs.readFileSync(path.join(__dirname, '..', 'node_modules', '@fontsource-variable', dir, 'files', file)).toString('base64');
+  return `@font-face { font-family: '${family}'; font-weight: 100 1000; src: url(data:font/woff2;base64,${data}) format('woff2'); ${extra} }`;
+};
 
 const source = (file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'run', file), 'utf8');
 const ids = (file, re) => [...source(file).matchAll(re)].map((m) => m[1]);
@@ -253,6 +278,90 @@ function tidy() {
       const h = Math.min(t + side, b.bottom) - Math.max(t, b.top);
       if (w > 0.5 && h > 0.5) out.push(`card art over its ${mark.closest('.foil-tag') ? 'foil name' : 'corner'}: ${face.className} by ${h.toFixed(1)}px`);
     }
+  }
+  return [...new Set(out)];
+}
+
+/** Runs in the page: buttons a few pixels from where they belong. Rows level, gaps even, labels in the middle, sides equal. */
+function placed() {
+  const layers = document.querySelectorAll('.deadhand > .layer');
+  const top = layers[layers.length - 1];
+  const out = [];
+  const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 1;
+  const name = (el) => `${el.classList[0] ?? el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 26)}"`;
+  const spread = (v) => Math.max(...v) - Math.min(...v);
+  const px = (v) => Math.round(v * 10) / 10;
+  const buttons = [...top.querySelectorAll('button, .btn, input:not([type=range])')].filter((el) => shown(el) && !el.closest('.hand, .map-scroll, .board-scroll, .face, .fan') && !el.matches('.node, .marked-door, .hand-card'));
+  const groups = new Map();
+  for (const el of buttons) {
+    // A button alone in a list's item stands for the item.
+    const unit = el.parentElement.matches('li') ? el.parentElement : el;
+    if (!groups.has(unit.parentElement)) groups.set(unit.parentElement, []);
+    if (!groups.get(unit.parentElement).includes(el)) groups.get(unit.parentElement).push(el);
+  }
+  for (const [box, all] of groups) {
+    const rows = [];
+    for (const el of all) {
+      const r = el.getBoundingClientRect();
+      const row = rows.find((x) => Math.min(x.b, r.bottom) - Math.max(x.t, r.top) > Math.min(x.b - x.t, r.height) / 2);
+      if (row) row.items.push([el, r]);
+      else rows.push({ t: r.top, b: r.bottom, items: [[el, r]] });
+    }
+    const where = name(box).split(' ')[0];
+    for (const { items } of rows) {
+      if (items.length < 2) continue;
+      items.sort((a, b) => a[1].left - b[1].left);
+      const like = items.every(([el]) => el.className.split(' ')[0] === items[0][0].className.split(' ')[0]);
+      const mids = items.map(([, r]) => (r.top + r.bottom) / 2);
+      if (spread(mids) > 1.5) out.push(`not level: ${where} ${items.map(([el]) => name(el)).join(', ')} by ${px(spread(mids))}px`);
+      else if (like && spread(items.map(([, r]) => r.height)) > 1.5) out.push(`heights differ in a row: ${where} ${items.map(([el, r]) => `${name(el)} ${px(r.height)}`).join(', ')}`);
+      const gaps = items.slice(1).map(([, r], i) => r.left - items[i][1].right);
+      if (gaps.length > 1 && spread(gaps) > 1.5) out.push(`uneven gaps: ${where} ${gaps.map(px).join(' ')}`);
+    }
+    // One under another: one edge, or one middle.
+    const firsts = rows.map((r) => r.items);
+    if (rows.length > 1 && firsts.every((x) => x.length === 1)) {
+      const r = firsts.map((x) => x[0][1]);
+      if (spread(r.map((x) => x.left)) > 1.5 && spread(r.map((x) => x.right)) > 1.5 && spread(r.map((x) => (x.left + x.right) / 2)) > 1.5) out.push(`crooked column: ${where} ${firsts.map((x) => name(x[0][0])).join(', ')}`);
+    }
+    const counts = rows.map((x) => x.items.length);
+    if (rows.length > 1 && counts.at(-1) === 1 && counts[0] > 1) {
+      const last = rows.at(-1).items[0][1], first = rows[0].items;
+      const l = first[0][1].left, r = first.at(-1)[1].right;
+      if (Math.abs((last.left + last.right) / 2 - (l + r) / 2) > 2) out.push(`left over: ${where} ${counts.join('+')} ${name(rows.at(-1).items[0][0])}`);
+    }
+  }
+  for (const el of buttons) {
+    if (el.matches('input')) continue;
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    const marks = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      if (!node.textContent.trim() || node.parentElement.closest('svg, .count, .flag, .stamp') || !shown(node.parentElement) || !node.parentElement.offsetWidth) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      marks.push(...range.getClientRects());
+    }
+    const lines = new Set(marks.map((m) => Math.round(m.top / 6))).size;
+    for (const svg of el.querySelectorAll('svg')) if (shown(svg)) marks.push(svg.getBoundingClientRect());
+    if (!marks.length) continue;
+    const m = { l: Math.min(...marks.map((x) => x.left)), r: Math.max(...marks.map((x) => x.right)), t: Math.min(...marks.map((x) => x.top)), b: Math.max(...marks.map((x) => x.bottom)) };
+    if (m.b > r.bottom + 1 || m.t < r.top - 1 || m.r > r.right + 1 || m.l < r.left - 1) out.push(`label out of its button: ${name(el)} ${[r.left - m.l, r.top - m.t, m.r - r.right, m.b - r.bottom].map(px).join(' ')}`);
+    if (!el.matches('.btn, .act, .tab, .back')) continue;
+    const across = (m.l + m.r) / 2 - (r.left + r.right) / 2;
+    const down = (m.t + m.b) / 2 - (r.top + r.bottom) / 2;
+    if ((s.textAlign === 'center' || s.justifyContent === 'center') && Math.abs(across) > 2.5) out.push(`label off centre: ${name(el)} by ${px(across)}px across`);
+    if (Math.abs(down) > 3) out.push(`label off centre: ${name(el)} by ${px(down)}px down`);
+    if (lines > 1 && el.matches('.btn') && !el.closest('.vice-strip, .vicebar, .parlour-room, li') && !el.querySelector('small, .cut')) out.push(`label on ${lines} lines: ${name(el)}`);
+  }
+  // A bar of buttons or a sheet keeps the same distance from both sides of the glass it has.
+  const safe = window.__safe ?? { t: 0, r: 0, b: 0, l: 0 };
+  for (const el of top.querySelectorAll('.modal, .has-foot > :last-child, .menu-row, .pick-foot, .lesson-sheet')) {
+    if (!shown(el)) continue;
+    const r = el.getBoundingClientRect();
+    const l = r.left - safe.l, right = document.documentElement.clientWidth - safe.r - r.right;
+    if (r.width > document.documentElement.clientWidth * .6 && Math.abs(l - right) > 3) out.push(`sides differ: ${name(el).split(' ')[0]} ${px(l)} and ${px(right)}`);
   }
   return [...new Set(out)];
 }
@@ -580,9 +689,12 @@ async function bossSweep(browser, [width, height], touch, fresh, problems) {
   await context.close();
 }
 
-async function sweep(browser, [width, height, touch], fresh, text, problems, safe = null) {
+async function sweep(browser, [width, height, touch], fresh, text, problems, safe = null, phone = '') {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
   await context.addInitScript((safe) => { if (safe) window.__safe = safe; }, safe);
+  // With no browser's bars on it, it was opened from the home screen.
+  const installed = !!phone && !!safe;
+  if (installed) await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await context.addInitScript(({ meta, text }) => {
     // Only text and controls are measured, and painting the arena is most of the time a run takes.
     for (const gl of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
@@ -594,7 +706,7 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
   }, { meta: fresh ? null : veteran, text });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
-  const tag = `${width}x${height} text${text}${fresh ? ' new' : ''}${safe ? ' notched' : ''}`;
+  const tag = `${phone && `${phone} `}${width}x${height} text${text}${fresh ? ' new' : ''}${safe ? ' notched' : ''}`;
   page.on('pageerror', (e) => problems.push(`${tag}: page error ${e}`));
   await page.goto(url.href);
   await page.waitForFunction(() => window.deadhand);
@@ -602,7 +714,12 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; } body:not(.toasting) .deadhand .unlocks { display: none !important; }' });
   // A headless browser has no notch: the game reads its insets through these four, so they can be given to it.
   if (safe) await page.addStyleTag({ content: `.deadhand { --safe-t: ${safe.t}px !important; --safe-r: ${safe.r}px !important; --safe-b: ${safe.b}px !important; --safe-l: ${safe.l}px !important; }` });
+  if (phone) {
+    await page.addStyleTag({ content: fontFace(phone.includes('ios') || phone.includes('se1')) });
+    await page.evaluate(() => Promise.all([500, 750].map((w) => document.fonts.load(`${w} 16px 'Avenir Next'`))));
+  }
   for (const [screen, code, press = []] of scenes(fresh, touch)) {
+    if (installed && screen === 'install') continue;
     try {
       await page.evaluate((code) => {
         const d = window.deadhand;
@@ -629,6 +746,7 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
       }
       for (const found of await page.evaluate(inspect)) problems.push(`${tag} ${screen}: ${found}`);
       for (const found of await page.evaluate(tidy)) problems.push(`${tag} ${screen}: ${found}`);
+      if (phone) for (const found of await page.evaluate(placed)) problems.push(`${tag} ${screen}: ${found}`);
       // The slowest part of the sweep by far, so the smallest and the largest text stand for the one between.
       if (text !== 1) for (const found of await page.evaluate(descriptions)) problems.push(`${tag} ${screen}: ${found}`);
       // The first screen is taken in whole, at the sizes a phone and a desktop have.
@@ -642,7 +760,7 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
         for (const found of await page.evaluate(toasts)) problems.push(`${tag} ${screen}: ${found}`);
         await page.evaluate(() => { document.body.classList.remove('toasting'); window.deadhand.unlocks.value = []; });
       }
-      if (shots) await page.screenshot({ path: path.join(shots, `${screen}-${width}x${height}-t${text}${fresh ? '-new' : ''}.png`) });
+      if (shots) await page.screenshot({ path: path.join(shots, `${phone ? `${phone}-` : ''}${screen}-${width}x${height}-t${text}${fresh ? '-new' : ''}.png`) });
     } catch (e) {
       problems.push(`${tag} ${screen}: check failed, ${String(e.message).split('\n')[0]}`);
     }
@@ -740,8 +858,19 @@ async function codexSweep(browser, [width, height, touch], text, kind, save, pro
   await close();
   const browser = await chromium.launch();
   const problems = [];
+  // Three phones at a time: a full sweep each, and only what a brand new save shows differently on top.
+  if (part === 'phones') {
+    const queue = [...PHONES];
+    await Promise.all([0, 1, 2].map(async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const [name, w, h, notch] = next;
+        const safe = notch ? { t: notch[0], r: notch[1], b: notch[2], l: notch[3] } : null;
+        for (const fresh of [false, true]) await sweep(browser, [w, h, true], fresh, 0, problems, safe, name);
+      }
+    }));
+  }
   // One window size to a tab, side by side; its text sizes and saves one after another.
-  await Promise.all(SIZES.map(async (size) => {
+  else await Promise.all(SIZES.map(async (size) => {
     for (const text of TEXT) {
       for (const [kind, save] of [['new', codexSaves.new], ['mid', codexSaves.act2], ['complete', codexSaves.complete]]) {
         await codexSweep(browser, size, text, kind, save, problems);

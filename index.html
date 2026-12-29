@@ -16,6 +16,11 @@
     <meta name="format-detection" content="telephone=no" />
     <style>
       html, body { margin: 0; height: 100%; background: #140c0e; overflow: hidden; overscroll-behavior: none; }
+      /* An iPhone opens a home screen app one status bar short, and only a page as tall as the glass makes it grow.
+         Capped, so an app that sits under a solid status bar is not made taller than what it has. */
+      @media (display-mode: standalone), (display-mode: fullscreen) {
+        html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
+      }
       #stage, #ui { position: fixed; inset: 0; }
       #stage canvas { display: block; touch-action: none; }
       #ui { pointer-events: none; }

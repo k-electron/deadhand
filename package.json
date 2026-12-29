@@ -23,6 +23,8 @@
     "preact": "^11.3.0"
   },
   "devDependencies": {
+    "@fontsource-variable/nunito-sans": "^6.0.1",
+    "@fontsource-variable/roboto": "^6.0.1",
     "@types/node": "^26.6.12",
     "rolldown": "^1.6.0",
     "typescript": "^7.1.2",
