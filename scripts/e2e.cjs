@@ -328,7 +328,10 @@ function assert(ok, what) {
   await expectScreen('end');
   await shot('defeat');
   const endText = await page.locator('#ui').innerText();
-  assert(/Killed by/i.test(endText) && !/walked away/i.test(endText), 'the end screen names what killed you');
+  // Lettering is drawn, so its words are in its label. In the first room of a run it can only be one of these.
+  const killer = await page.locator('.killer h2 [role=img]').getAttribute('aria-label');
+  assert(/^Killed by a (Chip|Die)$/.test(killer), `the end screen names what killed you, not "${killer}"`);
+  assert(await page.getByRole('heading', { name: killer }).isVisible(), 'and says it aloud');
   assert(/Seed/i.test(endText) && /Best hand/i.test(endText), 'the end screen shows seed and best hand');
 
   await page.reload();
