@@ -252,13 +252,13 @@ const unlockedStakes = (c: Ctx): number => Math.min(MAX_STAKE, Math.max(c.run?.s
 const BETWEEN: Entry[] = [
   {
     id: 'markers', name: 'Markers', group: 'between', known: 'met', words: ['markers'],
-    short: 'Money you keep after a run ends. You spend it in the [parlour|Parlour].',
+    short: 'Money you keep after a run ends. It buys lasting upgrades in the [parlour|Parlour].',
     long: 'Every run pays some, more the further you get. Contracts and character levels pay too. You spend them between runs.',
     see: ['parlour', 'perks'],
   },
   {
     id: 'parlour', name: 'The Parlour', group: 'between', known: 'met', words: ['parlour'],
-    short: 'The room you visit between runs, to spend your markers.',
+    short: 'The room you visit between runs, to buy lasting upgrades with your markers.',
   },
   {
     id: 'story-debt', name: 'Your debt (the story)', group: 'between', known: 'met', words: ['bought down'],

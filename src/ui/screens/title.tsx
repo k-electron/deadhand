@@ -5,6 +5,7 @@ import { CardBack, CardFace } from '../card';
 import { CodexDoor } from '../codex/door';
 import { useUi } from '../context';
 import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
+import { Say } from '../describe';
 import { Cut } from '../glyphs';
 import { InstallRow } from '../install';
 import { FINISHED } from '../tutorial/teach';
@@ -112,7 +113,7 @@ export function Title() {
             <p class="record">
               <span>Runs <b>{meta.runs}</b></span>
               <span>Wins <b>{meta.wins}</b></span>
-              <span>Markers <b>{meta.markers}</b></span>
+              {meta.markers > 0 && <span><b>{meta.markers}</b> <Say text={`[markers|${meta.markers === 1 ? 'marker' : 'markers'}] for upgrades in the Parlour`} /></span>}
             </p>
           )}
         </nav>
