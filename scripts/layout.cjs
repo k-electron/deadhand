@@ -291,9 +291,17 @@ function placed() {
   const name = (el) => `${el.classList[0] ?? el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 26)}"`;
   const spread = (v) => Math.max(...v) - Math.min(...v);
   const px = (v) => Math.round(v * 10) / 10;
+  // Where it is laid: a chosen paper is lifted out of its row on purpose.
+  const laid = (el) => {
+    const r = el.getBoundingClientRect();
+    const lift = parseFloat(getComputedStyle(el).translate.split(' ')[1]) || 0;
+    return { left: r.left, right: r.right, top: r.top - lift, bottom: r.bottom - lift, height: r.height, width: r.width };
+  };
   const buttons = [...top.querySelectorAll('button, .btn, input:not([type=range])')].filter((el) => shown(el) && !el.closest('.hand, .map-scroll, .board-scroll, .face, .fan') && !el.matches('.node, .marked-door, .hand-card'));
   const groups = new Map();
   for (const el of buttons) {
+    // One pinned to a corner is in no row.
+    if (getComputedStyle(el).position === 'absolute') continue;
     // A button alone in a list's item stands for the item.
     const unit = el.parentElement.matches('li') ? el.parentElement : el;
     if (!groups.has(unit.parentElement)) groups.set(unit.parentElement, []);
@@ -301,14 +309,18 @@ function placed() {
   }
   for (const [box, all] of groups) {
     const rows = [];
+    // Things in the same box that are not buttons can stand in a gap or beside what looks like a column of one.
+    const others = [...box.children].filter((c) => shown(c) && !all.some((el) => c === el || c.contains(el))).map((c) => c.getBoundingClientRect());
+    const beside = (row) => others.some((o) => Math.min(row.b, o.bottom) - Math.max(row.t, o.top) > 2);
     for (const el of all) {
-      const r = el.getBoundingClientRect();
+      const r = laid(el);
       const row = rows.find((x) => Math.min(x.b, r.bottom) - Math.max(x.t, r.top) > Math.min(x.b - x.t, r.height) / 2);
       if (row) row.items.push([el, r]);
       else rows.push({ t: r.top, b: r.bottom, items: [[el, r]] });
     }
     const where = name(box).split(' ')[0];
-    for (const { items } of rows) {
+    for (const row of rows) {
+      const { items } = row;
       if (items.length < 2) continue;
       items.sort((a, b) => a[1].left - b[1].left);
       const like = items.every(([el]) => el.className.split(' ')[0] === items[0][0].className.split(' ')[0]);
@@ -316,11 +328,11 @@ function placed() {
       if (spread(mids) > 1.5) out.push(`not level: ${where} ${items.map(([el]) => name(el)).join(', ')} by ${px(spread(mids))}px`);
       else if (like && spread(items.map(([, r]) => r.height)) > 1.5) out.push(`heights differ in a row: ${where} ${items.map(([el, r]) => `${name(el)} ${px(r.height)}`).join(', ')}`);
       const gaps = items.slice(1).map(([, r], i) => r.left - items[i][1].right);
-      if (gaps.length > 1 && spread(gaps) > 1.5) out.push(`uneven gaps: ${where} ${gaps.map(px).join(' ')}`);
+      if (gaps.length > 1 && spread(gaps) > 1.5 && !beside(row)) out.push(`uneven gaps: ${where} ${gaps.map(px).join(' ')}`);
     }
     // One under another: one edge, or one middle.
     const firsts = rows.map((r) => r.items);
-    if (rows.length > 1 && firsts.every((x) => x.length === 1)) {
+    if (rows.length > 1 && firsts.every((x) => x.length === 1) && !rows.some(beside)) {
       const r = firsts.map((x) => x[0][1]);
       if (spread(r.map((x) => x.left)) > 1.5 && spread(r.map((x) => x.right)) > 1.5 && spread(r.map((x) => (x.left + x.right) / 2)) > 1.5) out.push(`crooked column: ${where} ${firsts.map((x) => name(x[0][0])).join(', ')}`);
     }
@@ -338,13 +350,15 @@ function placed() {
     const marks = [];
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-      if (!node.textContent.trim() || node.parentElement.closest('svg, .count, .flag, .stamp') || !shown(node.parentElement) || !node.parentElement.offsetWidth) continue;
+      // A topic's count of new entries hangs off its corner on purpose; inspect() still looks for what it lies on.
+      if (!node.textContent.trim() || node.parentElement.closest('svg, .count, .flag, .stamp, .codex-count, .codex-topic > .codex-new') || !shown(node.parentElement) || !node.parentElement.offsetWidth) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       marks.push(...range.getClientRects());
     }
     const lines = new Set(marks.map((m) => Math.round(m.top / 6))).size;
-    for (const svg of el.querySelectorAll('svg')) if (shown(svg)) marks.push(svg.getBoundingClientRect());
+    // The count beside a name is part of the label at the width it is drawn, rim and all.
+    for (const part of el.querySelectorAll('svg, .codex-count')) if (shown(part)) marks.push(part.getBoundingClientRect());
     if (!marks.length) continue;
     const m = { l: Math.min(...marks.map((x) => x.left)), r: Math.max(...marks.map((x) => x.right)), t: Math.min(...marks.map((x) => x.top)), b: Math.max(...marks.map((x) => x.bottom)) };
     if (m.b > r.bottom + 1 || m.t < r.top - 1 || m.r > r.right + 1 || m.l < r.left - 1) out.push(`label out of its button: ${name(el)} ${[r.left - m.l, r.top - m.t, m.r - r.right, m.b - r.bottom].map(px).join(' ')}`);

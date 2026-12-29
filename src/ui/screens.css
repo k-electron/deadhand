@@ -29,6 +29,11 @@
 .deadhand .head .sub { margin-top: 8px; color: var(--bone-dim); font-size: 14px; }
 .deadhand .head-aside { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: flex-end; }
 .deadhand .btn.back { padding: 8px 12px; }
+/* Under a finger the title's line is as tall as the way back, so the two stay level whatever is written under them. */
+.deadhand.touch .head:has(> .back) { align-items: flex-start; }
+.deadhand.touch .head:has(> .back) h1 { display: flex; align-items: center; min-height: 44px; }
+.deadhand.touch .head:has(> .back) .sub { margin-top: 2px; }
+@media (min-width: 761px) { .deadhand.touch .head:has(> .back) > .head-aside { min-height: 44px; } }
 
 .deadhand .stat { display: inline-flex; align-items: center; gap: 7px; }
 .deadhand .stat .icon { width: 22px; height: 22px; color: var(--gold); }
@@ -73,6 +78,55 @@
 .deadhand .menu-row .btn { flex: 1 1 auto; padding-inline: 8px; }
 .deadhand .record { display: flex; justify-content: space-between; border-top: 2px dashed var(--ink); padding-top: 10px; font-size: 13px; color: var(--mute); }
 .deadhand .record b { color: var(--ink); font-size: 16px; }
+
+/* Cut lettering that takes two lines on a narrow button keeps to its middle. */
+.deadhand.touch .btn .cut { justify-content: center; }
+/* Phones and tablets: the menu is one grid of two, so every pair of buttons parts at the same line. */
+.deadhand.touch .menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.deadhand.touch .menu > * { grid-column: 1 / -1; }
+.deadhand.touch .menu .menu-row { display: contents; }
+.deadhand.touch .menu .menu-row > .btn { min-width: 0; padding-inline: 4px; }
+.deadhand.touch .menu .menu-row > .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* A tablet's menu column: wide enough that two buttons hold their words. */
+@media (min-width: 761px) and (min-height: 561px) { .deadhand.touch .screen-title .poster { grid-template-columns: minmax(0, 1.2fr) minmax(340px, .8fr); } }
+
+/* A short phone: the two tables share a row and the name takes one line, so the title is whole. */
+@media (orientation: portrait) and (max-height: 790px) {
+  .deadhand.touch .menu > .daily { grid-column: auto; padding-inline: 6px; }
+  .deadhand.touch .menu { padding: 12px; gap: 8px; }
+  .deadhand.touch .screen-title .poster { gap: 10px; }
+  .deadhand.touch .screen-title .wordmark { flex-direction: row; font-size: min(52px, 12.5vw); }
+  .deadhand.touch .screen-title .wordmark .cut + .cut { margin-left: .075em; }
+  .deadhand.touch .fan .face { --cw: 44px; }
+}
+@media (orientation: portrait) and (max-height: 600px) { .deadhand.touch .fan { display: none; } }
+/* Side by side, the two tables' names still take one line. */
+@media (orientation: portrait) and (max-height: 790px), (orientation: landscape) and (max-height: 400px) {
+  .deadhand.touch .menu > .daily { font-size: clamp(14px, 4.4vw, 17px); }
+  .deadhand.touch .menu > .daily small { font-size: 11px; line-height: 1.25; }
+}
+
+/* A phone on its side, however narrow: the name beside the menu. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .deadhand.touch .screen-title .poster { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; width: 100%; max-width: 860px; margin: 0 auto; }
+  .deadhand.touch .screen-title .menu { justify-self: end; width: 100%; max-width: 420px; padding: 10px 12px; gap: 6px; }
+  .deadhand.touch .menu .btn { padding-block: 5px; }
+  .deadhand.touch .screen-title .masthead { gap: 12px; }
+  .deadhand.touch .screen-title .wordmark { font-size: min(56px, 9vw, 17vh); }
+  .deadhand.touch .screen-title .tagline { font-size: 16px; }
+}
+/* Too low for the two tables one under the other. */
+@media (orientation: landscape) and (max-height: 400px) {
+  .deadhand.touch .menu > .daily { grid-column: auto; padding-inline: 6px; text-wrap: balance; }
+}
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 640px) { .deadhand.touch .kicker { padding-inline: 6px; letter-spacing: .02em; } }
+@media (orientation: landscape) and (max-height: 340px) {
+  .deadhand.touch .screen-title .menu { padding-block: 7px; gap: 5px; }
+  .deadhand.touch .menu .btn { padding-block: 3px; }
+  .deadhand.touch .menu .btn.daily { row-gap: 2px; font-size: 14px; }
+  .deadhand.touch .menu .record { padding-top: 3px; }
+}
 
 /* ---------- Setup ---------- */
 
@@ -119,6 +173,7 @@
 /* There is more below: the last of what shows fades out, and a rule marks where the fixed foot begins. */
 .deadhand .screen-body[data-more] { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
 .deadhand .screen-body[data-more] + * { box-shadow: 0 -2px 0 var(--ink-3); }
+.deadhand.touch .dossier > .notes[data-more] { -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent); mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
 .deadhand .screen-body > .wrap { max-width: 1120px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .deadhand .start-bar { display: flex; flex: none; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px 16px; width: 100%; max-width: 1120px; margin: 0 auto; }
 .deadhand .start-bar .btn { min-width: 240px; }
@@ -275,8 +330,10 @@
   .deadhand .dossier-actions .codex-door { position: absolute; top: 10px; right: 12px; flex: none; min-height: 36px; padding: 3px 9px; font-size: 13px; }
   .deadhand .screen-map .dossier header p { margin-top: 12px; }
 }
+/* Under a finger the three are one width, as far as their words let them. */
+.deadhand.touch .dossier-actions .btn { flex: 1 1 0; }
 /* A landscape phone has the health in that corner: there the three share the row, drawn tighter. */
-@media (max-height: 560px) and (min-width: 761px) {
+@media (max-height: 560px) and (orientation: landscape) {
   .deadhand .dossier-actions { gap: 4px; }
   .deadhand .dossier .dossier-actions .btn { gap: 2px; padding-inline: 2px; font-size: 12px; box-shadow: none; }
   .deadhand .dossier-actions .icon { width: 13px; height: 13px; }
@@ -353,6 +410,9 @@
 .deadhand .vicebar:has(.sell), .deadhand .receipt .vicebar { display: grid; grid-template-columns: repeat(var(--all), 74px); justify-items: center; align-items: start; }
 .deadhand .vicebar:has(.sell) .slot:not(.empty) { width: 100%; }
 .deadhand .receipt .vicebar { grid-template-columns: repeat(var(--all), 48px); justify-content: center; }
+/* One row across the shop, not a huddle on the left. */
+.deadhand.touch .shop-vices .vicebar:has(.sell) { grid-template-columns: repeat(var(--all), minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 359px) { .deadhand.touch .shop-vices .vicebar:has(.sell) { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); } }
 
 /* ---------- Offers: reward and shop ---------- */
 
@@ -400,6 +460,18 @@
 .deadhand .offer.sold.r-uncommon .offer-art, .deadhand .offer.sold.r-uncommon .offer-kind { color: inherit; }
 .deadhand .services { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .deadhand .services .leave { margin-left: auto; }
+/* Under a finger: two to a row, or all four across a phone on its side, each as tall as its neighbour. */
+.deadhand.touch .services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.deadhand.touch .services .btn { min-width: 0; margin: 0; align-content: center; }
+.deadhand.touch .services :is(.btn:nth-child(3), .leave) { grid-column: 1 / -1; }
+@media (max-width: 340px) { .deadhand.touch .services .btn { grid-column: 1 / -1; } }
+/* Small enough that a price stays on its button's one line. */
+.deadhand.touch .services .btn:not(.big) { column-gap: .3em; padding-inline: 4px; font-size: clamp(12px, 3.5vw, 14px); }
+@media (orientation: landscape) and (min-width: 830px) {
+  .deadhand.touch .services { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  .deadhand.touch .services :is(.btn:nth-child(3), .leave) { grid-column: auto; }
+  .deadhand.touch .services .btn:not(.big) { font-size: 13px; }
+}
 .deadhand .shop-vices { padding-top: 10px; border-top: 2px dashed var(--ink-3); }
 .deadhand .shop-vices h2 { margin-bottom: 8px; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
 
@@ -444,6 +516,14 @@
 .deadhand .news { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .deadhand .held-vices h2 { margin-bottom: 6px; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
 .deadhand .screen-end .end-actions { flex: none; }
+/* Under a finger: a block with flush sides, two to a row when upright and one line across when on its side. */
+.deadhand.touch .end-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; width: 100%; max-width: 440px; margin: 0 auto; }
+.deadhand.touch .end-actions > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+.deadhand.touch .end-actions .btn:not(.big) { padding-inline: 6px; font-size: clamp(13px, 4vw, 16px); }
+@media (orientation: landscape) {
+  .deadhand.touch .end-actions { display: flex; max-width: 920px; }
+  .deadhand.touch .end-actions .btn { flex: 1 1 auto; padding-inline: 10px; }
+}
 /* Wide enough: what the run opened beside how it went, so the lot is on screen with the buttons. */
 @media (min-width: 761px) {
   .deadhand .screen-end .obituary { max-width: 920px; gap: 10px; }
@@ -545,12 +625,13 @@
   .deadhand .character .passive, .deadhand .unlock { font-size: 12px; }
   .deadhand .character .blurb { display: none; }
   .deadhand .character .pips i { width: 15px; height: 15px; }
-  .deadhand .contract-grid.pinned-three, .deadhand .contract-grid { grid-template-columns: minmax(0, 1fr); }
+  .deadhand .contract-grid.pinned-three { grid-template-columns: minmax(0, 1fr); }
+  /* One to a row, said as a width so the script that counts columns agrees. */
+  .deadhand .contract-grid, .deadhand .pour-grid { --least: 760px; }
   .deadhand .parlour-room { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 8px 0; }
   .deadhand .parlour-room .place:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; width: calc(50% - 6px); }
   .deadhand .says .bust { width: 46px; height: 52px; }
   .deadhand .says blockquote { font-size: 14px; }
-  .deadhand .pour-grid { grid-template-columns: minmax(0, 1fr); }
   .deadhand .setup-foot { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .deadhand .pick-row { --least: 96px; gap: 6px; }
   .deadhand .pick-chip { flex-direction: column; gap: 3px; font-size: 11.5px; text-align: center; padding: 6px 2px; }
@@ -564,17 +645,9 @@
   .deadhand .hand-row .score b { min-width: 40px; padding: 5px 6px; font-size: 15px; }
   .deadhand .hand-row p { grid-column: 1 / -1; font-size: 13px; }
   .deadhand .example .face { --cw: 32px; }
-  .deadhand .offers { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-content: start; gap: 14px; }
-  .deadhand .offers .offer { display: grid; grid-template-columns: 84px 1fr; grid-template-rows: auto auto 1fr; gap: 6px 12px; width: 100%; min-height: 0; padding: 14px; text-align: left; }
-  .deadhand .offers .offer-kind { grid-column: 1 / -1; }
-  .deadhand .offers .offer-art { grid-row: 2 / span 2; min-height: 0; }
-  .deadhand .offers .offer-art > .icon { width: 60px; height: 60px; }
-  .deadhand .offers .offer-art .face { --cw: 60px; }
-  .deadhand .offers .offer-title { justify-content: flex-start; font-size: 14px; }
-  .deadhand .offers .offer-text { min-height: 0; font-size: 13px; }
-  .deadhand .offers kbd { display: none; }
   .deadhand .foot { justify-content: center; }
-  .deadhand .stock { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  /* The least width, not a fixed two, so the script that centres a last one by itself counts the same columns. */
+  .deadhand .stock { --least: 140px; }
   .deadhand .services .btn { flex: 1 1 45%; padding-inline: 10px; font-size: 14px; }
   .deadhand .services .leave { margin: 0; flex-basis: 100%; }
   .deadhand .receipt { padding: 16px; }
@@ -590,19 +663,45 @@
   .deadhand .receipt .vicebar { grid-template-columns: repeat(var(--half), 48px); }
 }
 
-@media (max-height: 560px) and (min-width: 761px) {
+/* Offers one under another: only where there is height for it. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .deadhand .offers { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-content: start; gap: 14px; }
+  .deadhand .offers .offer { display: grid; grid-template-columns: 84px 1fr; grid-template-rows: auto auto 1fr; gap: 6px 12px; width: 100%; min-height: 0; padding: 14px; text-align: left; }
+  .deadhand .offers .offer-kind { grid-column: 1 / -1; }
+  .deadhand .offers .offer-art { grid-row: 2 / span 2; min-height: 0; }
+  .deadhand .offers .offer-art > .icon { width: 60px; height: 60px; }
+  .deadhand .offers .offer-art .face { --cw: 60px; }
+  .deadhand .offers .offer-title { justify-content: flex-start; font-size: 14px; }
+  .deadhand .offers .offer-text { min-height: 0; font-size: 13px; }
+  .deadhand .offers kbd { display: none; }
+  .deadhand.touch .screen-reward > .wrap { gap: 12px; }
+  /* The vices over the way out, each the width of the screen. */
+  .deadhand.touch .screen-reward .foot { flex-direction: column; align-items: stretch; gap: 12px; }
+  .deadhand.touch .screen-reward .foot-vices { flex-direction: column; gap: 8px; }
+  .deadhand.touch .foot-vices .vicebar:has(.sell) { align-self: stretch; grid-template-columns: repeat(var(--all), minmax(0, 1fr)); gap: 6px; }
+}
+@media (min-width: 360px) and (max-width: 760px) and (orientation: portrait) {
+  .deadhand.touch .foot-vices .vicebar:not(:has(.sell)) { grid-template-columns: repeat(var(--all), minmax(44px, 48px)); gap: 6px; }
+}
+@media (max-width: 359px) and (orientation: portrait) {
+  .deadhand.touch .foot-vices .vicebar:has(.sell) { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
   .deadhand .screen:not(.hud) { padding-block: calc(10px + var(--safe-t)) calc(10px + var(--safe-b)); }
   .deadhand .wordmark { font-size: 56px; }
   .deadhand .fan .face { --cw: 46px; }
   .deadhand .menu { padding: 14px; gap: 8px; }
   .deadhand .menu .btn.big { min-height: 44px; font-size: 17px; }
-  .deadhand .screen-map > .wrap { grid-template-columns: 250px minmax(0, 1fr) 150px; grid-template-rows: minmax(0, 1fr); }
+  .deadhand .screen-map > .wrap { grid-template-columns: min(250px, 38vw) minmax(0, 1fr) min(150px, 17vw); grid-template-rows: minmax(0, 1fr); gap: min(18px, 1.8vw); }
   .deadhand .dossier { gap: 6px; padding: 10px 12px; }
   .deadhand .dossier h1 { font-size: 22px; }
   .deadhand .dossier header p { display: none; }
   .deadhand .dossier .vitals { gap: 4px; }
   .deadhand .dossier .btn { min-height: 44px; }
   .deadhand .dossier > .notes { gap: 6px; min-height: 2.6em; }
+  /* With the largest text the panel closes up so its buttons stay whole. */
+  .deadhand.touch.text-2 .dossier { gap: 4px; padding-block: 6px; }
   .deadhand .dossier-vices h2 { margin-bottom: 3px; font-size: 10px; }
   .deadhand .dossier-vices .vicebar { display: grid; grid-template-columns: repeat(var(--half), 44px); gap: 4px; justify-content: center; }
   .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 44px; height: 44px; }
@@ -619,6 +718,42 @@
   .deadhand .dossier > .notes { max-height: 10vh; }
   .deadhand .dossier .vice, .deadhand .dossier .slot.empty { width: 40px; height: 40px; }
   .deadhand .screen-map > .wrap { gap: 6px; }
+}
+
+/* The smallest phones on their sides: the legend goes under the map, so the rooms keep their room. */
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 640px) {
+  .deadhand.touch .dossier .pips i { width: 16px; height: 16px; }
+  .deadhand.touch .dossier .pips { gap: 2px; }
+  .deadhand.touch .dossier { padding-inline: 6px; }
+  .deadhand.touch .dossier h1 { font-size: 18px; }
+  /* A two-figure count still leaves the three buttons one row. */
+  .deadhand.touch .dossier-actions { gap: 3px; }
+  .deadhand.touch .dossier .dossier-actions .btn { padding-inline: 0; }
+  .deadhand.touch .screen-map > .wrap { grid-template-columns: 42vw minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; row-gap: 4px; }
+  .deadhand.touch .screen-map .dossier { grid-row: 1 / span 2; }
+  .deadhand.touch .screen-map .legend { grid-column: 2; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px 4px; }
+  .deadhand.touch .screen-map .legend li { gap: 3px; }
+  .deadhand.touch .node em { padding-inline: 2px; font-size: 9px; letter-spacing: 0; }
+}
+/* A low phone on its side: the three offers, their words and the way out on one screen. */
+@media (orientation: landscape) and (max-height: 400px) {
+  .deadhand.touch .screen-reward .offer { gap: 3px; padding: 8px; }
+  .deadhand.touch .screen-reward .offer-art > .icon { width: 30px; height: 30px; }
+  .deadhand.touch .screen-reward .offer-art .face { --cw: 34px; }
+  .deadhand.touch .screen-reward .offer-art .foil-tag { font-size: 7px; letter-spacing: 0; }
+  .deadhand.touch .screen-reward .intro { margin-block: 0; padding-block: 3px; }
+}
+@media (orientation: landscape) and (max-height: 340px) {
+  .deadhand.touch .screen.screen-map { padding-block: calc(6px + var(--safe-t)) calc(6px + var(--safe-b)); }
+  .deadhand.touch .screen-map .dossier { gap: 4px; padding-block: 6px; }
+}
+
+/* The narrowest phones: six vices and three buttons still go across the map's panel. */
+@media (max-width: 360px) and (orientation: portrait) {
+  .deadhand.touch .dossier { padding-inline: 8px; }
+  .deadhand.touch .dossier-vices .vicebar { gap: 2px; }
+  .deadhand.touch .dossier .dossier-actions .btn { padding-inline: 4px; gap: 4px; }
+  .deadhand.touch .dossier-actions .codex-count i { display: none; }
 }
 
 /* Phones: eight stakes in two rows of full-size targets. */
@@ -651,7 +786,7 @@
 }
 
 /* Landscape phones: the choices come before the decoration. */
-@media (max-height: 560px) and (min-width: 641px) {
+@media (max-height: 560px) and (orientation: landscape) {
   .deadhand .head { padding-bottom: 6px; }
   .deadhand .head h1 { font-size: 22px; }
   .deadhand .screen > .wrap { gap: 8px; }
@@ -683,6 +818,9 @@
   .deadhand .obituary h1 { font-size: 30px; }
 }
 
+/* A big phone on its side has the height to keep the words off a choice's frame. */
+@media (orientation: landscape) and (min-height: 400px) and (max-height: 560px) { .deadhand.touch .choice { padding-block: 12px; } }
+
 /* First-time explanations: a few words beside the thing, marked by a gold rule, never in the way of a press. */
 .deadhand .intro { align-self: center; max-width: 46ch; margin: 4px auto; padding: 4px 10px; border-left: 4px solid var(--gold); background: var(--ink-2); color: var(--bone); font-size: 13px; font-weight: 600; line-height: 1.35; text-align: left; pointer-events: none; }
 .deadhand .sheet .intro { background: var(--bone-2); color: var(--ink); margin-inline: auto; font-size: 12px; }
@@ -703,12 +841,54 @@
 /* No pinch or double-tap zoom over the menus; scrolling still works. */
 .deadhand .screen:not(.hud), .deadhand .veil, .deadhand .modal, .deadhand .board-scroll, .deadhand .deck-grid { touch-action: pan-x pan-y; }
 
+/* Under a finger the places in a row are one height, with their Restore buttons along one line. */
+.deadhand.touch .parlour-room { align-items: stretch; }
+.deadhand.touch .place { display: flex; flex-direction: column; }
+.deadhand.touch .place > :is(button, div) { flex: 1; }
+.deadhand.touch .place.shut .btn { margin-top: auto; column-gap: .3em; padding-inline: 2px; letter-spacing: 0; }
+
+.deadhand.touch .plaque .cut { justify-content: center; }
 /* A short, wide screen: all five places in one row. */
-@media (max-height: 480px) and (min-width: 761px) {
+@media (max-height: 560px) and (orientation: landscape) {
   .deadhand .parlour-room { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 8px 6px 0; }
+  .deadhand .parlour-room .place:last-child:nth-child(odd) { grid-column: auto; justify-self: stretch; width: auto; }
   .deadhand .plaque { font-size: 13px; padding: 2px 6px; }
+  .deadhand.touch .place.shut .btn { font-size: 12px; padding-inline: 4px; }
   .deadhand .place small { font-size: 11px; }
   .deadhand .says .bust { width: 44px; height: 50px; }
+}
+
+@media (orientation: landscape) and (max-width: 640px) { .deadhand.touch .plaque { font-size: 11px; padding-inline: 3px; } }
+
+/* Eight stakes go across or as two fours, never seven and one. */
+.deadhand.touch .stakes { container-type: inline-size; }
+@container (max-width: 423px) {
+  .deadhand.touch .stake-row { display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; }
+}
+/* A first explanation starts under the heading that floats over it. */
+.deadhand.touch :is(.stakes, .loadout) .intro { clear: both; }
+
+/* A sheet with more below says so: its foot fades into the paper, short of the printed rule. --pad is the sheet's own. */
+.deadhand.touch .modal { --pad: 20px; }
+@media (max-width: 760px) { .deadhand.touch .modal { --pad: 16px; } }
+.deadhand.touch .modal[data-more]::after { content: ''; position: sticky; bottom: calc(6px - var(--pad)); flex: none; height: 32px; margin: -46px -12px 0; background: linear-gradient(transparent, var(--bone) 85%); pointer-events: none; }
+
+/* A phone on its side has little height: sheets pack tighter, a suit goes across the deck, and a reward fits. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .deadhand.touch .modal { --pad: 12px; gap: 8px; padding-block: 12px; }
+  .deadhand.touch .modal-head { padding-bottom: 6px; }
+  .deadhand.touch .modal[data-more]::after { margin-top: -40px; }
+  .deadhand.touch .deck-grid { --least: 44px; gap: 4px; }
+  .deadhand.touch .deck-grid .face { --cw: 44px; }
+  .deadhand.touch .modal.deck > .deck-grid { padding: 6px 4px; }
+  .deadhand.touch .screen-reward > .wrap { gap: 6px; }
+  .deadhand.touch .screen-reward .head-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  .deadhand.touch .screen-reward .head .sub { margin-top: 0; }
+  .deadhand.touch .screen-reward .intro { max-width: none; margin-block: 0; }
+}
+
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 760px) {
+  .deadhand.touch .foot-vices .vicebar, .deadhand.touch .foot-vices .vicebar:has(.sell) { grid-template-columns: repeat(var(--all), 50px); gap: 4px; }
 }
 
 /* Under a finger nothing is smaller than 44px. */

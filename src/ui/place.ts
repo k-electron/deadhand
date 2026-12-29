@@ -86,9 +86,11 @@ export function clear(width: number, height: number, bounds: Box, taken: readonl
   const under = Math.min(bounds.top + 56, last);
   let best = { left: lefts[0]!, top: under, free: false };
   let least = Infinity;
-  for (let step = 0; step <= last - bounds.top; step += 12) {
-    let top = under + step;
-    if (top > last) top -= last - bounds.top;
+  const tops: number[] = [];
+  for (let step = 0; step <= last - bounds.top; step += 12) tops.push(under + step > last ? under + step - (last - bounds.top) : under + step);
+  // Those steps can straddle a gap only just tall enough, so then try hard under and over each thing.
+  tops.push(...taken.flatMap((t) => [t.bottom, t.top - height]).filter((top) => top <= last));
+  for (const top of tops) {
     if (top < bounds.top) continue;
     for (const left of lefts) {
       const box = { left, top, right: left + width, bottom: top + height };

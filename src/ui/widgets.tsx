@@ -100,7 +100,7 @@ export function Screen({ name, title, sub, onBack, aside, foot, children }: {
 }
 
 /** Says on a scrolled box whether there is more of it below what shows. */
-function useMoreBelow() {
+export function useMoreBelow() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -124,9 +124,10 @@ export function Modal({ title, onClose, class: cls, children }: {
 }) {
   const ref = useLayerFocus();
   const extra = useContext(ModalExtra);
+  const scrolls = useMoreBelow();
   return (
     <div class="veil" ref={ref}>
-      <div class={`sheet modal ${cls ?? ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={scrolls} class={`sheet modal ${cls ?? ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <header class="modal-head">
           <h2><Cut text={title} /></h2>
           {onClose && <Button kind="quiet" class="close" onClick={onClose} label="Close">Close</Button>}

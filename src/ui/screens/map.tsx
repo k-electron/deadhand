@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { context, plain, tell, unread } from '../../codex';
 import { ACES, lawById, lawChoices, markedDoors, reachable } from '../../run/run';
@@ -15,7 +16,7 @@ import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
 import { useHintMode } from '../hints/prefs';
 import { Icon, NodeIcon } from '../icons';
-import { Button, HpPips, Modal, Screen, Stat, ViceBar } from '../widgets';
+import { Button, HpPips, Modal, Screen, Stat, useMoreBelow, ViceBar } from '../widgets';
 import './late.css';
 
 const KINDS: Record<NodeKind, [string, string]> = {
@@ -227,6 +228,11 @@ function LawList({ run }: { run: RunState }) {
   );
 }
 
+/** Its own component, so that the mark for more below is set up whenever the panel is drawn. */
+function Notes({ children }: { children: ComponentChildren }) {
+  return <div class="notes" ref={useMoreBelow()}>{children}</div>;
+}
+
 export function MapScreen() {
   const { game, open } = useUi();
   void game.rev.value;
@@ -280,7 +286,7 @@ export function MapScreen() {
           </div>
         )}
         {/* What needs reading gives way and scrolls; what needs pressing never moves off the panel. */}
-        <div class="notes">
+        <Notes>
           <Tip at="map" />
           {showBlood && run.blood > 0 && <Intro id="blood" />}
           {showVices && run.vices.length > 0 && <Intro id="vices" />}
@@ -300,7 +306,7 @@ export function MapScreen() {
               {goals.map((kind) => <li key={kind} data-term={GOAL_TERM[kind]}><b class="term" data-term={GOAL_TERM[kind]}>{OBJECTIVES[kind][0]}</b> {OBJECTIVES[kind][1]}</li>)}
             </ul>
           )}
-        </div>
+        </Notes>
         <div class="dossier-actions">
           <Button class="deck-button" onClick={() => open({ id: 'deck' })}><Icon name="cards" /> Deck: {run.deck.length}</Button>
           {codexOpener.value && (
