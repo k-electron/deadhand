@@ -161,7 +161,11 @@ export function FightHints({ script }: { script?: Script }) {
     const floor = Math.min(previewTop ?? Infinity, hand?.height ? hand.top : Infinity, slotBox?.bottom ?? frame.bottom - 160) - 8 - frame.top;
     const above = hud.querySelector('.hud-centre')?.getBoundingClientRect();
     const roof = (above?.bottom ?? frame.top + 60) - frame.top + 6;
-    const across = (x: number): number => Math.max(6, Math.min(frame.width - width - 6, x));
+    // Under a finger the words keep the margin the cards and buttons have, which also keeps them off a notch's side.
+    const row = game.touch.peek() ? hud.querySelector('.table-row')?.getBoundingClientRect() : undefined;
+    const lo = row ? row.left - frame.left : 6;
+    const hi = row ? row.right - frame.left : frame.width - 6;
+    const across = (x: number): number => Math.max(lo, Math.min(hi - width, x));
     const foe = shown.marks.foe === undefined ? undefined : w.enemies.find((e) => e.id === shown.marks.foe && !e.dead);
     const lights = lit.current.map((x) => x.getBoundingClientRect()).filter((b) => b.width > 0);
     const aim = lights.length ? {
@@ -185,8 +189,8 @@ export function FightHints({ script }: { script?: Script }) {
       const over = y - r - 8 - height;
       if (over >= roof && over + height <= floor) places.push({ left, top: over, pin: point(true) });
       const level = Math.max(roof, Math.min(floor - height, y - height / 2));
-      if (x + r + 8 + width <= frame.width - 6) places.push({ left: x + r + 8, top: level });
-      if (x - r - 8 - width >= 6) places.push({ left: x - r - 8 - width, top: level });
+      if (x + r + 8 + width <= hi) places.push({ left: x + r + 8, top: level });
+      if (x - r - 8 - width >= lo) places.push({ left: x - r - 8 - width, top: level });
     } else if (column) {
       places.push({ left: across(column.left + column.width / 2 - frame.left - width / 2), top: Math.max(roof, column.top - frame.top - height - 8) });
     } else if (aim) {
