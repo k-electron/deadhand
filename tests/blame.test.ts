@@ -46,9 +46,8 @@ describe('who did it', () => {
     const foe = api.spawnEnemy(w, kind, w.player.x + 160, w.player.y, { spawnT: 0 });
     foe.hp = foe.maxHp = 1e6;
     const hits = beaten(w, 40);
-
-    // A cutpurse robs and never hurts; everyone else must have been seen to land something.
-    if (kind !== 'cutpurse') expect(hits.some((h) => h.by?.kind === kind)).toBe(true);
+    // A cutpurse robs and a shill keeps off; everyone else must have been seen to land something.
+    if (kind !== 'cutpurse' && kind !== 'shill') expect(hits.some((h) => h.by?.kind === kind)).toBe(true);
     for (const h of hits) {
       expect(h.by, `${h.how} at ${h.fromX}, ${h.fromY}`).not.toBeNull();
       expect(ENEMY_INFO[h.by!.kind].name).toBeTruthy();
