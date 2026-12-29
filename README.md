@@ -11,6 +11,6 @@ pnpm dev
 ```
 
 `pnpm check` runs types, tests and the build. See [docs/DESIGN.md](docs/DESIGN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-**On a phone:** open the link and choose Add to Home Screen from the browser's menu. It opens like an app, plays offline, and
+**On a phone:** it is played sideways. Open the link and choose Add to Home Screen from the browser's menu. It opens like an app, plays offline, and
 needs no store. On an iPhone, Settings has Move progress to carry a save from Safari into it.
 

@@ -6,7 +6,7 @@
 // a font like its own, and also looks for things a few pixels out of place. The filter is then part of a phone's name.
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { chromium, devices } = require('playwright');
 const { knowledge, saves } = require('./codex-saves.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
@@ -16,7 +16,7 @@ const only = process.argv[4];
 const part = process.argv[5];
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
-const SIZES = [[1280, 720, false], [1024, 640, false], [390, 844, true], [375, 667, true], [844, 390, true]]
+const SIZES = [[1280, 720, false], [1024, 640, false], [1133, 744, true], [667, 375, true], [844, 390, true]]
   .filter(([w, h]) => !only || only === `${w}x${h}`);
 const TEXT = [0, 1, 2];
 
@@ -28,7 +28,8 @@ const PHONES = [
   // How iOS opens a home screen app until the page makes it grow: a status bar short, with the notch still counted.
   ['ios-17max-short', 440, 894, [62, 0, 34, 0]], ['ios-pad', 820, 1180, [24, 0, 20, 0]],
   ['droid-small', 360, 640], ['droid-bars', 360, 668], ['droid-s', 360, 780, [32, 0, 0, 0]], ['droid-pixel-bars', 412, 732],
-  ['droid-pixel', 412, 915, [40, 0, 24, 0]], ['droid-fold', 344, 882, [36, 0, 0, 0]], ['droid-unfold', 673, 841, [36, 0, 0, 0]],
+  ['droid-pixel', 412, 915, [40, 0, 24, 0]], ['droid-fold', 344, 882, [36, 0, 0, 0]], ['droid-unfold', 673, 841, [36, 0, 0, 0]], ['desk-tall', 700, 900],
+  ['wide-droid-unfold', 841, 673, [36, 0, 0, 0]], ['wide-ios-padmini', 1133, 744, [24, 0, 20, 0]],
   ['wide-se1', 568, 320], ['wide-droid-small', 640, 360], ['wide-ios-se', 667, 375], ['wide-droid-s', 780, 360, [0, 0, 0, 32]],
   ['wide-ios-mini', 812, 375, [0, 50, 21, 50]], ['wide-ios-bars', 750, 342], ['wide-ios-15', 852, 393, [0, 59, 21, 59]], ['wide-droid-pixel', 915, 412, [0, 24, 0, 40]],
   ['wide-ios-17max', 956, 440, [0, 62, 21, 62]], ['wide-ios-pad', 1180, 820, [24, 0, 20, 0]],
@@ -703,6 +704,42 @@ async function bossSweep(browser, [width, height], touch, fresh, problems) {
   await context.close();
 }
 
+/** Anything taller than it is wide, on the title and in a fight: one screen that asks to be turned, whole, with nothing to reach under it. */
+async function turnSweep(browser, [name, width, height, notch], problems) {
+  // What it asks for goes by the browser's name for itself.
+  const [agent, words] = name === 'desk-tall' ? [{ hasTouch: false, isMobile: false }, 'Widen the window']
+    : [{ userAgent: (name.includes('ios') ? devices['iPhone 15'] : devices['Pixel 7']).userAgent }, 'Turn it sideways'];
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, ...agent });
+  const page = await context.newPage();
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.deadhand);
+  const [t, r, b, l] = notch ?? [0, 0, 0, 0];
+  await page.addStyleTag({ content: `.deadhand { --safe-t: ${t}px !important; --safe-r: ${r}px !important; --safe-b: ${b}px !important; --safe-l: ${l}px !important; } ${fontFace(name.includes('ios'))}` });
+  for (const where of ['title', 'fight']) {
+    if (where === 'fight') {
+      await page.evaluate(() => { const d = window.deadhand; d.startRun({ character: 'gunslinger', stake: 0, seed: 'layout' }); d.chooseNode(d.run.value.map.nodes.find((n) => n.row === 0).id); });
+    }
+    await page.waitForTimeout(300);
+    const found = await page.evaluate(({ t, b, words }) => {
+      const out = [];
+      const turn = document.querySelector('.turn');
+      if (!turn) return ['no turn screen'];
+      if (!turn.innerHTML.includes(words)) out.push(`turn screen does not say "${words}"`);
+      for (const el of turn.querySelectorAll('h1, p, small, i')) {
+        const r = el.getBoundingClientRect();
+        if (r.left < 8 || r.right > innerWidth - 8 || r.top < t || r.bottom > innerHeight - b) out.push(`turn screen: ${el.tagName} runs off`);
+      }
+      for (let y = 5; y < innerHeight; y += 40) for (let x = 5; x < innerWidth; x += 40) if (!turn.contains(document.elementFromPoint(x, y))) out.push('something can be reached beside the turn screen');
+      return [...new Set(out)];
+    }, { t, b, words });
+    for (const f of found) problems.push(`${name} ${width}x${height} ${where}: ${f}`);
+    // Nothing starts a fight while the phone is upright, so it is checked where it matters: paused.
+    if (where === 'fight' && !(await page.evaluate(() => window.deadhand.paused.value))) problems.push(`${name} ${width}x${height}: a fight runs under the turn screen`);
+  }
+  if (shots) await page.screenshot({ path: path.join(shots, `${name}-turn.png`) });
+  await context.close();
+}
+
 async function sweep(browser, [width, height, touch], fresh, text, problems, safe = null, phone = '') {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
   await context.addInitScript((safe) => { if (safe) window.__safe = safe; }, safe);
@@ -764,7 +801,7 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
       // The slowest part of the sweep by far, so the smallest and the largest text stand for the one between.
       if (text !== 1) for (const found of await page.evaluate(descriptions)) problems.push(`${tag} ${screen}: ${found}`);
       // The first screen is taken in whole, at the sizes a phone and a desktop have.
-      if (screen.startsWith('title') && !text && height > 380 && width !== 1024 && width !== 375) {
+      if (screen.startsWith('title') && !text && height > 380 && width !== 1024 && width !== 667) {
         const over = await page.evaluate(() => { const el = document.querySelector('.screen-title'); return el.scrollHeight - el.clientHeight; });
         if (over > 1) problems.push(`${tag} ${screen}: needs scrolling by ${over}px`);
       }
@@ -878,6 +915,7 @@ async function codexSweep(browser, [width, height, touch], text, kind, save, pro
     await Promise.all([0, 1, 2].map(async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [name, w, h, notch] = next;
+        if (w < h) { await turnSweep(browser, next, problems); continue; }
         const safe = notch ? { t: notch[0], r: notch[1], b: notch[2], l: notch[3] } : null;
         for (const fresh of [false, true]) await sweep(browser, [w, h, true], fresh, 0, problems, safe, name);
       }
@@ -896,7 +934,7 @@ async function codexSweep(browser, [width, height, touch], text, kind, save, pro
       await sweep(browser, size, true, text, problems);
     }
     // And once more with a phone's notch and home bar taken out of the glass.
-    const notch = { '390x844': { t: 47, r: 0, b: 34, l: 0 }, '844x390': { t: 0, r: 47, b: 21, l: 47 } }[`${size[0]}x${size[1]}`];
+    const notch = { '1133x744': { t: 24, r: 0, b: 20, l: 0 }, '844x390': { t: 0, r: 47, b: 21, l: 47 } }[`${size[0]}x${size[1]}`];
     if (notch) await sweep(browser, size, false, 0, problems, notch);
     // Both ways of playing at every size: a small window can have a mouse, and a wide one a finger.
     for (const touch of [false, true]) for (const fresh of [true, false]) await bossSweep(browser, size, touch, fresh, problems);

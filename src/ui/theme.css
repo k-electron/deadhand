@@ -218,3 +218,6 @@
   .deadhand:is(.text-1, .text-2) .dossier .btn { padding-inline: 6px; gap: 4px; }
   .deadhand:is(.text-1, .text-2) .dossier .stat { padding-right: 0; }
 }
+/* Between the stick and the buttons the sum has no width to grow into. */
+@media (max-width: 760px) and (max-height: 560px) { .deadhand.touch:is(.text-1, .text-2) .preview { zoom: 1; } }
+@media (max-width: 760px) and (max-height: 400px) { .deadhand:is(.text-1, .text-2) .hud .hint { zoom: 1; font-size: 13px; } }

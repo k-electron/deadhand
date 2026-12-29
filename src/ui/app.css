@@ -6,3 +6,23 @@
 /* 16px or more, or iPhones zoom the page in when the field is tapped. */
 .deadhand .code { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 3px; background: transparent; color: var(--ink); font: 600 16px ui-monospace, Menlo, Consolas, monospace; resize: none; user-select: text; -webkit-user-select: text; }
 .deadhand .transfer .wrong { color: var(--red-deep); font-weight: 750; }
+
+.deadhand .turn {
+  position: absolute; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: 14px; pointer-events: auto; text-align: center;
+  padding: calc(20px + var(--safe-t)) 28px calc(20px + var(--safe-b)); background: var(--ink); color: var(--bone);
+}
+.deadhand .turn h1 { font-size: min(30px, 8vw); }
+.deadhand .turn p { margin: 0; font-size: 18px; font-weight: 700; }
+.deadhand .turn small { max-width: 300px; font-size: 14px; color: var(--bone-dim); }
+.deadhand .turn i { position: relative; width: 74px; height: 132px; margin: 30px; border: 5px solid var(--bone); border-radius: 14px; background: var(--red); }
+.deadhand .turn .turns { rotate: 90deg; animation: turns 2.6s ease-in-out infinite; }
+/* A phone has a camera and a home bar. */
+.deadhand .turn .turns::before, .deadhand .turn .turns::after { content: ''; position: absolute; left: 50%; translate: -50% 0; width: 22px; height: 6px; border-radius: 3px; background: var(--ink); }
+.deadhand .turn .turns::before { top: 6px; }
+.deadhand .turn .turns::after { bottom: 6px; width: 30px; height: 3px; }
+/* A window has a bar along its top. */
+.deadhand .turn .widens { width: 170px; height: 104px; border-radius: 6px; border-top-width: 16px; animation: widens 2.6s ease-in-out infinite; }
+@keyframes turns { 0%, 20% { rotate: 0deg; } 55%, 100% { rotate: 90deg; } }
+@keyframes widens { 0%, 20% { width: 70px; } 55%, 100% { width: 170px; } }
+.deadhand.rm .turn i { animation: none; }
+@media (prefers-reduced-motion: reduce) { .deadhand .turn i { animation: none; } }

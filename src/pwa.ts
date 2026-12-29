@@ -20,7 +20,7 @@ const standalone = (): boolean =>
   window.matchMedia('(display-mode: standalone)').matches;
 
 /** iPads call themselves Macs, but no Mac has a touch screen. */
-const isIos = (): boolean =>
+export const isIos = (): boolean =>
   /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** Hands over to the waiting version and reloads. False if it did not take over in time. */

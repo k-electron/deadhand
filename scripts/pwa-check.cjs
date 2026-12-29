@@ -23,7 +23,7 @@ async function serve() {
   s.stop = () => server.close();
   return s;
 }
-const phone = { ...devices['Pixel 7'], deviceScaleFactor: 1 };
+const phone = { ...devices['Pixel 7 landscape'], deviceScaleFactor: 1 };
 const settled = (page) => page.waitForFunction(() => navigator.serviceWorker.controller && window.deadhand, null, { timeout: 15000 });
 /** Playwright does not wait for an async test inside waitForFunction. */
 const until = async (page, test, what) => {
@@ -205,7 +205,7 @@ async function progress(browser) {
   const site = await serve();
   const save = JSON.parse(fs.readFileSync(path.join(__dirname, '../tests/fixtures/v2-save.json'), 'utf8'));
   const open = async (setup) => {
-    const ctx = await browser.newContext({ ...devices['iPhone 15'], defaultBrowserType: undefined, deviceScaleFactor: 1, permissions: ['clipboard-read', 'clipboard-write'] });
+    const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'], defaultBrowserType: undefined, deviceScaleFactor: 1, permissions: ['clipboard-read', 'clipboard-write'] });
     if (setup) await ctx.addInitScript(([s]) => {
       if (localStorage.getItem('deadhand.meta')) return;
       for (const [k, v] of Object.entries(s)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));

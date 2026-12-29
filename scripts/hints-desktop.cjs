@@ -90,7 +90,24 @@ async function route(browser, base, saved, name) {
     stops.push({ label, ...state, png: png.toString('base64') });
     await page.evaluate(() => { window.nodraw = true; });
   };
+  /** A new screen is drawn, and takes presses, in its own time: wait until a press there would land on it. */
+  const ready = async (selector) => {
+    for (let i = 0; i < 100; i++) {
+      const lands = await page.evaluate((s) => {
+        const layers = document.querySelectorAll('.deadhand > .layer');
+        const el = layers[layers.length - 1]?.querySelector(s);
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }, selector);
+      if (lands) return;
+      await run(100);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    throw new Error(`a press never lands on ${selector}`);
+  };
   const click = async (selector) => {
+    await ready(selector);
     const at = await page.evaluate((s) => {
       const layers = document.querySelectorAll('.deadhand > .layer');
       const el = layers[layers.length - 1].querySelector(s);

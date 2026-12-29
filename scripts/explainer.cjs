@@ -1,6 +1,6 @@
 // The explainer through real input: mouse, fingers and a stand-in pad. Words explain; they never take, buy or play.
 // Usage: node scripts/explainer.cjs [url] [shotDir] [only]. Needs ?debug (added here), so a build works too.
-// `only` is one of: phone, landscape, desktop, phone-screens, desktop-screens, screens.
+// `only` is one of: tablet, phone, desktop, phone-screens, desktop-screens, screens.
 const { chromium } = require('playwright');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
@@ -172,7 +172,9 @@ async function fingers(browser, name, viewport) {
     await show(screen);
     await tap(viewport.width - 3, 3);
     const spot = await word(`${list} .offer-text`, 'mult');
-    if (spot) {
+    // Unless another word stands right there, one line up.
+    const taken = spot && await s.page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-term]')?.dataset.term ?? 'mult', { x: spot.x, y: spot.top - 9 }) !== 'mult';
+    if (spot && !taken) {
       await tap(spot.x, spot.top - 9);
       check((await state()) === before, at(`${screen}: a tap just above "mult" takes nothing`));
       check((await note()).includes('Mult'), at(`${screen}: a tap just above "mult" explains it, got "${await note()}"`));
@@ -763,11 +765,11 @@ async function guarded(browser, name, viewport) {
 (async () => {
   const browser = await chromium.launch();
   const runs = {
-    'phone-screens': () => screens(browser, 'phone-screens', { width: 390, height: 844 }, true),
+    'phone-screens': () => screens(browser, 'phone-screens', { width: 844, height: 390 }, true),
     'desktop-screens': () => screens(browser, 'desktop-screens', { width: 1280, height: 720 }, false),
-    'taps-screens': () => guarded(browser, 'taps', { width: 390, height: 844 }),
-    phone: () => fingers(browser, 'phone', { width: 390, height: 844 }),
-    landscape: () => fingers(browser, 'landscape', { width: 844, height: 390 }),
+    'taps-screens': () => guarded(browser, 'taps', { width: 844, height: 390 }),
+    tablet: () => fingers(browser, 'tablet', { width: 1133, height: 744 }),
+    phone: () => fingers(browser, 'phone', { width: 844, height: 390 }),
     desktop: () => desktop(browser),
   };
   for (const [name, run] of Object.entries(runs)) {

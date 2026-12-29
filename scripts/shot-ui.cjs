@@ -10,7 +10,7 @@ const OUT = path.join(__dirname, '..', '.playtest', 'ui');
 const filter = process.argv[2] || '';
 
 const DESKTOP = { name: '1280x720', viewport: { width: 1280, height: 720 } };
-const PHONE = { name: '390x844', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, touch: true };
+const PHONE = { name: '1133x744', viewport: { width: 1133, height: 744 }, hasTouch: true, isMobile: true, touch: true };
 const LANDSCAPE = { name: '844x390', viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, touch: true };
 
 const SCREENS = ['title', 'setup', 'perks', 'codex', 'map', 'reward', 'shop', 'rest', 'event', 'end', 'won', 'settings', 'pause', 'pick', 'deck', 'menu'];

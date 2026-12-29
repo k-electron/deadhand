@@ -404,7 +404,7 @@ const RUNS = {
   // Does everything badly: will not stop, stands in the charge, walks the wrong way, and dashes too soon, too late,
   // with the thumb up and against a wall.
   async clumsy(browser) {
-    const t = await open(browser, { name: 'clumsy', width: 390, height: 844, input: 'touch' });
+    const t = await open(browser, { name: 'clumsy', width: 844, height: 390, input: 'touch' });
     await t.start();
     const say = async () => {
       const s = await t.state();
@@ -476,11 +476,11 @@ const RUNS = {
     await t.shot('5-reward');
     t.unread += reading(await t.page.locator('.lesson-sheet').innerText()) + HESITATES;
     // Tries a dotted word first: it explains itself and takes nothing.
-    await t.press('.lesson-sheet .offer [data-term]');
+    await t.press('.lesson-sheet .offer [data-term]:visible');
     await t.run(400);
     check((await t.state()).sheet === 'vice' && await t.page.locator('.tip').count() > 0, 'clumsy: a dotted word did not just explain itself');
     await t.shot('6-word');
-    await t.press('.lesson-sheet > p');
+    await t.press('.lesson-sheet > p:visible');
     await t.press('.lesson-sheet button:has-text("Take it")');
     await t.run(400);
     await say();
@@ -523,14 +523,14 @@ const RUNS = {
     await t.shot('z-title-after');
     await t.done();
   },
-  async portrait(browser) {
-    const t = await open(browser, { name: 'portrait', width: 390, height: 844, input: 'touch' });
+  async tablet(browser) {
+    const t = await open(browser, { name: 'tablet', width: 1133, height: 744, input: 'touch' });
     await t.shot('0-title');
     await playThrough(t);
-    console.log(`portrait: ${took(t)}`);
+    console.log(`tablet: ${took(t)}`);
     await t.press('.lesson-sheet button:has-text("Play for real")');
     await t.run(400);
-    check((await t.state()).screen === 'setup', 'portrait: play for real did not open the choice of a run');
+    check((await t.state()).screen === 'setup', 'tablet: play for real did not open the choice of a run');
     await t.done();
   },
   async landscape(browser) {
@@ -548,7 +548,7 @@ const RUNS = {
     await t.done();
   },
   async idle(browser) {
-    const t = await open(browser, { name: 'idle', width: 390, height: 844, input: 'touch' });
+    const t = await open(browser, { name: 'idle', width: 844, height: 390, input: 'touch' });
     await t.start();
     await t.run(22000);
     const s = await t.state();
@@ -628,7 +628,7 @@ const RUNS = {
   },
   async leaver(browser) {
     // A run is left in a fight, then the tutorial is opened over it, left half way, and reloaded in the middle.
-    const first = await open(browser, { name: 'leaver-seed', width: 390, height: 844, input: 'touch' });
+    const first = await open(browser, { name: 'leaver-seed', width: 844, height: 390, input: 'touch' });
     await first.page.evaluate(() => {
       const g = window.deadhand;
       g.startRun({ character: 'gunslinger', stake: 0, seed: 'kept' });
@@ -637,7 +637,7 @@ const RUNS = {
     await first.run(1500);
     const storage = await first.page.evaluate(() => ({ ...localStorage }));
     await first.done();
-    const t = await open(browser, { name: 'leaver', width: 390, height: 844, input: 'touch', storage });
+    const t = await open(browser, { name: 'leaver', width: 844, height: 390, input: 'touch', storage });
     await t.shot('0-title');
     const before = await saved(t.page);
     await t.start();

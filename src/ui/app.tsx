@@ -26,6 +26,7 @@ import { Reward } from './screens/reward';
 import { Setup } from './screens/setup';
 import { Shop } from './screens/shop';
 import { Title } from './screens/title';
+import { tall, Turn } from './turn';
 import { Unlocks } from './unlocks';
 import { PracticePause, PracticeSheet } from './tutorial/layer';
 import { Button, ModalExtra } from './widgets';
@@ -266,10 +267,11 @@ export function App() {
   return (
     <div class={root.filter(Boolean).join(' ')}>
       {layers.map((l, i) => (
-        <div key={l.key} class="layer" inert={i < layers.length - 1}>{l.node}</div>
+        <div key={l.key} class="layer" inert={i < layers.length - 1 || tall.value}>{l.node}</div>
       ))}
       <Descriptions />
       <Unlocks />
+      <Turn />
       {pad && menu && <p class="pad-hint" aria-hidden="true"><kbd>{padName(0, padStyle.value)}</kbd> Select <kbd>{padName(1, padStyle.value)}</kbd> Back</p>}
     </div>
   );

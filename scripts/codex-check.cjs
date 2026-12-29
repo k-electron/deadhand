@@ -214,7 +214,7 @@ async function overReward(browser) {
 
 async function walk(browser, codex, how) {
   const touch = how.startsWith('touch');
-  const size = how === 'touch upright' ? { width: 390, height: 844 } : how === 'touch sideways' ? { width: 844, height: 390 } : { width: 1280, height: 720 };
+  const size = how === 'touch tablet' ? { width: 1133, height: 744 } : how === 'touch sideways' ? { width: 844, height: 390 } : { width: 1280, height: 720 };
   const page = await open(browser, saves(codex).act2, { ...size, touch, pad: how === 'pad' });
   const at = () => page.evaluate(() => {
     const e = document.activeElement;
@@ -328,7 +328,7 @@ async function walk(browser, codex, how) {
   const browser = await chromium.launch();
   try {
     if (only !== 'input') await spoilers(browser, codex);
-    if (only !== 'spoilers') for (const how of ['keyboard', 'pad', 'touch upright', 'touch sideways']) if (!one || how === one) await walk(browser, codex, how);
+    if (only !== 'spoilers') for (const how of ['keyboard', 'pad', 'touch tablet', 'touch sideways']) if (!one || how === one) await walk(browser, codex, how);
     if (only !== 'spoilers' && (!one || one === 'reward')) await overReward(browser);
   } finally {
     await browser.close();

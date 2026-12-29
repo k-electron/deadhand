@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const [, , base, out, persona = 'competent', size = '390x844', gameSeconds = '240', wallSeconds = '600'] = process.argv;
+const [, , base, out, persona = 'competent', size = '844x390', gameSeconds = '240', wallSeconds = '600'] = process.argv;
 const [W, H] = size.split('x').map(Number);
 const touch = !(W >= 1000 && H >= 600);
 const P = {

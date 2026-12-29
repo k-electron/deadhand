@@ -289,50 +289,6 @@
   .deadhand:not(.touch) .hand-column { flex: none; }
   .deadhand:not(.touch) .actions { grid-template-columns: repeat(3, auto); width: auto; align-self: center; }
 }
-
-@media (max-width: 700px) and (orientation: portrait) {
-  /* One row of cards, then one row of thumb buttons: the table stays visible above them. Eight cards fill the row from
-     edge to edge, so the cards and the buttons under them start and end together. */
-  .deadhand.touch .hud { --hand-cw: clamp(50px, (100vw - 2 * var(--edge) - var(--safe-l) - var(--safe-r)) / 8, 56px); --hand-gap: 0px; --act-h: 64px; --pile-cw: 32px; --pile-w: 48px; }
-  /* The wider of these screens too: the middle goes under the meters, or the lesson's buttons break in two. */
-  .deadhand.touch .hud .hud-top { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
-  .deadhand.touch .hud-top > .purse { grid-column: 2; grid-row: 1; flex-direction: column-reverse; align-items: flex-end; }
-  .deadhand.touch .hud-centre { grid-column: 1 / -1; grid-row: 2; width: 100%; }
-  .deadhand.touch .hud-bottom { gap: 5px; }
-  .deadhand.touch .table-row { display: grid; grid-template-columns: var(--pile-w) minmax(0, 1fr); grid-template-areas: 'hand hand' 'pile actions'; gap: 8px 6px; }
-  .deadhand.touch .hand-column { grid-area: hand; }
-  /* The pile is as tall as a button: its stack starts at their top and its label ends at their foot. */
-  .deadhand.touch .draw-pile { grid-area: pile; justify-content: space-between; gap: 0; height: var(--act-h); }
-  .deadhand.touch .pile { padding-top: 3px; }
-  .deadhand.touch .pile .face { box-shadow: inset 0 0 0 3px var(--bone), inset 0 0 0 5px var(--ink), 2px -2px 0 var(--ink), 2px -2px 0 1px var(--bone-dim); }
-  .deadhand.touch .pile > b { font-size: 16px; }
-  .deadhand.touch .draw-pile > span { min-height: 2em; padding: 0; line-height: 1; }
-  .deadhand.touch .actions { grid-area: actions; position: static; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: var(--act-h); gap: 7px; width: 100%; }
-  .deadhand.touch .act.best { grid-area: 1 / 1; }
-  .deadhand.touch .act.discard { grid-area: 1 / 2; }
-  .deadhand.touch .act.play { grid-area: 1 / 3; }
-  .deadhand.touch .act.dash { grid-area: 1 / 4; }
-  .deadhand.touch .stick-zone { --rest: 248px; top: 190px; }
-  .deadhand.touch.thumb-left .table-row { grid-template-columns: minmax(0, 1fr) var(--pile-w); grid-template-areas: 'hand hand' 'actions pile'; }
-  .deadhand.touch.thumb-left .act.dash { grid-area: 1 / 1; }
-  .deadhand.touch.thumb-left .act.play { grid-area: 1 / 2; }
-  .deadhand.touch.thumb-left .act.discard { grid-area: 1 / 3; }
-  .deadhand.touch.thumb-left .act.best { grid-area: 1 / 4; }
-}
-
-/* Nine cards across a narrow phone would be under a fingertip each: deal them in two overlapping rows. */
-@media (max-width: 400px) and (orientation: portrait) {
-  .deadhand.touch .hud { --edge: 8px; }
-  .deadhand.touch .hand.crowded { display: grid; grid-template-columns: repeat(5, var(--hand-cw)); justify-content: space-between; align-items: start; gap: 0; }
-  /* The strip may run under the purse, which ends above it, sooner than break six vices five and one. */
-  .deadhand.touch .vice-strip { width: max-content; }
-  .deadhand.touch .hand.crowded .hand-card:nth-child(n+6) { margin-top: -18px; z-index: 1; }
-  .deadhand.touch .hand.crowded .hand-card.on { translate: 0 -8px; }
-}
-/* Where there is height for it, the resting stick stands clear of the second row too. */
-@media (max-width: 400px) and (min-height: 660px) and (orientation: portrait) {
-  .deadhand.touch .hud:has(.hand.crowded) .stick-zone { --rest: 300px; }
-}
 @media (max-height: 560px) {
   .deadhand.touch .hand.crowded { gap: 0; }
 }
@@ -342,11 +298,6 @@
   .deadhand.touch .hud-top { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
   .deadhand.touch .hud-top > .purse { grid-column: 3; flex-direction: row; align-items: center; }
   .deadhand.touch .hud-centre { grid-column: 2; grid-row: 1; width: min(440px, 40vw); }
-}
-
-/* The narrowest phones: eight cards need every pixel to stay a fingertip wide. */
-@media (max-width: 370px) and (orientation: portrait) {
-  .deadhand.touch .hud { --edge: 4px; }
 }
 
 /* With a boss up, the middle of the top row takes only what the meters and the purse leave, mouse or finger, so its

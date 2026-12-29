@@ -45,7 +45,7 @@ const { spawn } = require('node:child_process');
     return { ...(await page.evaluate(() => window.sound())), peak };
   };
 
-  const phone = await open({ ...devices['Pixel 7'], deviceScaleFactor: 1 });
+  const phone = await open({ ...devices['Pixel 7 landscape'], deviceScaleFactor: 1 });
   const tap = () => phone.touchscreen.tap(8, 8);
   await tap();
   let s = await listen(phone);

@@ -11,8 +11,8 @@ url.searchParams.set('debug', '1');
 const mode = process.argv[4] || 'kbm';
 const whole = mode.startsWith('act');
 const touch = mode.startsWith('touch') || whole;
-const viewport = mode === 'touch-p' || mode === 'act-p' ? { width: 390, height: 844 } : mode === 'touch-l' || mode === 'act-l' ? { width: 844, height: 390 }
-  : mode === 'act-s' ? { width: 360, height: 640 } : { width: 1280, height: 720 };
+const viewport = mode === 'touch-p' || mode === 'act-p' ? { width: 1133, height: 744 } : mode === 'touch-l' || mode === 'act-l' ? { width: 844, height: 390 }
+  : mode === 'act-s' ? { width: 640, height: 360 } : { width: 1280, height: 720 };
 const seed = process.argv[5] || '';
 const LIMIT_MS = (whole ? 25 : 6) * 60 * 1000;
 

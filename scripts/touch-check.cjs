@@ -9,8 +9,8 @@ url.searchParams.set('debug', '1');
 const only = process.argv[3];
 
 const PHONES = {
-  portrait: { viewport: { width: 393, height: 852 }, insets: { top: 59, bottom: 34 } },
-  landscape: { viewport: { width: 852, height: 393 }, insets: { left: 59, right: 59, bottom: 21 } },
+  tablet: { viewport: { width: 1133, height: 744 }, insets: { top: 24, bottom: 20 } },
+  phone: { viewport: { width: 852, height: 393 }, insets: { left: 59, right: 59, bottom: 21 } },
 };
 const LAPTOP = { viewport: { width: 1280, height: 720 }, insets: {}, laptop: true };
 
@@ -310,6 +310,26 @@ const CASES = {
     const { width, height } = s.viewport;
     await s.page.setViewportSize({ width: height, height: width });
     await s.frames(10);
+    if (width > height) {
+      // Held upright: covered and paused, and the finger still down drives nothing.
+      want(await s.page.locator('.turn').isVisible(), 'held upright, it is not asked to turn');
+      want((await s.state()).paused, 'the fight ran on behind the turn screen');
+      const spot = () => s.page.evaluate(() => { const { x, y } = window.deadhand.world.player; return `${x},${y}`; });
+      const before = await spot();
+      await s.finger.move(1, { x: height * 0.5, y: width * 0.5 });
+      await s.frames(10);
+      want((await spot()) === before, 'moving behind the turn screen');
+      await s.finger.up(1);
+      await s.page.setViewportSize(s.viewport);
+      await s.frames(10);
+      want(!(await s.page.locator('.turn').count()), 'still asked to turn once turned');
+      want((await s.state()).paused, 'the fight started by itself after turning');
+      await s.page.getByRole('button', { name: 'Resume' }).tap();
+      await s.frames(5);
+      await drive(s);
+      await s.finger.up(1);
+      return;
+    }
     const land = { x: Math.round(height * 0.2), y: Math.round(width * 0.5) };
     // The same finger, now somewhere else on a turned screen: it must not be read against the old anchor.
     await s.finger.move(1, land);
