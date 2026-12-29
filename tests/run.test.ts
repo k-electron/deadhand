@@ -235,10 +235,13 @@ describe('events', () => {
         if (kind === 'vice') return viceById(id)!.name;
         return kind === 'foil' ? foilName(id as never) : EVENTS.find((e) => e.id === id)!.title;
       });
+      // A card's name may be written small; anyone else's is a title ("The needle waits" is only a needle).
+      const never = [/unlock/i, ...names.map((name) => new RegExp(`\\b${name}\\b`, /^(Glass|Ghost)$/.test(name) ? 'i' : ''))];
+      const said = new Set<string>();
       const clean = (text: string, where: string): void => {
-        // A card's name may be written small; anyone else's is a title ("The needle waits" is only a needle).
-        for (const name of names) expect(text, where).not.toMatch(new RegExp(`\\b${name}\\b`, /^(Glass|Ghost)$/.test(name) ? 'i' : ''));
-        expect(text, where).not.toMatch(/unlock/i);
+        if (said.has(text)) return;
+        said.add(text);
+        expect(never.filter((x) => x.test(text)), `${where}: ${text}`).toEqual([]);
       };
       for (const def of EVENTS) {
         const fresh = (seed: string): RunState => {
@@ -258,7 +261,7 @@ describe('events', () => {
             clean(out.text, where);
             if (foil) expect(out.pick, where).toEqual({ action: 'foil', foil: foil[2], count: foil[1] === 'one card' ? 1 : 2 });
             else expect(out.pick?.foil, where).toBeUndefined();
-            for (const c of run.deck) expect(locked, where).not.toContain(`foil:${c.foil}`);
+            expect(run.deck.filter((c) => locked.includes(`foil:${c.foil}`)), where).toEqual([]);
             for (const v of run.vices) expect(locked, where).not.toContain(`vice:${v.id}`);
           }
         }

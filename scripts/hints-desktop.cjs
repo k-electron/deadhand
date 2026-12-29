@@ -9,6 +9,8 @@ const [, , before, after, out, only] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 const TOLD = ['blood', 'vices', 'trick', 'markers', 'aces', 'sidegrade', 'contracts', 'stake'];
 const WHO = {
+  // Cards left as dealt: a build that sorts them must then play like one that cannot.
+  unsorted: { 'deadhand.settings': JSON.stringify({ autoSort: 'off' }), 'deadhand.meta': JSON.stringify({ version: 3, runs: 5, tutorialDone: true }), 'deadhand.learned': JSON.stringify(TOLD) },
   returning: { 'deadhand.meta': JSON.stringify({ version: 3, runs: 5, tutorialDone: true }), 'deadhand.learned': JSON.stringify(TOLD) },
   'new-off': { 'deadhand.hints': JSON.stringify({ on: false }) },
   'new-on': {},
