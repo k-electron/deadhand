@@ -94,12 +94,14 @@ sidearm, deck, side-grade, drink, grip and vice (`--mode check`, `balance`, `gun
 
 "Learn to play" on the title runs a real fight on a throwaway run. The sim is untouched: the table is rigged from outside.
 
-- `src/tutorial/table.ts` makes the world (`newRun` with an empty career, no waves, no obstacles) and holds the verbs that rig it: order the deck, stand targets, hang shots. Cards are never put into the hand: `queue` makes them the next drawn, so they arrive by walking and the count of cards left stays true.
-- `src/tutorial/lesson.ts` is the list of steps (`STEPS`). For each: `enter` sets the table, `supply` puts back what was spent, `passed` says when it was done, `choose` picks the line and what to outline, and a passed step shows its `<step>-done` line before the next begins. Pure, so `tests/tutorial.test.ts` plays it.
+- `src/tutorial/table.ts` makes the world (`newRun` with an empty career, no waves, no obstacles, an empty hand) and holds the verbs that rig it: order the deck, stand targets, hang shots. Cards are never put into the hand: they are dealt and drawn with the game's own `drawCards`, and `queue` makes the ones a step needs the next in line, so the count of cards left stays true. Targets arrive with the normal spawn fade and leave with the normal kill burst.
+- `src/tutorial/lesson.ts` is the list of steps (`STEPS`: walk, gun, pair, draw, vice, dash, swap, flush, end). For each: `enter` sets the table, `supply` puts back what was spent, `passed` says when it was done, `choose` picks the line and what to outline. Pure, so `tests/tutorial.test.ts` plays it.
+- What it tells the screen (`View`): `line` is what to do; `result` is what the last step showed, alone for a beat and then kept until read and the next step begun; `aside` is a hurt line, which never replaces the instruction; `shown` lists the HUD parts brought in so far. What has not been brought in does nothing even by key: no dash charges or discards, and no cards before the deal.
+- Lines that no act of the player's answers stay for a slow reader's time (`HOLD`); the test checks those constants against the words of every device.
 - `src/ui/tutorial/words.ts` has the words per device; `teach.ts` says which Act 1 hints a passed step makes unnecessary; `layer.tsx` draws the bar, the ring, the reward and last card, and the pause sheet. The words are shown by `FightHints`, given a `script`.
 - The controller holds it in `practice`. It never saves, books or judges anything while that is set, and leaving drops the run. The only things written are the ids of what was taught (`deadhand.learned`).
 
-To change a step, edit its four cases in `lesson.ts` and its lines in `words.ts`; a new step also needs a row in `TAUGHT` and in the test's `DO`. Then run `node scripts/tutorial.cjs <url>` and look at the pictures.
+To change a step, edit its cases in `lesson.ts` and its lines in `words.ts`; a new step also needs a row in `TAUGHT` and in the test's `DO`. Then run `node scripts/tutorial.cjs <url>` and look at the pictures.
 
 ## Renderer / audio / UI interfaces
 Defined in `src/game/contracts.ts`.
