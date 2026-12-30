@@ -486,7 +486,10 @@
 .deadhand .choice em { font-size: 13px; font-weight: 700; color: var(--red-hi); }
 .deadhand .choice[aria-disabled] { background: var(--ink-2); color: var(--bone-dim); border-color: var(--ink-3); box-shadow: none; cursor: not-allowed; }
 /* A rest room's four, from act 2, go two by two where there is the width: in one column they run off a short screen. */
-@media (min-width: 600px) { .deadhand .screen-rest .choices:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } }
+@media (min-width: 600px) {
+  .deadhand .screen-rest .choices:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; }
+  .deadhand .screen-rest .choices:has(> :nth-child(4)) .choice { height: 100%; }
+}
 .deadhand .outcome { display: flex; flex-direction: column; align-items: center; gap: 20px; }
 .deadhand .outcome p { padding: 14px 24px; border-block: 3px double var(--gold); font-size: 18px; font-weight: 650; }
 
