@@ -62,12 +62,12 @@ export const bulletScale = (stake: number): number => 1 + SCALE.bulletPerStake *
 
 /** Boss hp is set per act rather than by depth; only stakes raise it. */
 export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number }> = {
-  dealer: { r: 46, hp: 17000, speed: 80 },
-  pilot: { r: 46, hp: 17000, speed: 70 },
+  dealer: { r: 46, hp: 8000, speed: 80 },
+  pilot: { r: 46, hp: 8000, speed: 70 },
   /** Per die. */
-  snakeEyes: { r: 40, hp: 48000, speed: 90 },
+  snakeEyes: { r: 40, hp: 43000, speed: 90 },
   /** One body where Snake Eyes has two. */
-  bookmaker: { r: 44, hp: 92000, speed: 95 },
+  bookmaker: { r: 44, hp: 83000, speed: 95 },
   house: { r: 64, hp: 168000, speed: 45 },
   founder: { r: 52, hp: 185000, speed: 60 },
 };
@@ -117,7 +117,7 @@ export const CREW = {
   chance: [0, 0.4, 0.65] as const,
   chips: [0, 8, 10] as const,
   /** A marked door's waves are bigger to begin with, and keep more of that. */
-  doorChips: [0, 16, 15] as const,
+  doorChips: [0, 16, 14] as const,
   jitter: 45,
   /** How far above or below the player a post reads well. */
   reach: 260,
@@ -197,6 +197,8 @@ export const DOOR = {
   /** How many rows up the size of a wave is read from, and how many waves there are. */
   budgetShift: 8,
   waves: 3,
+  /** By act: the share of that size a wave really is. Fewer bodies, so the elite and its staff can still be read. */
+  budget: [0.95, 0.8, 0.95] as const,
   /** Times the gold of a plain fight. */
   gold: 2,
 };
@@ -227,6 +229,10 @@ export const OBJECTIVES = {
   },
 };
 
+/** The bosses that press by their own numbers: every one but the Founder. */
+export type PressedKind = Exclude<BossKind, 'founder'>;
+interface Staff { every: number; send: readonly EnemyKind[] }
+
 export const BOSS = {
   introIdle: 1.2,
   /** Idle and recovery are multiplied by this in each successive phase. */
@@ -234,6 +240,58 @@ export const BOSS = {
   /** Per boss: the Dealer is the first one anybody meets, so it leaves long gaps between its deals. */
   idle: { dealer: 3, pilot: 3, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3, founder: 0.05 },
   recover: { dealer: 2.8, pilot: 2.8, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7, founder: 0.2 },
+  /**
+   * How each boss presses. `phases` are the shares of its health at which the second and third begin; by phase, `haste`
+   * multiplies its pauses (idle and recovery) and `speed` its shot. The
+   * Founder is not listed: he keeps `phaseHaste` and `founderPace`.
+   */
+  press: {
+    dealer: { phases: [0.75, 0.45], haste: [1, 0.55, 0.4], speed: [1, 1.2, 1.35] },
+    pilot: { phases: [0.75, 0.45], haste: [1, 0.55, 0.4], speed: [1, 1.2, 1.35] },
+    snakeEyes: { phases: [0.66, 0.33], haste: [1, 0.85, 0.6], speed: [1, 1.15, 1.2] },
+    bookmaker: { phases: [0.66, 0.33], haste: [1, 0.85, 0.7], speed: [1, 1.15, 1.2] },
+    house: { phases: [0.66, 0.33], haste: [1, 0.75, 0.6], speed: [1, 1.12, 1.22] },
+  },
+  /**
+   * Who each boss sends for, by phase, every `every` world seconds, while fewer than that many are still standing.
+   * The Founder is not listed: he keeps `addEvery` and `addCount`.
+   */
+  staff: {
+    dealer: [
+      { every: 90, send: ['chip'] },
+      { every: 5, send: ['die', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip'] },
+      { every: 4.5, send: ['die', 'die', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip'] },
+    ],
+    pilot: [
+      { every: 90, send: ['chip'] },
+      { every: 5, send: ['die', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip'] },
+      { every: 4.5, send: ['die', 'die', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip', 'chip'] },
+    ],
+    snakeEyes: [
+      { every: 8, send: ['die', 'chip', 'chip', 'chip'] },
+      { every: 7, send: ['die', 'chip', 'chip', 'chip', 'chip', 'chip'] },
+      { every: 7, send: ['die', 'die', 'chip', 'chip', 'chip'] },
+    ],
+    bookmaker: [
+      { every: 8, send: ['die', 'chip', 'chip', 'chip'] },
+      { every: 7, send: ['die', 'chip', 'chip', 'chip', 'chip', 'chip'] },
+      { every: 7, send: ['die', 'die', 'chip', 'chip', 'chip', 'chip'] },
+    ],
+    house: [
+      { every: 8, send: ['die', 'chip', 'chip', 'chip'] },
+      { every: 8, send: ['die', 'chip', 'chip', 'chip'] },
+      { every: 8, send: ['die', 'die', 'chip', 'chip', 'chip'] },
+    ],
+  } satisfies Record<PressedKind, readonly Staff[]> as Record<PressedKind, readonly Staff[]>,
+  /**
+   * The second hand: from the phase that has one, every `every` world seconds (0 is none) a small aimed fan is flicked
+   * over whatever else the boss is doing, `warn` seconds after its lines are drawn.
+   */
+  flick: {
+    dealer: [0, 0, 4], pilot: [0, 0, 4], snakeEyes: [0, 0, 3.5], bookmaker: [0, 0, 4], house: [0, 5, 3.5],
+  } satisfies Record<PressedKind, readonly number[]> as Record<PressedKind, readonly number[]>,
+  /** The flicked fan itself. The aim holds still for the last `lock` seconds of the warning. */
+  second: { warn: 0.8, lock: 0.3, cards: 3, step: 0.14, speed: 230, clear: 150 },
   /** Speed of the first boss's shot, in place of the floor's tempo. */
   dealerTempo: 0.85,
   /** And the last boss's patterns are this much faster than their own numbers say. */
@@ -258,14 +316,14 @@ export const BOSS = {
   addCount: [1, 4, 4],
   /** The Founder's second, overlapping ring: seconds between them by phase (0 is none), then how it flies. */
   overlap: { every: [4, 2, 1.1] as const, hang: 0.7, speed: 240 },
-  /** Health the first boss hands back each time it changes its game: it forgives a mistake or two. */
-  dealerHeal: 6,
+  /** Health the first boss hands back each time it changes its game: it forgives a mistake. */
+  dealerHeal: 1,
   rule: { duration: 10, cooldown: 9 },
   /** The Pilot (act 1) and the Bookmaker (act 2), second bosses for those acts. */
   alternates: true,
   /** Share of runs that meet the second boss of an act. */
   alternate: { chance: 0.5 },
-  snake: { signatureChance: 0.18, signatureEvery: 5, secondPhase: 0.5, enrageHaste: 0.6 },
+  snake: { signatureChance: 0.18, signatureEvery: 5, secondPhase: 0.5 },
 };
 
 export const WAVES = {

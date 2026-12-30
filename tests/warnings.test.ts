@@ -10,6 +10,7 @@ import { loadMeta } from '../src/run/save';
 import { newRun } from '../src/run/run';
 import { bossFor } from '../src/sim/bosses';
 import { api, createWorld, step } from '../src/sim/combat';
+import { BOSS } from '../src/sim/enemyConfig';
 import type { BossKind, Bullet, Enemy, EnemyKind, FrameInput, RunState, Vec, World } from '../src/shared/types';
 
 const DT = 1 / 60;
@@ -38,10 +39,10 @@ const near = (a: number, b: number, tol = 0.02): boolean => Math.abs(wrap(a - b)
 const SHOT_TINTS: readonly number[] = [C.red, C.redLight, C.gold];
 
 /** Bearings marked out from a point: strokes that lie along the line from it. */
-function marked(warning: readonly Stamp[], from: Vec): number[] {
+function marked(warning: readonly Stamp[], from: Vec, tints: readonly number[] = SHOT_TINTS): number[] {
   const out: number[] = [];
   for (const s of warning) {
-    if (s.key !== 'px.white' || !SHOT_TINTS.includes(s.tint)) continue;
+    if (s.key !== 'px.white' || !tints.includes(s.tint)) continue;
     const dx = s.x - from.x, dy = s.y - from.y;
     const along = dx * Math.cos(s.angle) + dy * Math.sin(s.angle);
     const off = Math.abs(dx * Math.sin(s.angle) - dy * Math.cos(s.angle));
@@ -323,9 +324,43 @@ describe('boss warnings match the attacks', () => {
   const fights = new Map<string, Attack[]>();
   const fought = (kind: BossKind): Attack[] => {
     let list = fights.get(kind);
-    if (!list) fights.set(kind, (list = ([0, 1, 2] as const).flatMap((phase) => attacks(kind, phase, phase))));
+    if (list) return list;
+    // The second hand is thrown over these and has lines of its own, checked below.
+    const flick = BOSS.flick as Record<string, readonly number[]>;
+    const was = { ...flick };
+    for (const k of Object.keys(flick)) flick[k] = [0, 0, 0];
+    fights.set(kind, (list = ([0, 1, 2] as const).flatMap((phase) => attacks(kind, phase, phase))));
+    Object.assign(flick, was);
     return list;
   };
+
+  it.each(['dealer', 'pilot', 'bookmaker', 'house'] as const)('the second hand of %s goes down the lines drawn for it', (kind) => {
+    const w = bossWorld(kind, 0);
+    const shots = watchShots();
+    const view = new Telegraphs(atlas);
+    let thrown = 0;
+    for (let f = 0; f < 60 * 30; f++) {
+      for (const e of w.enemies) if (!e.boss) e.dead = true;
+      const boss = w.enemies.find((e) => e.boss);
+      if (boss) boss.hp = boss.maxHp * 0.25;
+      hold(w, SPOTS[0]!);
+      const before = shots.length;
+      const due = boss?.data.flick ?? 0;
+      // Its lines turn pale once they stop following.
+      const drawn = due > 0 ? (view.update(w), marked(read(view), boss!, [C.red, C.redLight, C.bone])) : [];
+      w.events.length = 0;
+      step(w, idle(w), DT);
+      // Walking up to the boss calls it off.
+      if (!(due > 0 && boss!.data.flick! <= 0) || Math.hypot(boss!.x - w.player.x, boss!.y - w.player.y) < BOSS.second.clear) continue;
+      const fan = [-1, 0, 1].map((i) => boss!.data.aim! + i * BOSS.second.step);
+      for (const a of fan) {
+        expect(drawn.some((b) => near(a, b)), `${kind}: no line along a card`).toBe(true);
+        expect(shots.slice(before).some((s) => near(a, s.angle, 0.001)), `${kind}: no card along a line`).toBe(true);
+      }
+      thrown++;
+    }
+    expect(thrown).toBeGreaterThan(2);
+  });
   for (const [kind, names] of Object.entries(BOSSES) as [BossKind, string][]) {
     for (const name of names.split(' ')) {
       it(name, () => {

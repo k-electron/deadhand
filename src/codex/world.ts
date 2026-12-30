@@ -114,6 +114,7 @@ const MAP: Entry[] = [
   {
     id: 'boss', name: 'Boss', group: 'map', known: 'start', words: ['boss', 'bosses'],
     short: `A very strong enemy at the end of an act. Beating it heals up to ${BOSS_BREATHER} health.`,
+    long: 'As its health drops it gets quicker and calls in more [staff]. Later on it also flicks a second small fan over its other attacks. Those aim lines turn pale once they stop following you.',
   },
   {
     id: 'marked-door', name: 'Marked door (red A)', group: 'map', known: 'met', shroud: 'Something that can show up on the map.', words: ['marked door'],
