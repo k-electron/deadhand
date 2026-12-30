@@ -3,7 +3,7 @@ import type { GameEvent, Enemy, World } from '../shared/types';
 import { SHOTS, angleTo, lead, patternName, target, wallSide, type Side } from '../sim/bosses';
 import { obstacleAt } from '../sim/collide';
 import { POTSHOT, WAKE } from '../sim/enemies';
-import { AI, BEYOND, OBJECTIVES } from '../sim/enemyConfig';
+import { AI, BEYOND, BOSS, OBJECTIVES } from '../sim/enemyConfig';
 import type { Atlas } from './art/atlas';
 import { C } from './palette';
 import { Stamps } from './views';
@@ -576,6 +576,16 @@ export class Telegraphs {
     }
   }
 
+  /** A boss's second hand: thin aim lines over whatever else it is doing, turning white as they stop following. */
+  private flick(e: Enemy): void {
+    const t = BOSS.second;
+    const p = clamp01(1 - e.data.flick! / t.warn);
+    const locked = e.data.flick! <= t.lock;
+    for (let i = 0; i < t.cards; i++) {
+      this.ray(e.x, e.y, e.data.aim! + (i - (t.cards - 1) / 2) * t.step, e.r, 320, p, locked ? C.bone : C.red);
+    }
+  }
+
   /** Whether a volleyed pattern still has one to throw. */
   private pending(e: Enemy, count: number): boolean {
     return e.state === 'windup' || (e.state === 'fire' && (e.data.step ?? 0) < count);
@@ -640,6 +650,7 @@ export class Telegraphs {
       else if (pattern === 'bookmaker:heats' && this.pending(e, 3)) this.heats(e, w, prog);
       if (pattern === 'house:wall' && e.state === 'fire' && (e.data.step ?? 0) < 3) this.edge(e.data.side as Side, w, 1);
       if (e.state === 'fire' && (pattern === 'house:grid' || pattern === 'founder:interest')) this.hung(e, w, pattern);
+      if (e.boss && e.data.flick! > 0) this.flick(e);
       if (e.state === 'windup') this.windup(e, w, prog);
       // The step between the warning and the first volley.
       else if (e.boss && e.state === 'fire' && e.data.clock === 0) this.bossWindup(e, w, 1);

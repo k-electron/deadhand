@@ -68,6 +68,14 @@ Bosses: act 1 **The Dealer** (deals fans and rings of cards), act 2 **Snake Eyes
 choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned"). Acts 1 and 2
 each have a second boss, **The Pilot** (walls of current) and **The Bookmaker** (lanes), picked by the seed.
 
+**How a boss presses** (every boss but the Founder, who has his own tricks; numbers in `BOSS`). Phase 1 is one pattern at
+a time with long breaths. In later phases the pauses shorten (`press.haste`), the shot quickens (`press.speed`), and the
+boss calls in staff on a clock (`staff`): chips and a few dice, always clear of the player. In the last phase it also has
+a **second hand** (`flick`): a three-card fan thrown over whatever else it is doing. Thin aim lines show it 0.8s ahead
+and turn pale when they stop following, 0.3s before it leaves. The House uses it from phase 2. Phases begin at two thirds
+and one third of a boss's health; the act 1 bosses change sooner, at three quarters and under half, so that a fight
+which is soon over still has its hard part.
+
 **Crews.** From the third row of act 2, some waves are not drawn at random but sent as a crew (`src/sim/crews.ts`):
 named staff standing where they make one problem together, such as a shill and two collectors behind a bouncer, or a
 roulette on either hand with sharks between. About 4 waves in 10 in act 2 and 2 in 3 in act 3, never the same crew
@@ -80,15 +88,17 @@ guard each time it slips away, and from its third row every wave of a Debt after
 
 ## Pacing
 - The first act ramps from two gentle waves to four full ones. No hidden difficulty: enemies never scale with how well you play.
-- The first act's boss hands health back each time it changes game.
+- The first act's boss hands 1 health back each time it changes game.
 - A competent player should take about a minute over an act 1 boss, a minute and a half to two over act 2's, and two
-  to two and a half over the House. The first boss is long rather than dense, so a beginner has time to read it.
+  to two and a half over the House. The first boss opens slowly, so a beginner has time to read it, and fills up after.
+- The aim is for a boss to cost about as much health as that act's Ace room, or a little more.
 - A boss left alone for 150s world time starts piling on staff.
 
 ## Marked doors and last orders
 - Each act has up to two **marked doors**, one fight on the third row and one on the fifth, fixed by the seed and shown
   on the map as an ace beside the room. They are never forced: the room itself still gives the ordinary table. Behind
-  the door: faster staff from higher up, three waves each led by a marked elite. It pays a vice of your choice, double
+  the door: faster staff from higher up, three waves each led by a marked elite. The waves are a little smaller than the
+  height they come from would send (`DOOR.budget`, and fewer chips with a crew), so they can still be read. It pays a vice of your choice, double
   gold and the act's **Ace**. The dialog says plainly that it is far above the usual fight.
 - **Last orders:** after 195s of world time in one room, hands and vices hit 25% harder for each further second, and the
   table says so. It only shortens fights that had stalled. It depends on nothing but that room's clock, and it is off

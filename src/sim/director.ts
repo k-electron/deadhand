@@ -1,7 +1,7 @@
 import type { Affix, Enemy, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
 import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
-import { AFFIXES, AI, BOSS, BOSS_STATS, CREW, DOOR, ELITE_PAIRS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
+import { AFFIXES, AI, BOSS, BOSS_STATS, CREW, DOOR, ELITE_PAIRS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES, type PressedKind } from './enemyConfig';
 import { CREWS, type Crew } from './crews';
 import { bossFor, clamp, clearRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
@@ -181,6 +181,7 @@ function spawnWave(w: World, api: CombatApi): void {
   const depth = plainDepth(w) + (w.marked ? DOOR.budgetShift : 0);
   const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * depth) * WAVES.actBudget[w.run.act - 1]!;
   let budget = (WAVES.opening[depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
+  if (w.marked) budget *= DOOR.budget[w.run.act - 1]!;
   // The endless floors are hard enough on their own: their elite rooms stay as they were.
   const endless = w.run.beyond?.mode === 'endless';
   if (elite) budget *= WAVES.eliteBudget[endless ? 0 : w.run.act - 1]!;
@@ -386,6 +387,16 @@ function spawnBoss(w: World, api: CombatApi): void {
   w.events.push({ t: 'wave', wave: 1, waves: 1 });
 }
 
+/** Who the boss in the room sends for, and how often, in the phase it has reached. `own`: from `BOSS.staff`. */
+function staffFor(w: World): { own: boolean; every: number; send: readonly EnemyKind[] } {
+  const bosses = w.enemies.filter((e) => e.boss && !e.dead);
+  const own = BOSS.staff[bosses[0]!.kind as PressedKind];
+  if (own) return { own: true, ...own[Math.max(...bosses.map((e) => e.data.phase ?? 0))]! };
+  const act = w.run.act - 1;
+  const send = Array.from({ length: BOSS.addCount[act]! }, (_, i): EnemyKind => (act > 0 && i === 0 ? 'die' : 'chip'));
+  return { own: false, every: BOSS.addEvery[act]!, send };
+}
+
 function bossRoom(w: World, api: CombatApi, dt: number): boolean {
   if (!w.enemies.some((e) => e.boss && !e.dead)) {
     // The table folds: whatever staff is left walks out with the boss.
@@ -395,13 +406,15 @@ function bossRoom(w: World, api: CombatApi, dt: number): boolean {
   }
   lastOrders(w);
   w.director.t = (w.director.t ?? 0) + dt;
+  const staff = staffFor(w);
   const late = Math.max(0, Math.ceil((w.time - BOSS.patience) / BOSS.addEvery[w.run.act - 1]!));
-  const count = BOSS.addCount[w.run.act - 1]! + late;
-  if (w.director.t >= BOSS.addEvery[w.run.act - 1]!) {
+  if (w.director.t >= staff.every) {
     w.director.t = 0;
-    if (late > 0 || w.enemies.filter((e) => !e.boss && !e.dead).length < count) {
-      for (let i = 0; i < count; i++) spawnAdd(w, api, w.run.act > 1 && i === 0 ? 'die' : 'chip', 16);
-    }
+    // A call is sent only once some of the last have gone. A boss out of patience sends regardless, but one with
+    // staff of its own adds only the extra: a whole call on top of a whole call would bury the table.
+    const short = w.enemies.filter((e) => !e.boss && !e.dead).length < staff.send.length + late;
+    const count = short || (late > 0 && !staff.own) ? staff.send.length + late : late;
+    for (let i = 0; i < count; i++) spawnAdd(w, api, staff.send[i] ?? 'chip', 16);
   }
   return false;
 }

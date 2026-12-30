@@ -3,7 +3,7 @@
 import type { BossKind, Bullet, Enemy, HandType, HouseRule, Source, Suit, Vec, World, Affix, EnemyKind } from '../shared/types';
 import { chance, hashSeed, int, pick, range } from '../shared/rng';
 import type { CombatApi } from './api';
-import { AI, BEYOND, BOSS, BOSS_STATS, ENDLESS, SCALE, WAVES, bulletScale, tempo } from './enemyConfig';
+import { AI, BEYOND, BOSS, BOSS_STATS, ENDLESS, SCALE, WAVES, bulletScale, tempo, type PressedKind } from './enemyConfig';
 import { segmentDistSq } from './collide';
 
 const TAU = Math.PI * 2;
@@ -152,7 +152,9 @@ export function keepInside(w: World, e: Enemy, dt: number): boolean {
 }
 
 /** Bullet speed in this room; the first boss deals slower than the floor around it. */
-const bulletPace = (w: World): number => bulletScale(w.run.stake) * (w.kind === 'boss' && w.run.act === 1 ? BOSS.dealerTempo : tempo(w.depth));
+const bulletPace = (w: World): number => heat * bulletScale(w.run.stake) * (w.kind === 'boss' && w.run.act === 1 ? BOSS.dealerTempo : tempo(w.depth));
+/** A boss's own quickening, set only while it takes its turn (see updateBoss). */
+let heat = 1;
 
 export function shoot(w: World, api: CombatApi, x: number, y: number, angle: number, speed: number, kind: Bullet['kind'] = 'pellet', r = 7, life = 8): Bullet {
   return api.spawnBullet(w, { x, y, angle, speed: speed * bulletPace(w), kind, r, life, damage: 1 });
@@ -667,6 +669,37 @@ function overlap(c: Ctx): void {
   closingRing(w, api, e, range(w, 0, TAU), 'o');
 }
 
+/** Which boss's own numbers these are; the Founder has none. */
+const pressed = (e: Enemy): PressedKind | null => (e.kind in BOSS.press ? (e.kind as PressedKind) : null);
+const press = (e: Enemy): (typeof BOSS.press)[PressedKind] | undefined => BOSS.press[pressed(e)!];
+
+/**
+ * The second hand: a small fan at where the player is heading, on a clock of its own, over whatever else the boss is
+ * doing. Its bearing is drawn first and holds still at the end, so it is stepped out of like any other aimed shot.
+ */
+function second(c: Ctx): void {
+  const { w, api, e } = c;
+  const clock = BOSS.flick[pressed(e)!];
+  if (!clock) return;
+  const t = BOSS.second;
+  // Never thrown from on top of the player: walking up to the boss calls it off, lines and all.
+  const close = dist(e, w.player) < t.clear;
+  if (e.data.flick! > 0) {
+    if (close) e.data.flick = 0;
+    else {
+      if (e.data.flick! > t.lock) e.data.aim = angleTo(e, lead(w, e, t.speed, 0.6));
+      if ((e.data.flick = e.data.flick! - c.dt) <= 0) fan(w, api, e, e.data.aim!, t.cards, t.step, t.speed);
+    }
+    return;
+  }
+  const every = clock[phase(e)]!;
+  if (!every || (e.data.flickT = (e.data.flickT ?? every / 2) - c.dt) > 0 || close) return;
+  e.data.flickT = every;
+  e.data.flick = t.warn;
+  e.data.aim = angleTo(e, lead(w, e, t.speed, 0.6));
+  telegraph(w, e, 'flick');
+}
+
 /**
  * The man who built the place. Two hands sweep opposite ways, his interest closes round wherever you are, and his
  * gold shot keeps its own time: it is the one thing in the House that does not wait for you.
@@ -783,11 +816,10 @@ const partnerOf = (w: World, e: Enemy): Enemy | undefined => w.enemies.find((o) 
 function phaseFor(w: World, e: Enemy): number {
   const f = e.hp / e.maxHp;
   if (e.kind === 'snakeEyes') return !partnerOf(w, e) ? 2 : f < BOSS.snake.secondPhase ? 1 : 0;
-  return BOSS.phases.filter((t) => f <= t).length;
+  return (press(e)?.phases ?? BOSS.phases).filter((t) => f <= t).length;
 }
 
-const haste = (e: Enemy): number =>
-  e.kind === 'snakeEyes' && phase(e) === 2 ? BOSS.snake.enrageHaste : BOSS.phaseHaste[phase(e)]!;
+const haste = (e: Enemy): number => (press(e)?.haste ?? BOSS.phaseHaste)[phase(e)]!;
 
 function begin(c: Ctx, id: string): void {
   const { w, e } = c;
@@ -841,7 +873,13 @@ function drift(c: Ctx): void {
 }
 
 export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void {
-  const c: Ctx = { w, api, e, dt };
+  heat = press(e)?.speed[phase(e)] ?? 1;
+  act({ w, api, e, dt });
+  heat = 1;
+}
+
+function act(c: Ctx): void {
+  const { w, api, e, dt } = c;
   if (e.state === 'spawn') enter(e, 'idle', BOSS.introIdle);
 
   if (e.kind === 'house') {
@@ -858,7 +896,8 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   const next = phaseFor(w, e);
   if (next > phase(e)) {
     e.data.phase = next;
-    e.data.hung = e.data.hungo = e.data.shut = 0;
+    e.data.hung = e.data.hungo = e.data.shut = e.data.flick = 0;
+    delete e.data.flickT;
     w.events.push({ t: 'bossPhase', phase: next + 1 });
     if (w.run.act === 1) api.heal(w, BOSS.dealerHeal);
     api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
@@ -868,6 +907,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   }
 
   if (e.kind === 'founder') overlap(c);
+  else second(c);
 
   e.stateT -= dt;
   if (e.state === 'idle') {
