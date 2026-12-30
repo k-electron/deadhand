@@ -66,7 +66,7 @@ export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number
   /** One body where Snake Eyes has two. */
   bookmaker: { r: 44, hp: 80000, speed: 95 },
   house: { r: 64, hp: 140000, speed: 45 },
-  founder: { r: 52, hp: 205000, speed: 60 },
+  founder: { r: 52, hp: 185000, speed: 60 },
 };
 
 /** Past the House: the fourth floor and whatever follows. It plays by the third act's tables except where said. */
@@ -205,14 +205,14 @@ export const OBJECTIVES = {
   timeout: 9,
   /** `budget` scales each wave, by act: these rooms ask for something on top of staying alive. */
   hold: { goal: [9, 11, 13] as const, budget: [0.6, 0.6, 0.6] as const, r: 165, move: 6, margin: 210, near: 260, far: 420 },
-  debt: { goal: [18, 22, 26] as const, budget: [0.7, 0.9, 0.95] as const },
+  debt: { goal: [18, 22, 26] as const, budget: [0.7, 0.9, 0.9] as const },
   /**
    * The mark is an elite croupier with this much of one's health, keeps further off, and deals only `cards` at a time,
    * `cooldown` times as far apart: it is there to be caught. It cannot be burst: its health is in `legs`, and as each
    * one empties it vanishes and turns up across the table `vanish` seconds later.
    */
   hunt: {
-    budget: [0.5, 0.75, 0.8] as const, hp: 0.9, keep: 1.5, legs: 3, vanish: 0.9, cards: 3, cooldown: 1.8,
+    budget: [0.5, 0.75, 0.75] as const, hp: 0.9, keep: 1.5, legs: 3, vanish: 0.9, cards: 3, cooldown: 1.8,
     /** By act: who turns up to stand in the way each time the mark slips. */
     guard: [[], ['bouncer', 'die'], ['bouncer', 'collector']] as const,
   },
@@ -279,7 +279,7 @@ export const WAVES = {
    * By act. Past the first, an elite room's waves are nearly as big as a plain fight's, or as big, and its elites come
    * on top: it pays more, so it has to ask more.
    */
-  eliteBudget: [0.75, 0.9, 1] as const,
+  eliteBudget: [0.75, 0.9, 0.9] as const,
   /** Next wave once this fraction of the last is left (and a short breather has passed), or after timeout. */
   remain: 0.15,
   breather: 2,
