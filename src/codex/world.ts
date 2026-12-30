@@ -154,7 +154,7 @@ const MAP: Entry[] = [
   },
 ];
 
-interface Foe { short: string; long?: string; act?: 2 }
+interface Foe { short: string; long?: string; act?: 2 | 3 }
 
 const FOES: Record<EnemyKind, Foe> = {
   chip: { short: 'A walking casino chip that runs at you. Weak alone, dangerous in a crowd.' },
@@ -169,6 +169,14 @@ const FOES: Record<EnemyKind, Foe> = {
   collector: { short: 'Points a thin line at you, then fires one very fast shot along it.', act: 2 },
   ante: { short: 'A slow stack that shoots in rings and breaks into 4 Chips when it dies.', act: 2 },
   cooler: { short: 'You get no new cards while you stand near it.', act: 2 },
+  usher: {
+    short: 'Its torch light keeps time running, even while you stand still.', act: 3,
+    long: 'New cards still arrive while you stand there, so a short stay can pay.',
+  },
+  pitboss: {
+    short: 'While it lives, the same [hand-kind|kind of hand] twice running does half damage.', act: 3,
+    long: 'It also marks the spot where you stand. A moment later a heavy chip lands there.',
+  },
 };
 
 const BOSS_TEXT: Record<Exclude<BossKind, 'founder'>, { short: string; act?: 2 | 3 }> = {

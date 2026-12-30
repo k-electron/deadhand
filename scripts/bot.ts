@@ -147,6 +147,10 @@ function threats(w: World, eyes: Eyes): Threat[] {
       const s = AI.collector.speed;
       out.push({ x: e.x, y: e.y, vx: cos * s, vy: sin * s, r: AI.collector.r, from: e.stateT, to: e.stateT + blockedAt(w, e.x, e.y, cos * s, sin * s, AI.collector.r), soft: 20 });
     }
+    // The marked circle: be out of it by the time the chip is down.
+    if (seen && e.kind === 'pitboss' && e.state === 'windup') {
+      out.push({ x: e.data.tx!, y: e.data.ty!, vx: 0, vy: 0, r: AI.pitboss.radius, from: Math.max(0, e.stateT - 0.35), to: e.stateT + 0.05, soft: 16 });
+    }
     if (seen && e.kind === 'cherry' && e.state === 'windup') {
       out.push({ x: e.x, y: e.y, vx: 0, vy: 0, r: 70, from: e.stateT, to: e.stateT + 0.5, soft: 30 });
     }
@@ -273,7 +277,7 @@ function chooseMove(w: World, eyes: Eyes, prev: { x: number; y: number }, want: 
 const live = (w: World): Enemy[] => w.enemies.filter((e) => !e.dead && e.spawnT <= 0);
 
 const weight = (e: Enemy): number =>
-  e.data.mark ? 14 : e.boss ? 8 : e.elite ? 4 : e.kind === 'shill' || e.kind === 'cooler' || e.kind === 'collector' || e.kind === 'roulette' ? 2.5 : 1 + e.r / 40;
+  e.data.mark ? 14 : e.boss ? 8 : e.elite ? 4 : e.kind === 'shill' || e.kind === 'cooler' || e.kind === 'collector' || e.kind === 'roulette' || e.kind === 'usher' || e.kind === 'pitboss' ? 2.5 : 1 + e.r / 40;
 
 function clusterTarget(w: World, radius: number): { e: Enemy; score: number } | null {
   const foes = live(w);
@@ -392,7 +396,9 @@ interface Brain {
 }
 
 function bestIds(w: World, b: Brain): number[] {
-  const key = `${w.hand.cards.map((c) => c.id).join()}|${w.rule?.id ?? ''}`;
+  // A Pit Boss makes the last hand thrown matter.
+  const watched = w.enemies.some((e) => e.kind === 'pitboss' && !e.dead && e.spawnT <= 0) ? `|${w.hand.last}` : '';
+  const key = `${w.hand.cards.map((c) => c.id).join()}|${w.rule?.id ?? ''}${watched}`;
   if (key !== b.cacheKey) {
     b.cacheKey = key;
     b.best = bestHand(w.hand.cards, w.run, w);
@@ -409,7 +415,10 @@ const scoreOf = (w: World, ids: number[]): HandScore => {
 
 /** A plain straight, scored with the run's own vices: the yardstick for "good enough to play at once". */
 const YARDSTICK: Card[] = ([[5, 'S'], [6, 'H'], [7, 'D'], [8, 'C'], [9, 'S']] as const).map(([rank, suit], i) => ({ id: -1 - i, rank, suit, foil: null }));
-const strongDamage = (w: World): number => scoreHand(YARDSTICK, [], w.run, w, false).damage * 0.85;
+const strongDamage = (w: World): number => {
+  const s = scoreHand(YARDSTICK, [], w.run, w, false);
+  return (s.watched ? s.damage / s.repeat! : s.damage) * 0.85;
+};
 
 /** Fills the play up to five with cards that are not being saved, so the hand cycles. */
 function withJunk(w: World, ids: number[], keep: number[]): number[] {
@@ -448,7 +457,8 @@ function playCards(w: World, b: Brain, input: FrameInput, urgent: boolean): void
   }
   const score = scoreOf(w, ids);
   const rank = HAND_ORDER.indexOf(score.type);
-  const strong = rank >= HAND_ORDER.indexOf('straight') || (rank >= HAND_ORDER.indexOf('pair') && score.damage >= strongDamage(w));
+  // A hand the Pit Boss has seen is no big hand, whatever its name.
+  const strong = (rank >= HAND_ORDER.indexOf('straight') && !score.watched) || (rank >= HAND_ORDER.indexOf('pair') && score.damage >= strongDamage(w));
   const crowd = foes.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) < 140 + e.r).length;
   const pressed = urgent || crowd >= 4;
   const core = coreOf(w);

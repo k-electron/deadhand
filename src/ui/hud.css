@@ -89,6 +89,9 @@
 /* A blinking dot while the player is in the light: the clock is going. */
 .deadhand .light-words i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); display: none; }
 .deadhand .light-words.lit i { display: block; animation: dh-tick 1s steps(2, jump-none) infinite; }
+/* An Usher's torch is a threat that happens to be useful: white-hot and red, never the gold of a Hold room. */
+.deadhand .light-words.torch { color: #fff8ea; border-color: var(--red); border-width: 2px; }
+.deadhand .light-words.torch i { background: #fff8ea; }
 @keyframes dh-tick { to { opacity: .2; } }
 .deadhand .pause-button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; background: var(--bone); color: var(--ink); border: 2px solid var(--ink); border-radius: 3px; box-shadow: 3px 3px 0 #060304; }
 

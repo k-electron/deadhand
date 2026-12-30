@@ -21,6 +21,8 @@ const ENEMIES: Record<string, readonly Layer[]> = {
   collector: [{ key: 'e.collector' }, { key: 'e.collector.eye', y: -11 }],
   ante: [{ key: 'e.ante' }],
   cooler: [{ key: 'e.cooler' }],
+  usher: [{ key: 'e.usher' }, { key: 'e.usher.torch', y: 4, turn: -18 }],
+  pitboss: [{ key: 'e.pitboss' }, { key: 'e.pitboss.arm', x: 3, y: -4, turn: 12 }],
   dealer: [{ key: 'b.dealer' }, { key: 'b.dealer.fan', x: -52, y: 6, turn: -20 }, { key: 'b.dealer.fan', x: 52, y: 6, turn: 20, flip: true }],
   pilot: [{ key: 'b.pilot.wheel' }, { key: 'b.pilot' }],
   snakeEyes: [{ key: 'b.snake' }, { key: 'b.pips6', x: -3, y: 3 }, { key: 'b.snake.coil' }],

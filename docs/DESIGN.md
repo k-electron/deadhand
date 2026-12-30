@@ -20,6 +20,8 @@ Protect this in every decision.
   share, the damage a hit and the number of hits. Numbers are meant to get silly by act 3.
 - **No rattling off single cards:** from Act 2, a High Card thrown straight after a High Card in the same room deals
   half. The preview says so before the throw. The Needle lifts it.
+  While a Pit Boss is standing the same goes for every kind of hand (see Enemies). The halves do not stack, and the Needle
+  still lifts it for High Card only: its promise is that High Cards follow each other at full strength, whoever watches.
 
 ### Hands (chips x mult at level 1; each Trick level adds the bracket; share of the score each hit deals)
 | Hand | Base | Each hit | Attack |
@@ -53,6 +55,12 @@ chip (swarm chaser), die (telegraphed straight dash), croupier (throws slow card
 death), bouncer (tank, charge), cutpurse (steals gold, flees; kill to get it back double), shark (circles, lunges),
 roulette (stationary spiral), shill (shields allies nearby), collector (sniper with a laser telegraph), ante (chip stack that
 splits), cooler (aura that **stops your card draw**).
+Two more work only act 3, and each turns one of the game's two rules on the player (marked doors never bring them down
+early; at most one of each stands at a time; neither sits in a boss room):
+- **Usher** (from the first row): carries a torch light. **Time runs in it** while the player stands still, so you cannot
+  stop to think beside it, though new cards arrive while you stay. White-hot and red, never the gold of a Hold room.
+- **Pit Boss** (from the second row): while it lives, **the same kind of hand twice running does half damage**. It marks
+  the spot where you stand and drops a heavy chip there about a second later.
 Elite affixes, Diablo style: swift, armoured, splitting, vampiric, volatile.
 Every attack that can hurt you is telegraphed. Contact with an enemy costs 1 hp. The Daughter pays gold instead, while she can.
 

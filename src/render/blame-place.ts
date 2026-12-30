@@ -14,7 +14,7 @@ export const markAlpha = (age: number): number => Math.max(0, Math.min(1, (MARK_
 /** Who, and by what. A body needs no word: the mark is round the thing touching you. */
 export function blameText(how: HitKind, kind: Source['kind']): string {
   const { name } = ENEMY_INFO[kind];
-  return how === 'touch' ? name : `${name}, ${how === 'blast' ? 'blast' : 'shot'}`;
+  return how === 'touch' ? name : `${name}, ${how !== 'blast' ? 'shot' : kind === 'pitboss' ? 'chip' : 'blast'}`;
 }
 
 /** What the HUD draws over the table, as screen boxes: nothing of the mark can be read under these. */

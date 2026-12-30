@@ -121,7 +121,7 @@ export function inFight(w: World, events: readonly GameEvent[] | null): string[]
   for (const e of events ?? []) {
     if (e.t === 'draw') out.push(...foil(e.card));
     if (e.t === 'kill' && e.elite && w.pickups.some((k) => k.kind === 'heart' && !k.dead)) out.push('heart-pickup');
-    if (e.t === 'handPlayed') out.push(HAND_ID[e.score.type], ...(e.score.repeat ? ['high-card-repeat'] : []));
+    if (e.t === 'handPlayed') out.push(HAND_ID[e.score.type], ...(e.score.repeat && !e.score.watched ? ['high-card-repeat'] : []));
   }
   return out;
 }

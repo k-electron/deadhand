@@ -284,7 +284,98 @@ const cooler: ArtDef = {
   },
 };
 
+const usher: ArtDef = {
+  key: 'e.usher', hw: 30, hh: 36, variants: BOTH,
+  draw(c) {
+    c.box(-6, 24, 9, 10, 0, C.ink, {}, 2).box(7, 24, 9, 10, 0, C.ink, {}, 2);
+    // a theatre jacket: cut short, with a standing collar and two rows of buttons
+    c.poly([-15, -3, -8, -8, 8, -8, 15, -3, 13, 22, -13, 22], C.red);
+    c.poly([-6, -8, 6, -8, 0, 0], C.bone, { line: 1.6, detail: true });
+    for (const y of [2, 9, 16]) {
+      c.circle(-5.5, y, 2, C.bone, { line: 1, detail: true });
+      c.circle(5.5, y, 2, C.bone, { line: 1, detail: true });
+      c.stroke([-4, y, 4, y], C.redDeep, 1.6);
+    }
+    c.gouge(-12, 20, 3, -18, 3, 2.6, C.redDark);
+    c.circle(0, -15, 10, C.flesh);
+    // pillbox cap, worn square, with its chin strap
+    c.poly([-10, -20, -9, -33, 9, -33, 10, -20], C.redDark);
+    c.box(0, -22, 20, 4.5, 0, C.bone, { line: 1.4, detail: true }, 1);
+    c.circle(0, -29, 2.4, C.bone, { line: 1, detail: true });
+    c.stroke([-9.5, -19, -6, -9.5, 6, -9.5, 9.5, -19], C.ink, 1.4);
+    eyes(c, 0, -15, 2.6, 3.8);
+  },
+};
+
+/** The usher's arm and torch. Its pivot is the sprite centre; the torch runs along +x. */
+const torch: ArtDef = {
+  key: 'e.usher.torch', hw: 36, hh: 14,
+  draw(c) {
+    c.limb([0, 0, 11, 2], C.redDark, 6);
+    c.box(18, 1, 15, 7, 0, C.boneDim, { line: 2 }, 2);
+    c.poly([24, -4, 32, -9, 32, 11, 24, 6], C.bone, { line: 2.2 });
+    c.ellipse(32, 1, 3.4, 9.5, C.white, { line: 1.8 });
+    c.circle(11, 2.5, 4, C.flesh, { line: 1.8 });
+  },
+};
+
+const pitboss: ArtDef = {
+  key: 'e.pitboss', hw: 36, hh: 42, variants: BOTH,
+  draw(c) {
+    c.box(-10, 30, 13, 10, 0, C.ink, {}, 3).box(10, 30, 13, 10, 0, C.ink, {}, 3);
+    // a square suit, straight-sided: taller than he is wide, unlike the bouncer
+    c.poly([-27, -10, -16, -17, 16, -17, 27, -10, 23, 30, -23, 30], C.redDeep);
+    c.poly([-12, -17, 12, -17, 0, 14], C.bone, { line: 2, detail: true });
+    c.poly([-12, -17, -3, 6, -17, -4], C.redDark, { line: 1.6, detail: true });
+    c.poly([12, -17, 3, 6, 17, -4], C.redDark, { line: 1.6, detail: true });
+    c.poly([-3, -15, 3, -15, 4.5, 5, 0, 11, -4.5, 5], C.ink, { line: 0, detail: true });
+    // name badge and pocket
+    c.box(14, 8, 9, 6, 0, C.bone, { line: 1.4, detail: true }, 1);
+    c.stroke([11, 8, 17, 8], C.red, 1.6);
+    c.gouge(-20, 26, 4, -20, 3, 2.8, C.red);
+    // bald head, side hair, and the spectacles that miss nothing
+    c.ellipse(0, -27, 13, 13.5, C.flesh);
+    c.poly([-14, -30, -11, -35, -9, -28, -11, -19, -14, -22], C.ink, { line: 0, detail: true });
+    c.poly([14, -30, 11, -35, 9, -28, 11, -19, 14, -22], C.ink, { line: 0, detail: true });
+    c.stroke([-6, -38, 0, -39, 5, -37.5], C.bone, 1.4);
+    c.stroke([-12, -33.5, -2, -30], C.ink, 3).stroke([12, -33.5, 2, -30], C.ink, 3);
+    c.circle(-5.8, -26.5, 5, C.white, { line: 2 });
+    c.circle(5.8, -26.5, 5, C.white, { line: 2 });
+    c.circle(-5, -26, 1.8, C.red, { line: 0, detail: true, jitter: 0 });
+    c.circle(5, -26, 1.8, C.red, { line: 0, detail: true, jitter: 0 });
+    c.stroke([-1.5, -27, 1.5, -27], C.ink, 1.6);
+    c.stroke([-5, -18, 0, -19.5, 5, -18], C.ink, 2);
+  },
+};
+
+/** The pit boss's pointing arm, from the shoulder at the sprite centre along +x. */
+const pointing: ArtDef = {
+  key: 'e.pitboss.arm', hw: 44, hh: 14, variants: ['flash'],
+  draw(c) {
+    c.limb([0, 0, 21, 0], C.redDeep, 10);
+    c.box(23, 0, 5, 11, 0, C.bone, { line: 1.8 }, 1);
+    c.circle(30, 1, 5.5, C.flesh, { line: 2 });
+    c.limb([31, -2, 41, -2], C.flesh, 4);
+  },
+};
+
+/** What he drops: a plain heavy chip, faceless so it is never taken for one of the walking ones. */
+const weight: ArtDef = {
+  key: 'e.pitboss.chip', hw: 38, hh: 38,
+  draw(c) {
+    c.circle(0, 0, 33, C.redDark);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      c.box(Math.cos(a) * 27.5, Math.sin(a) * 27.5, 9, 10, a, C.bone, { line: 0, detail: true });
+    }
+    c.circle(0, 0, 20, C.red, { line: 2.2 });
+    c.circle(0, 0, 13, C.bone, { line: 1.8, detail: true });
+    c.suit('S', 0, -0.5, 9, C.redDeep);
+    c.gouge(-12, 14, -8, -10, 3, 3, C.redDeep);
+  },
+};
+
 export const ENEMY_ART: readonly ArtDef[] = [
   chipRim, chipFace, ...[1, 2, 3, 4, 5, 6].map(die), croupier, cherry, bouncer, cutpurse, shark,
-  rouletteWheel, rouletteHub, shill, collector, barrel, ante, cooler,
+  rouletteWheel, rouletteHub, shill, collector, barrel, ante, cooler, usher, torch, pitboss, pointing, weight,
 ];

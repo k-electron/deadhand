@@ -20,6 +20,9 @@ function called(kind: Kind): string {
   return `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}`;
 }
 
+/** The one blast that comes from the living: the chip a Pit Boss drops. Any other is a volatile corpse. */
+export const thrown = (by: Kind | null): boolean => by === 'pitboss';
+
 export function causeOfDeath(killedBy: RunState['killedBy']): string | null {
   if (!killedBy) return null;
   const { how } = killedBy;
@@ -27,12 +30,12 @@ export function causeOfDeath(killedBy: RunState['killedBy']): string | null {
   // No boss blows up. A boss's name on a blast is an old record naming who else was in the room.
   if (!by || (how === 'blast' && isBoss(by))) return NAMELESS[how];
   if (how === 'touch') return called(by);
-  if (how === 'blast') return `the blast from a dead ${ENEMY_INFO[by].name}`;
+  if (how === 'blast') return thrown(by) ? `a heavy chip from ${called(by)}` : `the blast from a dead ${ENEMY_INFO[by].name}`;
   return `a ${SHOT[how]} from ${called(by)}`;
 }
 
 /** The staff who never fire a plain shot of their own: one of theirs is what Last words fires as they fall. */
-const NO_PELLETS: ReadonlySet<Kind> = new Set<Kind>(['chip', 'croupier', 'bouncer', 'cutpurse', 'shark', 'collector']);
+const NO_PELLETS: ReadonlySet<Kind> = new Set<Kind>(['chip', 'croupier', 'bouncer', 'cutpurse', 'shark', 'collector', 'pitboss']);
 export const partingShot = (how: HitKind, by: Kind): boolean => how === 'pellet' && NO_PELLETS.has(by);
 
 /** Those whose way of fighting is to run into you, so that their own hint answers a touch. */
@@ -40,7 +43,7 @@ const RUSHES: ReadonlySet<Kind> = new Set<Kind>(['chip', 'die', 'cherry', 'bounc
 
 /** One line on not dying that way again. */
 export function howToDeal({ how, by }: NonNullable<RunState['killedBy']>): string {
-  if (how === 'blast') return 'Volatile staff blow up a moment after they die. Walk away from the corpse.';
+  if (how === 'blast' && !thrown(by)) return 'Volatile staff blow up a moment after they die. Walk away from the corpse.';
   if (by && partingShot(how, by)) return 'Under Last words, falling staff fire four shots. Stay off the diagonals.';
   if (how === 'touch' && !(by && RUSHES.has(by))) return 'Walking into any of the staff costs health. Keep a gap.';
   return (by && ENEMY_INFO[by]?.hint) || 'Walk round the shots, or dash through them.';

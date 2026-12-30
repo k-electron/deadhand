@@ -54,7 +54,7 @@ export const TUNING = {
   score: {
     /**
      * A High Card thrown straight after a High Card deals this share: single cards cannot be rattled off one after
-     * another. From act `repeatFromAct` on.
+     * another. From act `repeatFromAct` on. While a Pit Boss is alive, any kind of hand thrown twice running deals it.
      */
     repeatHigh: 0.5,
     repeatFromAct: 2,

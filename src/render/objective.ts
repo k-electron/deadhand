@@ -1,5 +1,5 @@
 import type { World } from '../shared/types';
-import { objectiveOf, spotlit } from '../sim/director';
+import { inHoldLight, objectiveOf } from '../sim/director';
 import type { Atlas } from './art/atlas';
 import { C } from './palette';
 import { Stamps } from './views';
@@ -34,7 +34,7 @@ export class ObjectiveMarks {
     const pulse = motion ? 0.5 + 0.5 * Math.sin(w.realTime * 4) : 0.5;
     if (kind === 'hold') {
       const { sx, sy, sr } = d as { sx: number; sy: number; sr: number };
-      const lit = spotlit(w);
+      const lit = inHoldLight(w);
       this.ground.put('px.disc', sx, sy, C.gold, lit ? 0.24 : 0.14, 0, sr / 64);
       this.ground.put('px.disc', sx, sy, C.bone, lit ? 0.1 : 0.05, 0, (sr * 0.6) / 64);
       this.ground.put('px.ringThin', sx, sy, C.gold, 0.95, 0, sr / 64);

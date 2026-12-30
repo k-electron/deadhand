@@ -99,6 +99,49 @@ export class Telegraphs {
     for (let i = 0; i < n; i++) this.ray(e.x, e.y, angle + (i / n) * TAU, e.r, len, p);
   }
 
+  /**
+   * An Usher's torch light, where time runs for a player standing still. A hard-edged white-hot circle inside a red
+   * one, with a beam from the torch: nothing like the Cooler's soft frost, or the gold of a Hold room.
+   */
+  private torchLight(e: Enemy, w: World): void {
+    const g = this.ground;
+    const r = AI.usher.light;
+    const t = w.time;
+    const inside = Math.hypot(w.player.x - e.x, w.player.y - e.y) < r;
+    g.put('px.disc', e.x, e.y, C.white, inside ? 0.2 : 0.12, 0, r / 64);
+    const cos = Math.cos(e.angle), sin = Math.sin(e.angle);
+    g.put('px.wedge', e.x + (cos * r) / 2, e.y + (sin * r) / 2, C.white, inside ? 0.3 : 0.24, e.angle + Math.PI, r / 64, 5);
+    g.put('px.ringThin', e.x, e.y, C.white, 1, 0, r / 64);
+    g.put('px.ringThin', e.x, e.y, C.red, 0.95, 0, (r + 6) / 64);
+    // Glare round the rim, pointing in.
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU + t * 0.2;
+      g.put('px.wedge', e.x + Math.cos(a) * (r - 13), e.y + Math.sin(a) * (r - 13), C.white, inside ? 0.95 : 0.75, a + Math.PI, 13 / 64, 9 / 16);
+    }
+  }
+
+  /** The chip a Pit Boss has called down: where it will land, who called it, and the chip on its way. */
+  private drop(e: Enemy, p: number): void {
+    const g = this.ground;
+    const { tx, ty } = e.data as { tx: number; ty: number };
+    const r = AI.pitboss.radius;
+    this.blast(tx, ty, r, p);
+    // The mark is the shadow of a giant chip: eight edge spots round the rim tell it from any other blast.
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      g.line(tx + Math.cos(a) * (r - 18), ty + Math.sin(a) * (r - 18), a, 18, 16, C.bone, 0.55 + 0.4 * p);
+    }
+    // His pointing finger, carried to the mark.
+    const angle = Math.atan2(ty - e.y, tx - e.x);
+    const len = Math.hypot(tx - e.x, ty - e.y) - r;
+    for (let d = e.r + 26; d < len - 6; d += 26) g.line(e.x + Math.cos(angle) * d, e.y + Math.sin(angle) * d, angle, 14, 4, C.redLight, 0.85);
+    g.put('px.dashRing', tx, ty, C.white, 0.95, p * 2, 36 / 64);
+    g.put('px.disc', tx, ty, C.black, 0.25 + 0.35 * p, 0, (34 * (0.4 + 0.6 * p)) / 64);
+    // It drops faster as it comes, and is see-through until it is nearly down, so it hides nobody for long.
+    const high = (1 - p * p) * 230;
+    this.status.put('e.pitboss.chip', tx, ty - high, 0xffffff, 0.45 + 0.5 * p * p, (1 - p) * 2.4, 1.2 - 0.2 * p);
+  }
+
   /** The ground between two bearings that shot will sweep. */
   private sector(x: number, y: number, a0: number, a1: number, r: number, p: number): void {
     for (const [reach, alpha] of [[r, 0.11], [r * p, 0.1]]) {
@@ -350,6 +393,12 @@ export class Telegraphs {
       case 'ante':
         this.burst(e.x, e.y, AI.ante.ring, e.r + 66, p, w.time);
         break;
+      case 'usher':
+        this.fan(e, e.angle, POTSHOT.cards, POTSHOT.step, 150, p);
+        break;
+      case 'pitboss':
+        this.drop(e, p);
+        break;
       default:
         if (e.boss) this.bossWindup(e, w, p);
     }
@@ -558,6 +607,11 @@ export class Telegraphs {
           const d = r * (0.35 + 0.6 * ((i * 0.37 + t * 0.05) % 1));
           g.put('px.spark', e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, C.frost, inside ? 0.5 : 0.3, a, 0.5);
         }
+      }
+      if (e.kind === 'usher') this.torchLight(e, w);
+      // The chip that has just landed lies there while he straightens up.
+      if (e.kind === 'pitboss' && e.state === 'recover') {
+        g.put('e.pitboss.chip', e.data.tx!, e.data.ty!, 0xffffff, clamp01(e.stateT / (e.stateLen || 1)), 0.5);
       }
       if (e.kind === 'shill') g.put('px.aura', e.x, e.y, C.gold, 0.22, -t * 0.3, (e.data.aura ?? AI.shill.aura) / 128);
       if (e.shielded) {

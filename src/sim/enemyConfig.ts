@@ -16,6 +16,9 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   shill: { r: 17, hp: 38, speed: 85, cost: 4, depth: 9 },
   collector: { r: 16, hp: 34, speed: 90, cost: 4, depth: 10 },
   cooler: { r: 20, hp: 55, speed: 78, cost: 5, depth: 11 },
+  // Act 3 only, marked doors included (see `capFor` in the director).
+  usher: { r: 17, hp: 55, speed: 70, cost: 1, depth: 15 },
+  pitboss: { r: 23, hp: 80, speed: 55, cost: 1, depth: 16 },
 };
 
 export const SCALE = {
@@ -149,6 +152,10 @@ export const AI = {
   collector: { keep: 440, cooldown: 0.9, aim: 0.8, lock: 0.22, recover: 1.1, speed: 700, r: 9 },
   ante: { cooldown: 2.2, windup: 0.7, recover: 0.6, ring: 12, ringSpeed: 160, chips: 4 },
   cooler: { aura: 190, keep: 130, cooldown: 2.6, windup: 0.6, speed: 150 },
+  /** `light` is the radius of its torch, where time runs for a player who stands still. */
+  usher: { light: 170, keep: 100, cooldown: 3.6, windup: 0.7, speed: 150 },
+  /** It marks where you stand, and `windup` world seconds later a chip lands there, `radius` wide. */
+  pitboss: { keep: 330, range: 620, cooldown: 2, windup: 0.9, recover: 0.5, radius: 125 },
 };
 
 /**

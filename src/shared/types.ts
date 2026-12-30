@@ -26,6 +26,8 @@ export interface HandScore {
   critHit: number;
   /** Set on a High Card thrown straight after another: the share of its score it deals, already in the figures. */
   repeat?: number;
+  /** That share is the Pit Boss's doing: it has seen this kind of hand. */
+  watched?: boolean;
   critChance: number;
   /** Size multiplier for the attack, 1 = normal. */
   area: number;
@@ -171,7 +173,7 @@ export interface Vec { x: number; y: number }
 
 export type EnemyKind =
   | 'chip' | 'die' | 'croupier' | 'cherry' | 'bouncer' | 'cutpurse' | 'shark'
-  | 'roulette' | 'shill' | 'collector' | 'ante' | 'cooler';
+  | 'roulette' | 'shill' | 'collector' | 'ante' | 'cooler' | 'usher' | 'pitboss';
 export type BossKind = 'dealer' | 'pilot' | 'snakeEyes' | 'bookmaker' | 'house' | 'founder';
 export type Affix = 'swift' | 'armoured' | 'splitting' | 'vampiric' | 'volatile';
 

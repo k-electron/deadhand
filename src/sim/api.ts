@@ -36,7 +36,7 @@ export interface ScoreCtx {
   held: Card[];
   chips: number; mult: number;
   critChance: number; area: number; knockback: number; burn: boolean; gold: number; blood: number;
-  /** The share of its score a repeated High Card deals; 1 otherwise. */
+  /** The share of its score a repeated hand deals: a High Card, or any kind under a Pit Boss. 1 otherwise. */
   repeat: number;
   /** Null outside combat. Never mutate the world from a score hook: it also runs for previews. */
   world: World | null;

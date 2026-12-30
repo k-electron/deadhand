@@ -1,4 +1,4 @@
-import type { Affix, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
+import type { Affix, Enemy, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
 import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
 import { AFFIXES, AI, BOSS, BOSS_STATS, DOOR, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
@@ -51,11 +51,11 @@ export function layoutObstacles(w: World): Obstacle[] {
 
 const WEIGHT: Record<EnemyKind, number> = {
   chip: 5, die: 2.6, croupier: 2.8, cherry: 1.8, bouncer: 1.4, cutpurse: 0.6, shark: 1.8, roulette: 1.2, ante: 1.3, shill: 1.1,
-  collector: 1.2, cooler: 0.8,
+  collector: 1.2, cooler: 0.8, usher: 0.9, pitboss: 0.8,
 };
 /** Most of one kind in a single wave, so no wave turns into an unreadable pile. */
 const CAP: Partial<Record<EnemyKind, number>> = {
-  die: 4, croupier: 4, cherry: 5, bouncer: 2, cutpurse: 1, shark: 3, roulette: 2, ante: 2, shill: 1, collector: 2, cooler: 1,
+  die: 4, croupier: 4, cherry: 5, bouncer: 2, cutpurse: 1, shark: 3, roulette: 2, ante: 2, shill: 1, collector: 2, cooler: 1, usher: 1, pitboss: 1,
 };
 const ELITES: readonly EnemyKind[] = ['die', 'croupier', 'bouncer', 'shark', 'roulette', 'collector', 'ante'];
 const KINDS = Object.keys(ENEMY_STATS) as EnemyKind[];
@@ -69,6 +69,12 @@ const unlocked = (w: World): EnemyKind[] => KINDS.filter((k) => ENEMY_STATS[k].d
 function capFor(w: World, kind: EnemyKind): number {
   if (kind === 'die' && w.depth === 1) return w.wave === w.waves ? 1 : 0;
   if (kind === 'die' && w.depth === 2) return 2;
+  // These two change a rule of the game: a marked door does not bring them down early, and the cap counts
+  // everyone still standing, not one wave.
+  if (kind === 'usher' || kind === 'pitboss') {
+    if (plainDepth(w) < ENEMY_STATS[kind].depth) return 0;
+    return CAP[kind]! - w.enemies.filter((e) => !e.dead && e.kind === kind).length;
+  }
   return CAP[kind] ?? Infinity;
 }
 
@@ -179,9 +185,18 @@ export function objectiveFor(run: Pick<RunState, 'seed' | 'act'>, node: Pick<Map
 
 export const objectiveOf = (w: World): Objective | null => OBJECTIVE_IDS[w.director.objective ?? 0]!;
 
-/** True while the player stands in the spotlight of a Hold room, where time does not wait for them. */
-export const spotlit = (w: World): boolean =>
+/** True while the player stands in the spotlight of a Hold room. */
+export const inHoldLight = (w: World): boolean =>
   w.status === 'fighting' && objectiveOf(w) === 'hold' && Math.hypot(w.player.x - w.director.sx!, w.player.y - w.director.sy!) < w.director.sr!;
+
+/** The Usher whose torch the player stands in, if any. */
+export const torchOn = (w: World): Enemy | undefined =>
+  w.status === 'fighting'
+    ? w.enemies.find((e) => e.kind === 'usher' && !e.dead && e.spawnT <= 0 && Math.hypot(w.player.x - e.x, w.player.y - e.y) < AI.usher.light)
+    : undefined;
+
+/** True where time does not wait for the player: the Hold light, or an Usher's. */
+export const spotlit = (w: World): boolean => inHoldLight(w) || !!torchOn(w);
 
 /** Puts the light somewhere open, a short walk from the player. */
 function moveLight(w: World): void {
@@ -236,7 +251,7 @@ function objectiveRoom(w: World, api: CombatApi, dt: number): boolean {
   if (d.sent === 0) return false;
 
   if (kind === 'debt') d.held! += dt;
-  else if (kind === 'hold' && spotlit(w)) {
+  else if (kind === 'hold' && inHoldLight(w)) {
     d.held! += dt;
     if (d.held! >= d.moveAt! && d.held! < d.goal! - 2) {
       d.moveAt! += OBJECTIVES.hold.move;
