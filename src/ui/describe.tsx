@@ -47,6 +47,17 @@ export const shut = (): void => {
   focused.value = null;
   deeper.value = [];
 };
+/**
+ * Where the mouse last moved. A screen drawn under a mouse left lying makes the browser say it is over whatever has
+ * turned up there: that is not the player pointing at anything, so nothing opens until it has really moved.
+ */
+const mouse = { x: NaN, y: NaN };
+const moved = (e: PointerEvent): boolean => e.clientX !== mouse.x || e.clientY !== mouse.y;
+/** Heard after everything else has had its look, so a move is still a move to all of it. */
+const noteMouse = (e: PointerEvent): void => {
+  if (e.pointerType !== 'touch') { mouse.x = e.clientX; mouse.y = e.clientY; }
+};
+
 const forget = (at: Element): void => {
   for (const slot of [pointed, focused]) if (slot.peek()?.at === at) slot.value = null;
 };
@@ -60,7 +71,8 @@ export function describes(says: ComponentChildren, terms?: readonly string[]) {
   };
   return {
     'data-describes': true,
-    onPointerEnter: (e: PointerEvent) => { if (e.pointerType !== 'touch') open(pointed, e.currentTarget, 'hover'); },
+    onPointerEnter: (e: PointerEvent) => { if (e.pointerType !== 'touch' && moved(e)) open(pointed, e.currentTarget, 'hover'); },
+    onPointerMove: (e: PointerEvent) => { if (e.pointerType !== 'touch' && moved(e) && pointed.peek()?.at !== e.currentTarget) open(pointed, e.currentTarget, 'hover'); },
     onPointerLeave: (e: PointerEvent) => { if (e.pointerType !== 'touch' && pointed.peek()?.at === e.currentTarget) leave(e.currentTarget as Element); },
     // A finger lifted without scrolling: not every browser gives a tapped thing the focus.
     onPointerUp: (e: PointerEvent) => { if (e.pointerType === 'touch') open(pointed, e.currentTarget, 'tap'); },
@@ -155,8 +167,11 @@ function meant(e: PointerEvent): HTMLElement | null {
 }
 
 /** A term in the fight: it lies over the table and takes no pointer of its own, so it is found by where it is. */
-const inFight = (x: number, y: number, finger: boolean): HTMLElement | null =>
-  near(document.querySelectorAll<HTMLElement>('.hud [data-term]:not([data-term] [data-term])'), x, y, finger);
+const inFight = (x: number, y: number, finger: boolean): HTMLElement | null => {
+  const found = near(document.querySelectorAll<HTMLElement>('.hud [data-term]:not([data-term] [data-term])'), x, y, finger);
+  // What is not shown explains nothing: the practice table keeps the places of what it has not brought in yet.
+  return found && getComputedStyle(found).visibility === 'hidden' ? null : found;
+};
 
 function useTerms(note: { current: HTMLDivElement | null }): void {
   useEffect(() => {
@@ -170,6 +185,8 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
     /** Waiting to move a hover note to another word: the way to the note runs over other words. */
     let swap = 0;
     let swapTo: HTMLElement | null = null;
+    /** A word that turned up under a mouse that has not moved since. */
+    let resting: HTMLElement | null = null;
     /** How far the mouse was from the note when last seen coming nearer. */
     let away = Infinity;
     /** Whether the last key was one that moves focus. Walking and playing keys are not. */
@@ -280,6 +297,13 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       }
       if (e.pointerType === 'touch') return;
       approach(e);
+      // Moved at last over a word that was drawn under it.
+      if (resting && moved(e)) {
+        const term = termOf(e.target);
+        const was = resting;
+        resting = null;
+        if (term === was) hoverOn(term);
+      }
       // The mouse has taken over from the keys.
       keys = false;
       if (focused.peek()?.terms) focused.value = null;
@@ -338,13 +362,19 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       dropSwap();
       if (note.current?.contains(e.target as Node)) stay();
       const term = termOf(e.target);
+      resting = null;
       // The fight's own words wait for the mouse to rest on them (see `move`).
       if (!term || term.closest('.hud')) return;
+      if (!moved(e)) resting = term;
+      else hoverOn(term);
+    };
+    /** The mouse has come to a word: its note opens, or, where another is open, once the mouse has settled. */
+    function hoverOn(term: HTMLElement): void {
       const now = pointed.peek();
       // Any note under the mouse waits: the way to it may cross another marked thing, such as the gold above the vices.
       if (now?.how !== 'hover' || now.at === term || note.current?.contains(term)) open(term, 'hover');
       else waitSwap(term);
-    };
+    }
     const out = (e: PointerEvent): void => {
       if (e.pointerType === 'touch') return;
       dropSwap();
@@ -377,7 +407,9 @@ function useTerms(note: { current: HTMLDivElement | null }): void {
       ['contextmenu', menu], ['pointerover', over], ['pointerout', out], ['keydown', key], ['focusin', enter], ['focusout', exit],
     ];
     for (const [type, f] of on) window.addEventListener(type, f as EventListener, true);
+    window.addEventListener('pointermove', noteMouse, { passive: true });
     return () => {
+      window.removeEventListener('pointermove', noteMouse);
       arrivals.disconnect();
       for (const [type, f] of on) window.removeEventListener(type, f as EventListener, true);
       cancelHold();
