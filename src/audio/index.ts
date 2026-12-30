@@ -15,7 +15,7 @@ const GUN_SOUNDS: Record<SidearmId, SfxName> = {
 };
 const INTROS: Partial<Record<BossKind, SfxName>> = { pilot: 'pilotIntro', bookmaker: 'bookmakerIntro' };
 /** Enemies whose warning means something is about to be thrown rather than to arrive: a third higher. */
-const RANGED: ReadonlySet<string> = new Set(['croupier', 'roulette', 'ante', 'shill', 'cooler']);
+const RANGED: ReadonlySet<string> = new Set(['croupier', 'roulette', 'ante', 'shill', 'cooler', 'usher', 'pitboss']);
 /** Boss warnings with a voice of their own, so the dangerous one is heard coming. */
 const WARNINGS: Record<string, SfxName> = { 'pilot:current': 'foghorn', 'bookmaker:heats': 'offBell' };
 const SMALL_KINDS: ReadonlySet<EnemyKind | BossKind> = new Set(['chip', 'die', 'cherry', 'ante', 'cutpurse', 'croupier']);
@@ -166,7 +166,7 @@ export function createAudio(settings: Settings, phone = false): GameAudio {
         break;
       }
       case 'kill': {
-        const name: SfxName = e.boss ? 'killBoss' : e.elite || e.kind === 'bouncer' ? 'killBig' : SMALL_KINDS.has(e.kind) ? 'killSmall' : 'killMid';
+        const name: SfxName = e.boss ? 'killBoss' : e.elite || e.kind === 'bouncer' || e.kind === 'pitboss' ? 'killBig' : SMALL_KINDS.has(e.kind) ? 'killSmall' : 'killMid';
         en.play(name, t, { rate: slow * (0.93 + Math.random() * 0.14), pan: pan(e.x) });
         break;
       }

@@ -149,13 +149,17 @@ function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, w
   const banned = world?.rule?.bannedSuit;
   const counted = banned ? scoring.filter((c) => c.foil === 'wild' || c.suit !== banned) : scoring;
 
+  // Two of a kind running: single cards from act 2, and any hand at all while a Pit Boss is watching.
+  const last = world?.hand?.last;
+  const seen = last === type && !!world?.enemies?.some((e) => e.kind === 'pitboss' && !e.dead && e.spawnT <= 0);
+  const rattled = type === 'high' && last === 'high' && run.act >= t.repeatFromAct;
+
   const ctx: ScoreCtx = {
     type, played, held, scoring: counted, world, live,
     chips: spec.chips + level * spec.levelChips,
     mult: spec.mult + level * spec.levelMult,
     critChance: t.baseCrit, area: 1, knockback: 1, burn: false, gold: 0, blood: 0,
-    // Single cards cannot be rattled off: the second of two in a row is weaker.
-    repeat: type === 'high' && world?.hand?.last === 'high' && run.act >= t.repeatFromAct ? t.repeatHigh : 1,
+    repeat: seen || rattled ? t.repeatHigh : 1,
   };
 
   let glass = 1;
@@ -202,7 +206,7 @@ function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, w
     damage,
     hit,
     critHit: Math.round(hit * env.stats.critMult),
-    ...(ctx.repeat === 1 ? {} : { repeat: ctx.repeat }),
+    ...(ctx.repeat === 1 ? {} : { repeat: ctx.repeat, ...(seen ? { watched: true } : {}) }),
     critChance: Math.min(1, ctx.critChance),
     area: ctx.area * env.stats.areaMult,
     knockback: ctx.knockback,

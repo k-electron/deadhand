@@ -172,7 +172,7 @@ export function Preview() {
     if (!p) return '';
     const banned = w.rule?.bannedHand === p.type;
     const s = sumUp(w, p);
-    return [p.type, p.chips, p.mult, s.hit, s.crit, s.hearts, s.factors.join(), p.critChance, p.gold, p.blood, w.hand.selected.join('.'), banned].join('|');
+    return [p.type, p.chips, p.mult, s.hit, s.crit, s.hearts, s.factors.join(), p.watched, p.critChance, p.gold, p.blood, w.hand.selected.join('.'), banned].join('|');
   }, '');
   if (!key.value) return null;
   const world = game.hud.peek()?.world;
@@ -188,7 +188,7 @@ export function Preview() {
       key={`${score.type}|${s.hit}`}
       class={`preview${banned ? ' banned' : ''}`}
       role="status"
-      aria-label={`${s.spec.name}, level ${level}: ${num(score.chips)} chips times ${num(score.mult)}, times ${s.factors.map(factor).join(', times ')}, is ${num(s.hit)} damage a hit, ${s.spec.hits} ${s.spec.unit}${s.bite ? ` and ${HOLE_BITES} pulls of ${num(s.bite)}` : ''}. ${critChance}% to crit for ${num(s.crit)}${s.hearts ? `. Plus ${HEARTS_THROWN} hearts of ${num(s.hearts)}` : ''}${score.repeat ? `. A High Card straight after a High Card: ${Math.round(score.repeat * 100)}%` : ''}${banned ? '. Banned by the House' : ''}`}
+      aria-label={`${s.spec.name}, level ${level}: ${num(score.chips)} chips times ${num(score.mult)}, times ${s.factors.map(factor).join(', times ')}, is ${num(s.hit)} damage a hit, ${s.spec.hits} ${s.spec.unit}${s.bite ? ` and ${HOLE_BITES} pulls of ${num(s.bite)}` : ''}. ${critChance}% to crit for ${num(s.crit)}${s.hearts ? `. Plus ${HEARTS_THROWN} hearts of ${num(s.hearts)}` : ''}${score.repeat ? `. ${score.watched ? 'The Pit Boss has seen that hand' : 'A High Card straight after a High Card'}: ${Math.round(score.repeat * 100)}%` : ''}${banned ? '. Banned by the House' : ''}`}
     >
       {/* The words here lie over the table and take no pointer: describe.tsx finds them by where they are. */}
       <div class="preview-name" aria-hidden="true">
@@ -196,7 +196,7 @@ export function Preview() {
         <small>
           {banned ? <Say text="[house-rule|Banned by the House]" /> : (
             <>
-              {score.repeat ? <b class="repeat"><Say text="[high-card-repeat|High Card again]" />: {Math.round(score.repeat * 100)}% · </b> : null}
+              {score.repeat ? <b class="repeat"><Say text={score.watched ? '[foe:pitboss|Pit Boss] has seen it' : '[high-card-repeat|High Card again]'} />: {Math.round(score.repeat * 100)}% · </b> : null}
               {teach ? (
                 <>
                   {level > 1 ? <><Say text="[hand-level|Lv]" quiet /> {level} · </> : ''}

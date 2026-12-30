@@ -21,6 +21,7 @@ describe('what the mark says', () => {
     expect(blameText('pellet', 'croupier')).toBe('Croupier, shot');
     expect(blameText('slug', 'snakeEyes')).toBe('Snake Eyes, shot');
     expect(blameText('blast', 'die')).toBe('Die, blast');
+    expect(blameText('blast', 'pitboss')).toBe('Pit Boss, chip');
   });
 
   it('holds, then fades out', () => {

@@ -4,7 +4,7 @@ import type { CombatApi, EnemyModule } from './api';
 import { AI, DOOR, ENEMY_STATS, OBJECTIVES, WAVES, attackSlots, hpScale, tempo, windupStretch, type AttackGroup } from './enemyConfig';
 import {
   angleTo, bossDeath, clamp, dist, enter, fan, initBoss, isBoss, keepInside, lead, living, queueBlast, ring, shoot, spawnPoint, steer,
-  stop, target, telegraph, updateBoss,
+  sourceOf, stop, target, telegraph, updateBoss,
 } from './bosses';
 import { segmentDistSq } from './collide';
 
@@ -22,6 +22,8 @@ export const ENEMY_INFO: Record<EnemyKind | BossKind, { name: string; hint: stri
   collector: { name: 'Collector', hint: 'When its laser stops following you, step off the line.' },
   ante: { name: 'Ante', hint: 'Keep back and slip through its rings. Killing it lets out four Chips.' },
   cooler: { name: 'Cooler', hint: 'Stay out of its chill so you keep drawing, and dodge its three shots.' },
+  usher: { name: 'Usher', hint: 'Its torch light keeps time running even if you stop. Step out, or kill it.' },
+  pitboss: { name: 'Pit Boss', hint: 'Step out of its marked circle, and never play one kind of hand twice running.' },
   dealer: { name: 'The Dealer', hint: 'Slip between his cards. When the hanging ones fly, change direction.' },
   pilot: { name: 'The Pilot', hint: 'Find the gap in each wall of shots and ride it through.' },
   snakeEyes: { name: 'Snake Eyes', hint: 'Sidestep their charges, and walk through the gaps in their shots.' },
@@ -167,6 +169,8 @@ const HOLDS: Partial<Record<Enemy['kind'], { group: AttackGroup; states: readonl
   ante: { group: 'ranged', states: ['windup'] },
   shill: { group: 'ranged', states: ['windup'] },
   cooler: { group: 'ranged', states: ['windup'] },
+  usher: { group: 'ranged', states: ['windup'] },
+  pitboss: { group: 'ranged', states: ['windup'] },
 };
 
 /**
@@ -547,6 +551,51 @@ const BRAINS: Record<EnemyKind, { first: string; act(c: Ctx): void }> = {
       } else {
         e.state = 'idle';
         circle(c, t.keep, 0.3, c.speed * 0.6);
+      }
+    },
+  },
+
+  usher: {
+    first: 'chase',
+    act(c) {
+      const { e } = c;
+      const t = AI.usher;
+      if (potshot(c, t, 'chase')) return;
+      // The torch stays on you, and it walks until you are well inside the light.
+      e.angle = angleTo(e, c.goal);
+      if (c.d > t.keep) {
+        e.state = 'chase';
+        chase(c);
+      } else {
+        e.state = 'idle';
+        circle(c, t.keep, 0.3, c.speed * 0.6);
+      }
+    },
+  },
+
+  pitboss: {
+    first: 'chase',
+    act(c) {
+      const { w, api, e } = c;
+      const t = AI.pitboss;
+      if (e.state === 'windup') {
+        stop(e);
+        if (!elapsed(c)) return;
+        // The chip falls where it pointed, not where you have got to.
+        api.hostileBlast(w, e.data.tx!, e.data.ty!, t.radius, 1, sourceOf(e));
+        enter(e, 'recover', t.recover);
+      } else if (e.state === 'recover') {
+        stop(e);
+        if (elapsed(c)) rest(c, 'chase', t.cooldown);
+      } else {
+        if (c.d > t.keep + 80) chase(c);
+        else circle(c, t.keep, 0.3, c.d < t.keep - 80 ? c.speed : c.speed * 0.6);
+        e.angle = angleTo(e, c.goal);
+        if (cooled(c) && c.d < t.range && mayAttack(c)) {
+          e.data.tx = c.goal.x;
+          e.data.ty = c.goal.y;
+          windUp(c, t.windup);
+        }
       }
     },
   },

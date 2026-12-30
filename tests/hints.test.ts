@@ -233,7 +233,7 @@ describe('the words', () => {
   const keys = [
     ...LESSONS.map((l) => l.id).filter((id) => !['who', 'hit', 'phase'].includes(id)),
     'pick-high', 'discard-picked', 'phase', 'phase-heal', 'who-undertaker', 'who-heiress',
-    ...['chip', 'die', 'croupier', 'cherry', 'bouncer', 'shark', 'roulette', 'cutpurse', 'shill', 'collector', 'ante', 'cooler', 'boss', 'blast', 'shot'].map((k) => `hit:${k}`),
+    ...['chip', 'die', 'croupier', 'cherry', 'bouncer', 'shark', 'roulette', 'cutpurse', 'shill', 'collector', 'ante', 'cooler', 'usher', 'pitboss', 'boss', 'blast', 'shot'].map((k) => `hit:${k}`),
     'map-elite', 'map-hurt', 'shop', 'cut', 'rest', 'rest-hurt', 'event', 'death',
   ];
 

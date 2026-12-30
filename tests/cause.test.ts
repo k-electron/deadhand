@@ -33,6 +33,11 @@ describe('how a death reads', () => {
     expect(causeOfDeath({ how: 'blast', by: 'die' })).toBe('the blast from a dead Die');
   });
 
+  it('does not call a Pit Boss’s chip the blast of a corpse', () => {
+    expect(causeOfDeath({ how: 'blast', by: 'pitboss' })).toBe('a heavy chip from a Pit Boss');
+    expect(howToDeal({ how: 'blast', by: 'pitboss' })).toContain('circle');
+  });
+
   it('claims nothing an old record does not know', () => {
     expect(causeOfDeath({ how: 'pellet', by: null })).toBe('a stray shot');
     expect(causeOfDeath({ how: 'touch', by: null })).toBe('the staff');
@@ -84,6 +89,7 @@ describe('what the hints are told hit you', () => {
     for (const kind of KINDS) expect(hurt('touch', kind)).toBe(isBoss(kind) ? 'boss' : kind);
     expect(hurt('slug', 'collector')).toBe('collector');
     expect(hurt('blast', 'die')).toBe('blast');
+    expect(hurt('blast', 'pitboss')).toBe('pitboss');
     expect(hurt('card', null)).toBe('shot');
     // A chip throws nothing of its own: that is Last words.
     expect(hurt('pellet', 'chip')).toBe('shot');

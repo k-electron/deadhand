@@ -28,6 +28,8 @@ const SPECS: Record<Enemy['kind'], Spec> = {
   collector: { r: 16, s: 1.02, body: 'e.collector', top: 38 },
   ante: { r: 23, s: 1.05, body: 'e.ante', top: 32 },
   cooler: { r: 20, s: 1.02, body: 'e.cooler', top: 34 },
+  usher: { r: 17, s: 1.12, body: 'e.usher', top: 36 },
+  pitboss: { r: 23, s: 1.04, body: 'e.pitboss', top: 42 },
   dealer: { r: 46, s: 1.06, body: 'b.dealer', top: 74 },
   pilot: { r: 46, s: 0.96, body: 'b.pilot.wheel', top: 76 },
   snakeEyes: { r: 40, s: 1.06, body: 'b.snake', top: 60 },
@@ -232,6 +234,20 @@ export class Enemies {
       case 'cooler':
         body.scale.set(1 + Math.sin(t * 3 + phase) * 0.04);
         break;
+      case 'usher': {
+        const ang = e.angle;
+        body.rotation = Math.sin(t * 3 + phase) * 0.05;
+        this.part(e.kind, a, 'e.usher.torch', 0, body.y + 4, ang, 1.15, Math.cos(ang) < 0 ? -1.15 : 1.15);
+        break;
+      }
+      case 'pitboss': {
+        // The arm hangs until there is something to point at, then points at it.
+        const pointing = e.state === 'windup' || e.state === 'recover';
+        const side = Math.cos(e.angle) < 0 ? -1 : 1;
+        const ang = pointing ? e.angle : Math.PI / 2 - side * 0.5;
+        this.part(e.kind, a, 'e.pitboss.arm', side * 17, body.y - 8, ang, 1, side);
+        break;
+      }
       case 'dealer': {
         const wind = e.state === 'windup' ? 1 - e.stateT / (e.stateLen || 1) : 0;
         const bob = Math.sin(t * 3 + phase) * 3;
@@ -294,6 +310,8 @@ export class Enemies {
       b.texture = this.bossTex('b.snake.coil:flash');
     } else if (flash && (e.kind === 'pilot' || e.kind === 'bookmaker')) {
       a.texture = this.bossTex(`b.${e.kind}:flash`);
+    } else if (flash && e.kind === 'pitboss') {
+      a.texture = this.tex('e.pitboss.arm:flash');
     } else if (flash && e.kind === 'founder') {
       a.texture = this.bossTex('b.founder.watch:flash');
     }

@@ -142,6 +142,8 @@ export function lessonText(key: string, c: HintContext): string {
     case 'hit:collector': return 'A thin line means a fast shot. Step off it.';
     case 'hit:ante': return 'Antes throw rings and split up. Keep your distance.';
     case 'hit:cooler': return 'Stay clear of the Cooler, and shoot it from afar.';
+    case 'hit:usher': return 'Time runs in the Usher’s light. Step out before you stop.';
+    case 'hit:pitboss': return 'A marked circle means a heavy chip is coming. Step out.';
     case 'hit:boss': return 'Watch the boss wind up, then move into open space.';
     case 'hit:blast': return 'A ring on the floor means a blast. Get out.';
     case 'hit:shot': return 'Red shots hurt. Slip between them, or dash through.';

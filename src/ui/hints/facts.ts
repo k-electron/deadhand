@@ -4,7 +4,7 @@ import { TUNING } from '../../sim/config';
 import { isBoss } from '../../sim/bosses';
 import { lens } from '../../render/aim-point';
 import type { Card, GameEvent, HandType, World } from '../../shared/types';
-import { partingShot } from '../cause';
+import { partingShot, thrown } from '../cause';
 import type { Deeds, Facts } from './rules';
 
 /** World units: how near counts as crowding, as a shot to get out of, and as too busy for words. */
@@ -29,7 +29,9 @@ let last: Hand = { key: '', type: 'high', at: [] };
 /** The strongest hand held, as positions. Worked out again only when the cards change. */
 function strongest(w: World): Hand {
   const cards = w.hand.cards;
-  const key = `${w.run.seed}|${w.run.vices.length}|${w.rule?.id ?? ''}|${cards.map((c) => `${c.id}.${c.foil ?? ''}`).join()}`;
+  // Under a Pit Boss the last hand thrown changes which is strongest.
+  const watched = w.enemies.some((e) => e.kind === 'pitboss' && !e.dead) ? w.hand.last : '';
+  const key = `${w.run.seed}|${w.run.vices.length}|${w.rule?.id ?? ''}|${watched}|${cards.map((c) => `${c.id}.${c.foil ?? ''}`).join()}`;
   if (key === last.key) return last;
   const ids = bestHand(cards, w.run, w);
   const picked: Card[] = cards.filter((c) => ids.includes(c.id));
@@ -118,7 +120,7 @@ export function facts(w: World, dt: number, stalled: boolean): Facts {
 
 /** What hit them, as the hints name it: a blast, the boss, the enemy that did it, or just a shot. */
 function cause({ how, by }: Extract<GameEvent, { t: 'playerHit' }>): string {
-  if (how === 'blast') return 'blast';
+  if (how === 'blast' && !thrown(by?.kind ?? null)) return 'blast';
   if (!by || partingShot(how, by.kind)) return 'shot';
   return isBoss(by.kind) ? 'boss' : by.kind;
 }
