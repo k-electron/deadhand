@@ -137,7 +137,8 @@
 .deadhand .pile .face .icon { opacity: .14; }
 .deadhand .pile > b { position: absolute; left: 0; width: 56px; top: 50%; translate: 0 -50%; font-size: 26px; font-weight: 900; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px var(--red-deep), 2px 2px 0 var(--ink); }
 .deadhand .pile .edge { position: absolute; top: 0; bottom: 0; right: 0; width: 9px; background: var(--ink); border: 1.5px solid var(--bone-dim); overflow: hidden; }
-.deadhand .pile .edge::after { content: ''; position: absolute; inset: 0; background: var(--gold); transform-origin: bottom; transform: scaleY(var(--p, 0)); }
+/* Uncovered from the foot, not stretched: stripes that are scaled as they fill shimmer. */
+.deadhand .pile .edge::after { content: ''; position: absolute; inset: 0; background: var(--gold); clip-path: inset(calc(100% - 100% * var(--p, 0)) 0 0 0); }
 .deadhand .draw-pile > span { padding: 1px 6px; background: var(--ink); font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; line-height: 1.5; }
 .deadhand .draw-pile[data-state=stalled] .edge::after { background: repeating-linear-gradient(0deg, #8a7a60 0 3px, transparent 3px 6px); }
 .deadhand .draw-pile[data-state=stalled] .face { filter: saturate(.25) brightness(.7); }
