@@ -339,14 +339,16 @@ describe('boss warnings match the attacks', () => {
     return list;
   };
 
-  it.each(['dealer', 'pilot', 'bookmaker', 'house'] as const)('the second hand of %s goes down the lines drawn for it', (kind) => {
+  it.each(['dealer', 'pilot', 'snakeEyes', 'bookmaker', 'house'] as const)('the second hand of %s goes down the lines drawn for it', (kind) => {
     const w = bossWorld(kind, 0);
     const shots = watchShots();
     const view = new Telegraphs(atlas);
     let thrown = 0;
     for (let f = 0; f < 60 * 30; f++) {
       for (const e of w.enemies) if (!e.boss) e.dead = true;
-      const boss = w.enemies.find((e) => e.boss);
+      const boss = w.enemies.find((e) => e.boss && !e.dead);
+      // Snake Eyes has it once one of them is left.
+      for (const e of w.enemies) if (e.boss && e !== boss) e.dead = true;
       if (boss) boss.hp = boss.maxHp * 0.25;
       hold(w, SPOTS[0]!);
       const before = shots.length;
