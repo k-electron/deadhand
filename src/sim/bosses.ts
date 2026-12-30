@@ -233,16 +233,17 @@ export function stepBlasts(w: World, api: CombatApi, dt: number): boolean {
 
 // ---------- Hanging bullets ----------
 
-function hang(e: Enemy, b: Bullet): void {
-  const n = e.data.hung ?? 0;
-  e.data[`h${n}`] = b.id;
-  e.data.hung = n + 1;
+/** `tag` keeps one batch of hanging shot apart from another, for a boss with two patterns in the air. */
+function hang(e: Enemy, b: Bullet, tag = ''): void {
+  const n = e.data[`hung${tag}`] ?? 0;
+  e.data[`h${tag}${n}`] = b.id;
+  e.data[`hung${tag}`] = n + 1;
 }
 
-function launch(w: World, e: Enemy, aim: (b: Bullet) => number, speed: number): void {
+function launch(w: World, e: Enemy, aim: (b: Bullet) => number, speed: number, tag = ''): void {
   const ids = new Set<number>();
-  for (let i = 0; i < (e.data.hung ?? 0); i++) ids.add(e.data[`h${i}`]!);
-  e.data.hung = 0;
+  for (let i = 0; i < (e.data[`hung${tag}`] ?? 0); i++) ids.add(e.data[`h${tag}${i}`]!);
+  e.data[`hung${tag}`] = 0;
   const v = speed * bulletPace(w);
   for (const b of w.bullets) {
     if (!ids.has(b.id)) continue;
@@ -633,6 +634,39 @@ const BOOKMAKER: Record<string, Pattern> = {
   },
 };
 
+/** A ring of cards hung round wherever the player is standing, open at `gap`, waiting to be sent in. */
+function closingRing(w: World, api: CombatApi, e: Enemy, gap: number, tag = ''): void {
+  const at = { x: w.player.x, y: w.player.y };
+  for (let i = 0; i < SHOTS.interest.cards; i++) {
+    const a = (i / SHOTS.interest.cards) * TAU;
+    if (Math.abs(Math.atan2(Math.sin(a - gap), Math.cos(a - gap))) < SHOTS.interest.door) continue;
+    const x = at.x + Math.cos(a) * SHOTS.interest.radius;
+    const y = at.y + Math.sin(a) * SHOTS.interest.radius;
+    if (x < 8 || y < 8 || x > w.arena.w - 8 || y > w.arena.h - 8) continue;
+    hang(e, shoot(w, api, x, y, a + Math.PI, 0, 'card', 8, 5), tag);
+  }
+  w.events.push({ t: 'telegraph', x: at.x, y: at.y, kind: 'collect' });
+}
+
+/**
+ * The Founder's patterns overlap, more as he weakens: a ring closes round the player on a clock of its own, over
+ * whatever else he is doing. The cards hang long enough to find the gap before they move.
+ */
+function overlap(c: Ctx): void {
+  const { w, api, e } = c;
+  const t = BOSS.overlap;
+  if (e.data.shut! > 0 && (e.data.shut = e.data.shut! - c.dt) <= 0) {
+    launch(w, e, (b) => Math.atan2(e.data.oy! - b.y, e.data.ox! - b.x), t.speed, 'o');
+  }
+  const every = t.every[phase(e)]!;
+  if ((e.data.lap = (e.data.lap ?? every) - c.dt) > 0) return;
+  e.data.lap = every;
+  e.data.shut = t.hang;
+  e.data.ox = w.player.x;
+  e.data.oy = w.player.y;
+  closingRing(w, api, e, range(w, 0, TAU), 'o');
+}
+
 /**
  * The man who built the place. Two hands sweep opposite ways, his interest closes round wherever you are, and his
  * gold shot keeps its own time: it is the one thing in the House that does not wait for you.
@@ -646,9 +680,9 @@ const FOUNDER: Record<string, Pattern> = {
       e.angle = angleTo(e, target(w)) + e.data.turn * 1.2;
     },
     tick: ({ w, api, e }) => volleys(e, 0.11, SHOTS.hands.volleys, (k) => {
-      shoot(w, api, e.x, e.y, e.angle + k * SHOTS.hands.sweep * e.data.turn!, 230, 'shard');
-      shoot(w, api, e.x, e.y, e.angle + Math.PI - k * SHOTS.hands.back * e.data.turn!, 165, 'card', 8);
-      if (phase(e) > 1 && k % 2) shoot(w, api, e.x, e.y, e.angle + Math.PI / 2 + k * SHOTS.hands.sweep * e.data.turn!, 195, 'pellet');
+      shoot(w, api, e.x, e.y, e.angle + k * SHOTS.hands.sweep * e.data.turn!, 230 * BOSS.founderPace, 'shard');
+      shoot(w, api, e.x, e.y, e.angle + Math.PI - k * SHOTS.hands.back * e.data.turn!, 165 * BOSS.founderPace, 'card', 8);
+      if (phase(e) > 1 && k % 2) shoot(w, api, e.x, e.y, e.angle + Math.PI / 2 + k * SHOTS.hands.sweep * e.data.turn!, 195 * BOSS.founderPace, 'pellet');
     }),
   },
   interest: {
@@ -662,29 +696,19 @@ const FOUNDER: Record<string, Pattern> = {
       const count = 2 + Math.min(phase(e), 1);
       const every = 1.1;
       volleys(e, every, count, (k) => {
-        const at = { x: w.player.x, y: w.player.y };
-        e.data.tx = at.x;
-        e.data.ty = at.y;
-        const gap = e.data.gapAt! + k * 2.2;
-        for (let i = 0; i < SHOTS.interest.cards; i++) {
-          const a = (i / SHOTS.interest.cards) * TAU;
-          if (Math.abs(Math.atan2(Math.sin(a - gap), Math.cos(a - gap))) < SHOTS.interest.door) continue;
-          const x = at.x + Math.cos(a) * SHOTS.interest.radius;
-          const y = at.y + Math.sin(a) * SHOTS.interest.radius;
-          if (x < 8 || y < 8 || x > w.arena.w - 8 || y > w.arena.h - 8) continue;
-          hang(e, shoot(w, api, x, y, a + Math.PI, 0, 'card', 8, 5));
-        }
-        w.events.push({ t: 'telegraph', x: at.x, y: at.y, kind: 'collect' });
+        e.data.tx = w.player.x;
+        e.data.ty = w.player.y;
+        closingRing(w, api, e, e.data.gapAt! + k * 2.2);
       });
       if (e.data.launched! < count && e.data.clock! >= e.data.launched! * every + 0.65) {
-        launch(w, e, (b) => Math.atan2(e.data.ty! - b.y, e.data.tx! - b.x), 130);
+        launch(w, e, (b) => Math.atan2(e.data.ty! - b.y, e.data.tx! - b.x), 130 * BOSS.founderPace);
         e.data.launched!++;
       }
     },
   },
   collect: {
     name: 'founder:collect', windup: 0.8, fire: 2.2,
-    tick: ({ w, api, e }) => volleys(e, 0.45, 4 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 235) : aimed(w, e), SHOTS.collect.cards + (k % 2) * SHOTS.collect.extra, SHOTS.collect.step, 235)),
+    tick: ({ w, api, e }) => volleys(e, BOSS.collectEvery, 5 + phase(e), (k) => fan(w, api, e, k % 2 ? led(w, e, 235 * BOSS.founderPace) : aimed(w, e), SHOTS.collect.cards + (k % 2) * SHOTS.collect.extra, SHOTS.collect.step, 235 * BOSS.founderPace)),
   },
   watch: {
     name: 'founder:watch', windup: 1.2, fire: 0.4,
@@ -834,7 +858,7 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   const next = phaseFor(w, e);
   if (next > phase(e)) {
     e.data.phase = next;
-    e.data.hung = 0;
+    e.data.hung = e.data.hungo = e.data.shut = 0;
     w.events.push({ t: 'bossPhase', phase: next + 1 });
     if (w.run.act === 1) api.heal(w, BOSS.dealerHeal);
     api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
@@ -842,6 +866,8 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
     enter(e, 'recover', BOSS.phaseRecover);
     return;
   }
+
+  if (e.kind === 'founder') overlap(c);
 
   e.stateT -= dt;
   if (e.state === 'idle') {

@@ -60,8 +60,15 @@ Bosses: act 1 **The Dealer** (deals fans and rings of cards), act 2 **Snake Eyes
 choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned"). Acts 1 and 2
 each have a second boss, **The Pilot** (walls of current) and **The Bookmaker** (lanes), picked by the seed.
 
+**Crews.** From the third row of act 2, some waves are not drawn at random but sent as a crew (`src/sim/crews.ts`):
+named staff standing where they make one problem together, such as a shill and two collectors behind a bouncer, or a
+roulette on either hand with sharks between. About 4 waves in 10 in act 2 and 2 in 3 in act 3, never the same crew
+twice in a room, and never in a Hold room. **Elite rooms** past act 1 are harder than the plain fight beside them: the
+elite arrives at the head of a crew, with two affixes that suit it, and act 3 sends two elites at once.
+
 Room objectives: some fights from the fourth row of act 1 on ask to Hold the spotlight, Hunt the marked croupier or
-survive a Debt of world time. The map says which before the room is chosen.
+survive a Debt of world time. The map says which before the room is chosen. From act 2 the Hunt's mark is joined by a
+guard each time it slips away, and every wave of a Debt after the first is a crew.
 
 ## Pacing
 - The first act ramps from two gentle waves to four full ones. No hidden difficulty: enemies never scale with how well you play.
@@ -82,7 +89,9 @@ survive a Debt of world time. The map says which before the room is chosen.
 ## The fourth floor
 Beat the House holding all three acts' Aces and the stairs open: the House's account is settled and paid there and
 then, and the run goes on to a short fourth act and **The Founder**, who deals from the House's patterns and runs a
-watch whose slugs keep their own time, so standing still does not stop them. Beating him is the true ending: the watch
+watch whose slugs keep their own time, so standing still does not stop them. His shot is faster than the House's, he
+barely pauses between patterns, and a ring of cards closes round the player on a clock of its own, more often each
+phase, over whatever else he is doing. He is meant to be the hardest fight in the game. Beating him is the true ending: the watch
 stops, and the Clerk, Mags and Ott are paid off. Losing upstairs loses nothing already paid.
 
 ## Endless ("Stay at the table")

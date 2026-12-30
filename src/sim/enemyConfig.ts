@@ -66,7 +66,7 @@ export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number
   /** One body where Snake Eyes has two. */
   bookmaker: { r: 44, hp: 80000, speed: 95 },
   house: { r: 64, hp: 140000, speed: 45 },
-  founder: { r: 52, hp: 240000, speed: 60 },
+  founder: { r: 52, hp: 205000, speed: 60 },
 };
 
 /** Past the House: the fourth floor and whatever follows. It plays by the third act's tables except where said. */
@@ -104,6 +104,30 @@ export const ENDLESS = {
 };
 
 export const AFFIXES: readonly Affix[] = ['swift', 'armoured', 'splitting', 'vampiric', 'volatile'];
+
+/**
+ * Crews (`crews.ts`). From depth `fromDepth` on, this share of waves, by act, is a crew topped up with at most `chips`
+ * chips in place of a draw at random. `jitter` is how far from its post a member may turn up.
+ */
+export const CREW = {
+  fromDepth: 10,
+  chance: [0, 0.4, 0.65] as const,
+  chips: [0, 8, 10] as const,
+  /** A marked door's waves are bigger to begin with, and keep more of that. */
+  doorChips: [0, 13, 13] as const,
+  jitter: 45,
+};
+
+/** What a crew's elite carries: two that work with what it already does. A wheel that never moves is never swift. */
+export const ELITE_PAIRS: Partial<Record<EnemyKind, readonly (readonly Affix[])[]>> = {
+  die: [['swift', 'volatile'], ['armoured', 'splitting'], ['swift', 'vampiric']],
+  croupier: [['armoured', 'splitting'], ['armoured', 'volatile']],
+  bouncer: [['swift', 'vampiric'], ['armoured', 'volatile'], ['armoured', 'splitting']],
+  shark: [['swift', 'vampiric'], ['swift', 'volatile']],
+  roulette: [['armoured', 'splitting'], ['armoured', 'volatile']],
+  collector: [['armoured', 'splitting'], ['swift', 'volatile']],
+  ante: [['armoured', 'vampiric'], ['swift', 'volatile']],
+};
 
 export const AI = {
   spawnT: 0.7,
@@ -179,15 +203,19 @@ export const OBJECTIVES = {
   /** No new wave while this many are still standing. */
   crowd: 22,
   timeout: 9,
-  /** `budget` scales each wave: these rooms ask for something on top of staying alive. */
-  hold: { goal: [9, 11, 13] as const, budget: 0.6, r: 165, move: 6, margin: 210, near: 260, far: 420 },
-  debt: { goal: [18, 22, 26] as const, budget: 0.7 },
+  /** `budget` scales each wave, by act: these rooms ask for something on top of staying alive. */
+  hold: { goal: [9, 11, 13] as const, budget: [0.6, 0.6, 0.6] as const, r: 165, move: 6, margin: 210, near: 260, far: 420 },
+  debt: { goal: [18, 22, 26] as const, budget: [0.7, 0.9, 0.95] as const },
   /**
    * The mark is an elite croupier with this much of one's health, keeps further off, and deals only `cards` at a time,
    * `cooldown` times as far apart: it is there to be caught. It cannot be burst: its health is in `legs`, and as each
    * one empties it vanishes and turns up across the table `vanish` seconds later.
    */
-  hunt: { budget: 0.5, hp: 0.9, keep: 1.5, legs: 3, vanish: 0.9, cards: 3, cooldown: 1.8 },
+  hunt: {
+    budget: [0.5, 0.75, 0.8] as const, hp: 0.9, keep: 1.5, legs: 3, vanish: 0.9, cards: 3, cooldown: 1.8,
+    /** By act: who turns up to stand in the way each time the mark slips. */
+    guard: [[], ['bouncer', 'die'], ['bouncer', 'collector']] as const,
+  },
 };
 
 export const BOSS = {
@@ -195,10 +223,13 @@ export const BOSS = {
   /** Idle and recovery are multiplied by this in each successive phase. */
   phaseHaste: [1, 0.85, 0.7],
   /** Per boss: the Dealer is the first one anybody meets, so it leaves long gaps between its deals. */
-  idle: { dealer: 3, pilot: 3, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3, founder: 0.35 },
-  recover: { dealer: 2.8, pilot: 2.8, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7, founder: 0.7 },
+  idle: { dealer: 3, pilot: 3, snakeEyes: 0.3, bookmaker: 0.3, house: 0.3, founder: 0.05 },
+  recover: { dealer: 2.8, pilot: 2.8, snakeEyes: 0.7, bookmaker: 0.7, house: 0.7, founder: 0.2 },
   /** Speed of the first boss's shot, in place of the floor's tempo. */
   dealerTempo: 0.85,
+  /** And the last boss's patterns are this much faster than their own numbers say. */
+  founderPace: 1.35,
+  collectEvery: 0.3,
   phaseRecover: 2,
   phases: [0.66, 0.33],
   maxAdds: 8,
@@ -216,6 +247,8 @@ export const BOSS = {
   /** By act. The first boss sends few: its fight is long enough to learn without a crowd in it. */
   addEvery: [90, 8, 8],
   addCount: [1, 4, 4],
+  /** The Founder's second, overlapping ring: seconds between them by phase (0 is none), then how it flies. */
+  overlap: { every: [4, 2, 1.1] as const, hang: 0.7, speed: 240 },
   /** Health the first boss hands back each time it changes its game: it forgives a mistake or two. */
   dealerHeal: 6,
   rule: { duration: 10, cooldown: 9 },
@@ -242,7 +275,11 @@ export const WAVES = {
   maxBudget: 35,
   /** Act 2 is where a run is meant to be tested hardest. */
   actBudget: [1.15, 1.25, 1.17] as const,
-  eliteBudget: 0.75,
+  /**
+   * By act. Past the first, an elite room's waves are nearly as big as a plain fight's, or as big, and its elites come
+   * on top: it pays more, so it has to ask more.
+   */
+  eliteBudget: [0.75, 0.9, 1] as const,
   /** Next wave once this fraction of the last is left (and a short breather has passed), or after timeout. */
   remain: 0.15,
   breather: 2,
