@@ -2,6 +2,7 @@
 import { chance, hashSeed, range } from '../shared/rng';
 import type { Bullet, Effect, Enemy, FrameInput, MapNode, Pickup, RunState, Shot, World } from '../shared/types';
 import { playerStats } from '../run/run';
+import { viceById } from '../run/vices';
 import type { CombatApi } from './api';
 import { addHitstop, detonate, updateEffects, updateShots } from './attacks';
 import { clampToArena, compact, Grid, obstacleAt, pushOut, segmentDistSq } from './collide';
@@ -147,10 +148,9 @@ export const api: CombatApi = {
   hurtPlayer(w, amount, x, y, how = 'touch', by = null) {
     const p = w.player;
     if (w.status !== 'fighting' || !(amount > 0) || p.invuln > 0 || p.dashT > 0) return false;
-    let prevented = false;
-    eachVice(w, (hooks, self) => {
-      if (!prevented && hooks.hurt?.(w, api, amount, self) === false) prevented = true;
-    });
+    // What turns a hit away is asked first: vices that answer to being hit must not hear of one that never landed.
+    const shieldFirst = [...w.run.vices].sort((a, b) => Number(b.id === 'rabbit_foot') - Number(a.id === 'rabbit_foot'));
+    const prevented = shieldFirst.some((v) => viceById(v.id)?.hooks.hurt?.(w, api, amount, v) === false);
     // A prevented hit still grants the grace period, or the same attack would land next frame.
     p.invuln = TUNING.player.invuln;
     if (prevented) return false;
@@ -507,7 +507,9 @@ function substep(w: World, input: FrameInput, h: number, dash: boolean): void {
 
   if (w.status === 'fighting') {
     updateDraw(w, dt);
-    if (director.update(w, api, dt)) {
+    // The director sets off the blasts still pending, and the last one can kill the player just as it finds the
+    // room empty: the death stands.
+    if (director.update(w, api, dt) && alive(w)) {
       w.status = 'cleared';
       api.clearBullets(w, p.x, p.y, Infinity);
       w.events.push({ t: 'cleared' });

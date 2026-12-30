@@ -23,7 +23,7 @@ export function trackRoom(room: RoomFacts, w: World, events: readonly GameEvent[
         room.hands.push(e.score.type);
         room.multi = 0;
         room.handAt = w.time;
-        bump(tally, 'hearts', e.score.scoring.filter((c) => c.suit === 'H' || c.foil === 'wild').length);
+        if (e.score.bannedSuit !== 'H') bump(tally, 'hearts', e.score.scoring.filter((c) => c.suit === 'H' || c.foil === 'wild').length);
         break;
       case 'kill':
         if (w.time - room.handAt > HAND_REACH) break;

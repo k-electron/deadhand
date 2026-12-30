@@ -10,7 +10,7 @@ import { ENEMY_INFO } from '../../sim/enemies';
 import type { MapNode, NodeKind, RunState } from '../../shared/types';
 import { useUi } from '../context';
 import { codexOpener, describes, Say } from '../describe';
-import { worthShowing } from '../disclose';
+import { doorSighted, worthShowing } from '../disclose';
 import { Cut } from '../glyphs';
 import { Tip } from '../hints/screen';
 import { Intro } from '../intro';
@@ -39,28 +39,40 @@ const GOAL_TERM: Record<Objective, string> = { hold: 'hold', hunt: 'hunt', debt:
 /** What the ordinary fight behind a marked door pays. */
 const ordinary = (kind: NodeKind): string => (kind === 'elite' ? 'Gives a vice and gold.' : 'Gives gold and one reward.');
 
+/** An act’s Ace is won once. A second marked door in the act still opens, for the rest of what it pays. */
+const holds = (run: RunState): boolean => run.aces.includes(run.act);
+const GOLD = DOOR.gold === 2 ? 'double' : `${DOOR.gold} times the`;
+
 /** What a marked door is, in the words used wherever one is offered. */
-const DOOR_TEXT = 'Staff from higher up the House: faster, quicker to strike, more of them, and a marked elite leads every wave. ' +
-  'Win it for a vice of your choice, double gold and this act’s Ace. It is far above the usual fight: leave it until this act feels easy.';
+const doorText = (held: boolean): string =>
+  'Staff from higher up the House: faster, quicker to strike, more of them, and a marked elite leads every wave. ' +
+  (held ? `Win it for a vice of your choice and ${GOLD} gold. No Ace: you already hold this act’s. ` : `Win it for a vice of your choice, ${GOLD} gold and this act’s Ace. `) +
+  'It is far above the usual fight: leave it until this act feels easy.';
+
+/** Real milliseconds: the longest the two halves of a double click are usually apart. */
+const DOUBLE_PRESS = 500;
 
 /** Asked when a room with a marked door in reach is pressed: the newcomer cannot know the A is a second way in. */
 export function DoorModal({ node }: { node: number }) {
   const { game, close, closeAll } = useUi();
   const run = game.run.value;
   const n = run?.map.nodes.find((o) => o.id === node);
+  // The marked door's choice can open under the pointer: a double click on the room must not walk through it.
+  const opened = useRef(performance.now());
   if (!run || !n) return null;
   const goal = objectiveFor(run, n);
+  const held = holds(run);
   const go = (marked: boolean): void => { closeAll(); game.chooseNode(node, marked); };
   return (
     <Modal title="Which fight?" class="list confirm door-ask">
       <p>This room has two ways in. The ordinary fight is still here.</p>
       <button type="button" class="sheet choice" data-autofocus onClick={() => go(false)}>
         <strong>Ordinary fight</strong>
-        <span>{ordinary(n.kind)} No Ace.{goal ? ` ${OBJECTIVES[goal][1]}` : ''}</span>
+        <span>{ordinary(n.kind)}{held ? '' : ' No Ace.'}{goal ? ` ${OBJECTIVES[goal][1]}` : ''}</span>
       </button>
-      <button type="button" class="sheet choice marked" data-door-go onClick={() => go(true)}>
+      <button type="button" class="sheet choice marked" data-door-go onClick={() => { if (performance.now() - opened.current > DOUBLE_PRESS) go(true); }}>
         <strong><i class="ace-token" aria-hidden="true">A</i> Marked door (much harder)</strong>
-        <span>A second, harder way into the same room. Gives this act’s Ace, a vice of your choice and {DOOR.gold === 2 ? 'double' : `${DOOR.gold} times the`} gold.</span>
+        <span>A second, harder way into the same room. {held ? `Gives a vice of your choice and ${GOLD} gold. No Ace: you already hold this act’s.` : `Gives this act’s Ace, a vice of your choice and ${GOLD} gold.`}</span>
       </button>
       <Button onClick={close}>Cancel</Button>
     </Modal>
@@ -135,9 +147,9 @@ function Board({ run, marked }: { run: RunState; marked: ReadonlySet<number> }) 
           const door = marked.has(n.id) && !visited.has(n.id) && (
             <button
               key={`door-${n.id}`} type="button" class={`marked-door${can ? ' open' : ''}`} style={style} data-door={n.id} aria-disabled={!can}
-              aria-label={`Marked door, ${where}. Harder ${KINDS[n.kind][0].toLowerCase()} for this act’s Ace${can ? '' : '. Out of reach'}`}
-              {...describes(<><strong>Marked door</strong><p>A second, harder way into this room. The ordinary fight is still there. Prize: this act’s Ace.{can ? '' : ' Out of reach from here.'}</p></>)}
-              onClick={() => { if (can) show({ id: 'confirm', title: 'Marked door', text: DOOR_TEXT, yes: 'Open it', onYes: () => game.chooseNode(n.id, true) }); }}
+              aria-label={`Marked door, ${where}. Harder ${KINDS[n.kind][0].toLowerCase()} for ${holds(run) ? 'better pay' : 'this act’s Ace'}${can ? '' : '. Out of reach'}`}
+              {...describes(<><strong>Marked door</strong><p>A second, harder way into this room. The ordinary fight is still there. {holds(run) ? 'You already hold this act’s Ace: it pays a vice of your choice and more gold.' : 'Prize: this act’s Ace.'}{can ? '' : ' Out of reach from here.'}</p></>)}
+              onClick={() => { if (can) show({ id: 'confirm', title: 'Marked door', text: doorText(holds(run)), yes: 'Open it', onYes: () => game.chooseNode(n.id, true) }); }}
             >
               A
             </button>
@@ -150,7 +162,7 @@ function Board({ run, marked }: { run: RunState; marked: ReadonlySet<number> }) 
               <strong>{n.kind === 'boss' ? name : KINDS[n.kind][0]}</strong>
               <p>{n.kind === 'elite' ? 'Harder. Winning gives a vice. ' : ''}{plain(tell(n.kind, known)?.short ?? KINDS[n.kind][1])}</p>
               {goal && <p><b>{OBJECTIVES[goal][0]}.</b> {OBJECTIVES[goal][1]}</p>}
-              {asks && <p>The red A is a second, harder way into this room, for an Ace. The ordinary fight is still here.</p>}
+              {asks && <p>The red A is a second, harder way into this room, for {holds(run) ? 'better pay' : 'an Ace'}. The ordinary fight is still here.</p>}
               {!can && !visited.has(n.id) && <p><em>Not in reach yet.</em></p>}
             </>
           );
@@ -259,8 +271,8 @@ export function MapScreen() {
   const learned = game.learned.value;
   const doors = markedDoors(run);
   const inReach = reachable(run).some((id) => doors.includes(id));
-  // Until one is within reach, a first run is not shown doors it can do nothing about.
-  const showDoors = worthShowing(meta, learned, 'aces', inReach || run.aces.length > 0 || doors.some((id) => run.visited.includes(id)));
+  // Until one has been within reach, a first run is not shown doors it can do nothing about.
+  const showDoors = worthShowing(meta, learned, 'aces', run.aces.length > 0 || doorSighted(run, doors));
   const showBlood = worthShowing(meta, learned, 'blood', run.blood > 0);
   const showVices = worthShowing(meta, learned, 'vices', run.vices.length > 0);
   const showAces = !run.beyond && showDoors;
@@ -305,11 +317,12 @@ export function MapScreen() {
           {showAces && (
             <div class="aces" role="group" aria-label={`Aces held: ${run.aces.length} of ${ACES}`}>
               <p>
-                <b><Say text="[ace-prize|Aces]" /> {run.aces.length} of {ACES}.</b> {run.aces.length >= ACES ? 'Beat the House and the stairs go up.'
-                  : run.aces.includes(run.act) ? 'This act’s Ace is yours.' : stairsKnown ? 'All three open the stairs.' : 'Optional: one an act.'}
+                <b><Say text="[ace-prize|Aces]" /> {run.aces.length} of {ACES}.</b> {run.weekly ? `${holds(run) ? 'This act’s Ace is yours.' : 'Optional: one an act.'} The weekly table has no stairs.`
+                  : run.aces.length >= ACES ? 'Beat the House and the stairs go up.'
+                  : holds(run) ? 'This act’s Ace is yours.' : stairsKnown ? 'All three open the stairs.' : 'Optional: one an act.'}
               </p>
               {/* With a door in reach the plain fact comes first: its room has the ordinary fight too. */}
-              {run.aces.length < ACES && (inReach ? <p class="door-line">Red A: a second, harder way into that room. The ordinary fight is still there.</p> : <Intro id="aces" />)}
+              {run.aces.length < ACES && (inReach ? <p class="door-line">Red A: a second, harder way into that room.{holds(run) ? ' No second Ace there.' : ''} The ordinary fight is still there.</p> : <Intro id="aces" />)}
             </div>
           )}
           {run.laws.length > 0 && <LawList run={run} />}
@@ -339,7 +352,7 @@ export function MapScreen() {
           </li>
         ))}
         {showDoors && !run.beyond && doors.length > 0 && (
-          <li class="k-door" data-term="marked-door"><i aria-hidden="true">A</i><b>Marked door</b><span>Much harder. Pays an Ace</span></li>
+          <li class="k-door" data-term="marked-door"><i aria-hidden="true">A</i><b>Marked door</b><span>{holds(run) ? 'Much harder. Pays better' : 'Much harder. Pays an Ace'}</span></li>
         )}
       </ul>
     </Screen>

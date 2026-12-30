@@ -472,7 +472,7 @@ function readScreen(v: unknown): SavedScreen | null {
     case 'reward': {
       const choices = list(s.choices).map(readOffer);
       if (!choices.length || choices.some((c) => !c) || s.taken === true) return null;
-      return { id: 'reward', gold: whole(s.gold, 0), choices: choices as Offer[], taken: false };
+      return { id: 'reward', gold: whole(s.gold, 0), choices: choices as Offer[], taken: false, ...(s.spare === true ? { spare: true } : {}) };
     }
     case 'shop': {
       const shop = obj(s.shop);

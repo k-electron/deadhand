@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { enterNode, markedDoors, newRun, reachable, rollRewards } from '../src/run/run';
-import { loadMeta, loadRun, saveRun, type StorageLike } from '../src/run/save';
-import { api, createWorld, finishRoom } from '../src/sim/combat';
+import { generateMap } from '../src/run/map';
+import { MAX_STAKE } from '../src/run/stakes';
+import { loadMeta, loadRun, loadSession, saveRun, saveSession, type StorageLike } from '../src/run/save';
+import { api, createWorld, finishRoom, step } from '../src/sim/combat';
 import { overtime } from '../src/sim/director';
 import { BOSS, DOOR } from '../src/sim/enemyConfig';
-import type { MapNode, RunState } from '../src/shared/types';
+import type { FrameInput, MapNode, RunState } from '../src/shared/types';
 
 function memory(): StorageLike {
   const data = new Map<string, string>();
@@ -74,6 +76,69 @@ describe('marked doors', () => {
     w.status = 'dead';
     finishRoom(w);
     expect(w.run.aces).toEqual([]);
+  });
+});
+
+describe('three Aces in every run', () => {
+  /** Plain, daily and weekly runs at every stake, each looked at in all three acts. */
+  function* acts(): Generator<RunState> {
+    const meta = loadMeta(memory());
+    for (let i = 0; i < 1500; i++) {
+      const week = i % 10 === 9 ? `2027-W${String(1 + (i % 52)).padStart(2, '0')}` : undefined;
+      const daily = i % 10 === 8;
+      const run = newRun({ character: 'gunslinger', stake: i % (MAX_STAKE + 1), seed: daily ? `daily-${i}` : `aces-${i}`, daily, meta, week });
+      for (const act of [1, 2, 3] as const) {
+        run.act = act;
+        if (act > 1) run.map = generateMap(run, act, run.stake);
+        yield run;
+      }
+    }
+  }
+
+  it('has a marked door in every act that some way from the start leads to', () => {
+    for (const run of acts()) {
+      const doors = new Set(markedDoors(run));
+      const leads = (n: MapNode): boolean => doors.has(n.id) || n.next.some((id) => leads(node(run, id)));
+      expect(run.map.nodes.some((n) => n.row === 0 && leads(n)), `${run.seed} act ${run.act} stake ${run.stake}`).toBe(true);
+    }
+  });
+
+  it('forces nobody: every marked room is a fight, and entering it takes the ordinary one unless the door is asked for', () => {
+    for (const run of acts()) {
+      for (const id of markedDoors(run)) {
+        expect(node(run, id).kind).toBe('fight');
+        below(run, id);
+        enterNode(run, id);
+        expect(run.door).toBeNull();
+      }
+    }
+  });
+});
+
+describe('winning the Ace', () => {
+  const still: FrameInput = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, dash: false, play: false, discard: false, toggle: [], best: false, sort: null, clear: false };
+
+  it('is lost to a player killed by the last blast, though that empties the room', () => {
+    const run = start('boom');
+    const id = markedDoors(run)[0]!;
+    below(run, id);
+    enterNode(run, id, true);
+    const w = createWorld(run, node(run, id));
+    w.wave = w.waves;
+    w.player.hp = 1;
+    const foe = api.spawnEnemy(w, 'bouncer', w.player.x, w.player.y, { elite: true, affixes: ['volatile'], spawnT: 0 });
+    api.damageEnemy(w, foe, 1e9, { source: 'gun' });
+    for (let i = 0; i < 5000 && w.status === 'fighting'; i++) step(w, still, 1 / 60);
+    expect(w.status).toBe('dead');
+    finishRoom(w);
+    expect(run).toMatchObject({ hp: 0, aces: [] });
+  });
+
+  it('keeps through a reload that a second door in an act won no second Ace', () => {
+    const run = start('twice');
+    const s = memory();
+    saveSession(s, run, { id: 'reward', gold: 30, choices: [{ kind: 'gold', amount: 1 }], taken: false, spare: true }, null);
+    expect(loadSession(s, run)?.screen).toMatchObject({ spare: true });
   });
 });
 

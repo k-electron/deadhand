@@ -4,7 +4,7 @@ import type { Card, Foil, HandType, MapNode, Offer, Rank, RunState, Suit } from 
 import type { Rarity } from '../sim/api';
 import { TUNING } from '../sim/config';
 import { DOOR } from '../sim/enemyConfig';
-import { HAND_ORDER, HAND_SPECS, hitOf } from '../sim/hands';
+import { deckCanMake, HAND_ORDER, HAND_SPECS, hitOf, mergedRules } from '../sim/hands';
 import { playerStats } from './stats';
 import { deckOf } from './decks';
 import { VICES, viceById } from './vices';
@@ -96,9 +96,10 @@ const TRICK_WEIGHTS: Record<HandType, number> = {
 export function rollTrick(run: RunState): HandType {
   const counts = run.stats.handCounts;
   const total = Math.max(1, HAND_ORDER.reduce((s, h) => s + (counts[h] ?? 0), 0));
-  // No Trick for five of a kind while the deck cannot make one.
-  const five = run.deck.some((c) => run.deck.filter((o) => o.rank === c.rank).length >= 5);
-  return weighted(run, HAND_ORDER.filter((h) => five || h !== 'five').map((h) => [h, TRICK_WEIGHTS[h] + (40 * (counts[h] ?? 0)) / total] as const));
+  // No Trick for a hand the deck cannot make.
+  const rules = mergedRules(run);
+  const makeable = HAND_ORDER.filter((h) => deckCanMake(h, run.deck, rules));
+  return weighted(run, makeable.map((h) => [h, TRICK_WEIGHTS[h] + (40 * (counts[h] ?? 0)) / total] as const));
 }
 
 /** Always foiled, since a plain card only thins the deck's odds; never outside what the character's deck is built from. */

@@ -225,7 +225,8 @@ export function WaveOrBoss() {
   const [ruleId = '', ruleName, ruleText = ''] = rule.value.split('|');
   const objective = ruleId.startsWith('obj:');
   // The marked door's own line is the small tag under the wave, which no other banner can push out.
-  const marked = useHud((w) => !!w.marked, false);
+  // Only while the room is undecided: once it is cleared the Ace is held, whether or not it was before.
+  const marked = useHud((w) => (w.marked && w.status === 'fighting' ? (w.run.aces.includes(w.run.act) ? 'held' : 'open') : ''), '');
   const banner = rule.value && ruleId !== 'obj:door';
   // Read once, it shrinks to its name and count: a tall banner hides enemies and shots. A new rule stands in full again.
   const up = useRef({ world: null as object | null, key: '', at: 0 });
@@ -244,7 +245,7 @@ export function WaveOrBoss() {
         <div class="wave" data-term="wave"><span>Wave</span><Cut text={wave.value} /></div>
       )}
       {marked.value && (
-        <p class="ace-room" data-term="marked-door" role="status"><i aria-hidden="true">A</i> Ace room: clear it to win the Ace</p>
+        <p class="ace-room" data-term="marked-door" role="status"><i aria-hidden="true">A</i> {marked.value === 'held' ? 'Ace room: you hold this Ace already' : 'Ace room: clear it to win the Ace'}</p>
       )}
       <Powers />
       {banner && (

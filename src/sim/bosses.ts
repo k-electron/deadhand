@@ -476,6 +476,8 @@ export function lawRule(run: World['run']): HouseRule | null {
 export const clearRule = (w: World): void => setRule(w, lawRule(w.run));
 /** A House Rule is up (the table may be showing something else). */
 const banning = (w: World): boolean => !!(w.rule?.bannedSuit || w.rule?.bannedHand);
+/** A boss's own House Rule is up, the kind that runs out: a law's standing ban is not one. */
+const ruling = (w: World): boolean => !!w.rule?.id.startsWith('ban-');
 
 function imposeRule(w: World, e: Enemy): void {
   const t = BOSS.rule.duration;
@@ -806,7 +808,7 @@ export const patternName = (e: Enemy): string | undefined => (e.data.pattern ===
 
 function choose(c: Ctx): void {
   const { w, e } = c;
-  if (e.kind === 'house' && !banning(w) && e.data.ruleCd! <= 0) return begin(c, 'edict');
+  if (e.kind === 'house' && !ruling(w) && e.data.ruleCd! <= 0) return begin(c, 'edict');
   const ids = Object.keys(patterns(e));
   const deck = ORDERS[e.kind as BossKind]?.[phase(e)] ?? ids;
   const fresh = deck.filter((id) => ids.indexOf(id) !== e.data.pattern);
@@ -844,8 +846,8 @@ export function updateBoss(w: World, api: CombatApi, e: Enemy, dt: number): void
   const c: Ctx = { w, api, e, dt };
   if (e.state === 'spawn') enter(e, 'idle', BOSS.introIdle);
 
-  if (e.kind === 'house') {
-    if (w.rule && banning(w)) {
+  if (e.kind === 'house' || e.kind === 'founder') {
+    if (w.rule && ruling(w)) {
       e.data.ruleT = (e.data.ruleT ?? w.rule.t) - dt;
       w.rule.t = Math.max(0, e.data.ruleT);
       if (e.data.ruleT <= 0) {

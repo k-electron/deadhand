@@ -3,7 +3,7 @@ import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '.
 import type { CombatApi, DirectorModule } from './api';
 import { AFFIXES, AI, BOSS, BOSS_STATS, CREW, DOOR, ELITE_PAIRS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
 import { CREWS, type Crew } from './crews';
-import { bossFor, clamp, clearRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
+import { bossFor, clamp, clearRule, lawRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
 /** A circle [x, y, r] in px from the middle of the arena. */
 type Stack = readonly [number, number, number];
@@ -302,10 +302,13 @@ function banner(w: World): void {
   const kind = objectiveOf(w)!;
   const left = Math.max(0, Math.ceil(w.director.goal! - w.director.held!));
   const { name, text } = BANNERS[kind];
-  const line = text(left);
+  // A law's banned suit stays banned under the banner, and the banner goes on saying so.
+  const law = lawRule(w.run);
+  // The law comes first: the HUD reads the count off the end of the line.
+  const line = law ? `${law.text} ${text(left)}` : text(left);
   if (w.rule?.text === line) return;
-  const first = !w.rule;
-  w.rule = { id: `obj:${kind}`, name, text: line, t: left };
+  const first = w.rule?.id !== `obj:${kind}`;
+  w.rule = { id: `obj:${kind}`, name, text: line, t: left, ...(law?.bannedSuit ? { bannedSuit: law.bannedSuit } : {}) };
   // Announced once; after that only the count changes.
   if (first) w.events.push({ t: 'rule', rule: w.rule });
 }
@@ -434,7 +437,10 @@ export const director: DirectorModule = {
     const pending = stepBlasts(w, api, dt);
     if (w.kind === 'boss') return bossRoom(w, api, dt);
     if (w.director.objective) return objectiveRoom(w, api, dt);
-    if (w.marked && !w.rule) setRule(w, { id: 'obj:door', name: 'Marked door', text: 'This is the Ace room. Clear it and the Ace is yours.', t: 0 });
+    if (w.marked && !w.rule) {
+      const text = w.run.aces.includes(w.run.act) ? 'You already hold this act’s Ace.' : 'This is the Ace room. Clear it and the Ace is yours.';
+      setRule(w, { id: 'obj:door', name: 'Marked door', text, t: 0 });
+    }
     // Elites that mend faster than a thin hand can cut would otherwise hold a player here for good.
     lastOrders(w);
     const alive = living(w);

@@ -29,9 +29,10 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
   const full = run.vices.length >= run.viceSlots && screen.choices.some((c) => c.kind === 'vice');
   const offered = screen.choices.some((c) => c.kind === 'vice');
   const showVices = worthShowing(game.meta.value, game.learned.value, 'vices', offered || run.vices.length > 0);
-  const ace = run.door !== null && run.door === run.nodeId;
+  const behind = run.door !== null && run.door === run.nodeId;
+  const ace = behind && !screen.spare;
   // All three newcomers who fought the ordinary way in believed they had won the door.
-  const missed = run.door === null && run.nodeId !== null && markedDoors(run).includes(run.nodeId);
+  const missed = run.door === null && run.nodeId !== null && !run.aces.includes(run.act) && markedDoors(run).includes(run.nodeId);
   // The act 2 boss also pays the seventh slot (see run/rewards.ts). Said in the head, which needs no room of its own.
   const widened = !run.beyond && run.act === 2 && run.viceSlots >= LATE_SLOTS && run.map.nodes.find((n) => n.id === run.nodeId)?.kind === 'boss';
   const paid = screen.gold > 0 ? `The room paid ${screen.gold} gold${widened ? ' and a seventh vice slot' : ''}.` : 'No charge.';
@@ -46,6 +47,7 @@ export function Reward({ screen }: { screen: Extract<ScreenState, { id: 'reward'
           <p><Say text={`You won this act’s [ace-prize|Ace]. ${run.aces.length} of 3 held.`} /></p>
         </div>
       )}
+      {behind && screen.spare && <p class="ace-missed" role="status">You already held this act’s Ace, so there is no second one.</p>}
       {missed && <p class="ace-missed" role="status">That was the ordinary fight, not the marked door: no Ace from this room.</p>}
       <div class="offers">
         {screen.choices.map((offer, i) => {

@@ -60,7 +60,13 @@ export interface Contract {
 // ---------- Reading the facts ----------
 
 const count = (f: Facts, key: string): number => f.run?.tally[key] ?? 0;
-const career = (f: Facts, key: string): number => (f.meta.totals[key] ?? 0) + count(f, key);
+/** What this run has that the career totals do not yet: past the House, all up to it has been booked already. */
+const unbooked = (f: Facts, key: 'kills' | 'flushes' | 'clean' | 'dealer', now: number): number =>
+  now - (f.run?.beyond?.counted[key] ?? 0);
+const career = (f: Facts, key: 'clean' | 'dealer'): number => (f.meta.totals[key] ?? 0) + unbooked(f, key, count(f, key));
+const kills = (f: Facts): number => (f.meta.totals.kills ?? 0) + unbooked(f, 'kills', f.run?.stats.kills ?? 0);
+/** 1 while this run is one sat through that the career has not counted. */
+const unbookedRun = (f: Facts): number => (f.run && !f.run.beyond && played(f.run) ? 1 : 0);
 const hands = (f: Facts, ...types: HandType[]): number => types.reduce((n, t) => n + (f.run?.stats.handCounts[t] ?? 0), 0);
 const flushes = (f: Facts): number => hands(f, 'flush', 'straightFlush', 'royal');
 const inRoom = (f: Facts, get: (r: RoomFacts) => number): number => (f.room ? get(f.room) : 0);
@@ -82,7 +88,7 @@ const ALWAYS: Contract[] = [
   c('widow', 'Three of a Colour', 'Play 3 Flushes in one run.', 'character:widow', 'The Widow', 10, 3, flushes),
   c('cheat', 'Five Aces', 'Reach act 3.', 'character:cheat', 'The Cheat', 20, 3, (f) => f.run?.act ?? f.meta.bestAct),
   c('undertaker', 'Plots Sold', 'Kill 400 enemies, over any number of runs.', 'character:undertaker', 'The Undertaker', 20, 400,
-    (f) => (f.meta.totals.kills ?? 0) + (f.run?.stats.kills ?? 0)),
+    kills),
   c('heiress', 'Old Money', 'Earn 200 [gold] in one run.', 'character:heiress', 'The Dealer’s Daughter', 20, 200,
     (f) => f.run?.stats.goldEarned ?? 0),
   c('walkout', 'Walk Out', 'Win a run.', 'deck:shaved', 'Shaved Deck (Cheat)', 30, 1,
@@ -101,11 +107,11 @@ const QUEUE: Contract[] = [
   c('mixed', 'Mixed Bag', 'Play 4 different hand types in one fight.', 'vice:variety_act', 'Variety Act', 6, 4,
     (f) => inRoom(f, (r) => new Set(r.hands).size)),
   c('regular', 'A Regular', 'Play 3 [run|runs].', 'event:tailor', 'The Undertaker’s Tailor', 8, 3,
-    (f) => (f.meta.totals.played ?? 0) + (f.run && played(f.run) ? 1 : 0)),
+    (f) => (f.meta.totals.played ?? 0) + unbookedRun(f)),
   c('busy', 'Fast Talker', 'Play 6 hands in one fight.', 'sidearm:derringer', 'Derringer', 8, 6,
     (f) => inRoom(f, (r) => r.hands.length)),
   c('heads', 'Head Count', 'Kill 150 enemies, over any number of runs.', 'vice:body_count', 'Body Count', 8, 150,
-    (f) => (f.meta.totals.kills ?? 0) + (f.run?.stats.kills ?? 0)),
+    kills),
   c('lastword', 'Six Feet of Markers', 'Lose 6 runs.', 'drink:lastword', 'Last Word', 10, 6,
     (f) => (f.meta.totals.losses ?? 0) + (f.end === 'lost' && f.run && played(f.run) ? 1 : 0)),
   c('mail', 'Return to Sender', '[discard|Discard] 25 cards in one run.', 'sidearm:letter', 'Dead Letter', 10, 25,
@@ -129,7 +135,7 @@ const QUEUE: Contract[] = [
   c('brisk', 'Quick Work', 'Win a fight in under 25 seconds of your own time.', 'drink:coffee', 'Black Coffee', 8, 1,
     (f) => wonWith(f, (r) => r.seconds < 25)),
   c('blind', 'Colour Blind', 'Play 15 Flushes, over any number of runs.', 'vice:two_faced', 'Two-Faced Dealer', 15, 15,
-    (f) => (f.meta.totals.flushes ?? 0) + flushes(f)),
+    (f) => (f.meta.totals.flushes ?? 0) + unbooked(f, 'flushes', flushes(f))),
   c('lastdeal', 'Last Deal', 'Beat the act 1 [boss] in 2 runs.', 'vice:stopped_watch', 'The Stopped Watch', 12, 2,
     (f) => career(f, 'dealer')),
   c('across', 'Across the Room', 'Play a Straight.', 'vice:long_con', 'Long Con', 10, 1,

@@ -59,7 +59,7 @@ export const CHARACTERS: readonly Character[] = [
   {
     id: 'cheat', name: 'The Cheat',
     blurb: 'Five aces in one hand. Even the Devil noticed.',
-    passive: 'All four 7s are [wild|Wild]. 1 fewer [discard] per room.',
+    passive: 'All four 7s are [wild|Wild]. Start each room with 1 fewer [discard].',
     hp: 6,
     deck: () => buildDeck(ALL_SUITS, 2, (rank) => (rank === 7 ? 'wild' : null)),
     mods: { discards: -1 },

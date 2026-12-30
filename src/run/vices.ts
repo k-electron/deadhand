@@ -1,7 +1,7 @@
 // Vices: the relics that make a build. Data first: add an entry to VICES and it is live everywhere.
 // Score hooks run for previews too, so they only read. Per-room memory lives in WeakMaps keyed by
 // the World (it dies with the room); `self.n` is the one counter that is saved with the run.
-import type { Card, HandScore, Rank, RunState, Suit, World } from '../shared/types';
+import type { Card, HandScore, HandType, Rank, RunState, Suit, World } from '../shared/types';
 import type { Rarity, ScoreCtx, ViceDef, ViceHooks } from '../sim/api';
 import { TUNING } from '../sim/config';
 
@@ -23,8 +23,13 @@ const worth = (c: Card): number => (c.foil ? PAYING.indexOf(c.foil) + 2 : 0);
 const highestKept = (held: readonly Card[]): Card | undefined =>
   held.reduce<Card | undefined>((best, c) =>
     (!best || (c.rank - best.rank || worth(c) - worth(best) || best.id - c.id) > 0 ? c : best), undefined);
+/** A Straight Flush is both a Straight and a Flush, and a Royal is a Straight Flush. */
+const isStraight = (t: HandType): boolean => t === 'straight' || t === 'straightFlush' || t === 'royal';
+const isFlush = (t: HandType): boolean => t === 'flush' || t === 'straightFlush' || t === 'royal';
 const isSuit = (c: Card, s: Suit): boolean => c.foil === 'wild' || c.suit === s;
-const suited = (c: ScoreCtx, s: Suit): number => c.scoring.filter((x) => isSuit(x, s)).length;
+/** A wild card is every suit at once, minus the one the House has banned. */
+const suited = (c: ScoreCtx, s: Suit): number =>
+  (c.world?.rule?.bannedSuit === s ? 0 : c.scoring.filter((x) => isSuit(x, s)).length);
 const ranked = (c: ScoreCtx, lo: Rank, hi: Rank): number => c.scoring.filter((x) => x.rank >= lo && x.rank <= hi).length;
 
 const distTo = (w: World, o: { x: number; y: number; r: number }): number =>
@@ -42,8 +47,8 @@ const HUSH_SHOVE = 520;
 
 export const HEARTS_THROWN = 5;
 /** What each of Heart on Your Back's hearts deals for this hand, or 0 when it throws none. The preview shows it. */
-export const heartDamage = (score: Pick<HandScore, 'scoring' | 'damage'>): number =>
-  (score.scoring.some((c) => isSuit(c, 'H')) ? Math.round(score.damage * 0.4) : 0);
+export const heartDamage = (score: Pick<HandScore, 'scoring' | 'damage' | 'bannedSuit'>): number =>
+  (score.bannedSuit !== 'H' && score.scoring.some((c) => isSuit(c, 'H')) ? Math.round(score.damage * 0.4) : 0);
 
 const HAND_BIT = {
   high: 0, pair: 1, twoPair: 2, three: 3, straight: 4, flush: 5, fullHouse: 6, four: 7, straightFlush: 8, royal: 9, five: 10,
@@ -78,7 +83,7 @@ const COMMON: Vice[] = [
     score(c) { if (c.type === 'three' || c.type === 'fullHouse') { c.chips += 60; c.mult += 3; } },
   }),
   vice('razor', 'Straight Razor', 'common', 'knife', '[straight|Straights] and [flush|Flushes] get +50 [chips] and +5 mult.', {
-    score(c) { if (c.type === 'straight' || c.type === 'flush') { c.chips += 50; c.mult += 5; } },
+    score(c) { if (isStraight(c.type) || isFlush(c.type)) { c.chips += 50; c.mult += 5; } },
   }),
   vice('rotgut', 'Rotgut', 'common', 'bottle', '+5 [mult] on every hand.', {
     score(c) { c.mult += 5; },
@@ -99,8 +104,7 @@ const COMMON: Vice[] = [
     score(c, self) { const n = suited(c, 'D'); c.chips += (20 + self.n) * n; c.gold += n; },
     handPlayed(w, _api, score, self) {
       // A Diamond the House has banned scores nothing, so it adds nothing.
-      const banned = w.rule?.bannedSuit === 'D';
-      self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D') && (!banned || x.foil === 'wild')).length);
+      if (w.rule?.bannedSuit !== 'D') self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D')).length);
     },
   }),
   vice('nightstick', 'Nightstick', 'common', 'C', 'Each [scoring] [clubs|Club] gives +4 [mult].', {
@@ -181,7 +185,7 @@ const STYLE: Vice[] = [
     discard(_w, _api, cards, self) { self.n = Math.min(45, self.n + 3 * cards.length); },
     score(c, self) { c.mult += self.n; },
   }),
-  vice('marked_sleeve', 'Marked Sleeve', 'uncommon', 'glove', '+1 [discard] per room, and each discard draws 1 extra card.', {
+  vice('marked_sleeve', 'Marked Sleeve', 'uncommon', 'glove', 'Start each room with +1 [discard]. Each discard draws 1 extra card.', {
     stats(s) { s.discards += 1; },
     discard(w, api) { api.drawCards(w, 1); },
   }),
@@ -248,8 +252,13 @@ const STYLE: Vice[] = [
     score(c) {
       const card = highestKept(c.held);
       if (!card) return;
-      c.chips += 2 * cardChips(card.rank) + (card.foil === 'lead' ? TUNING.score.leadChips : 0);
-      c.mult += 4 + (card.foil === 'loaded' ? TUNING.score.loadedMult : 0);
+      // As for a card played: one of a banned suit does not score, but its foil still works.
+      if (card.foil === 'wild' || card.suit !== c.world?.rule?.bannedSuit) {
+        c.chips += 2 * cardChips(card.rank);
+        c.mult += 4;
+      }
+      c.chips += card.foil === 'lead' ? TUNING.score.leadChips : 0;
+      c.mult += card.foil === 'loaded' ? TUNING.score.loadedMult : 0;
       if (card.foil === 'glass') c.mult *= TUNING.score.glassMult;
     },
   }),
@@ -271,7 +280,7 @@ const STYLE: Vice[] = [
     },
   }),
   vice('hired_gun', 'Hired Gun', 'uncommon', 'bullet',
-    'After you play a hand, each [sidearm] shot deals 4% of that hand’s [chips] × [mult] for the rest of the room (never less than normal).', {
+    'After you play a hand, [sidearm] shots deal 4% of that hand’s damage for the rest of the room, never less than normal. Sidearm strength and damage bonuses apply on top.', {
     handPlayed(w, _api, score) {
       const base = baseGun.get(w) ?? w.player.stats.gunDamage;
       baseGun.set(w, base);
@@ -308,12 +317,12 @@ const RARE: Vice[] = [
   }),
   vice('skeleton_key', 'Skeleton Key', 'rare', 'key', '[straight|Straights] may skip a rank between cards (3-5-6-8-9 counts). Straights get +4 [mult].', {
     rules: { gapStraight: true },
-    score(c) { if (c.type === 'straight' || c.type === 'straightFlush') c.mult += 4; },
+    score(c) { if (isStraight(c.type)) c.mult += 4; },
   }),
   vice('two_faced', 'Two-Faced Dealer', 'rare', 'mirror',
     'For [flush|Flushes], Hearts and Diamonds are one suit, and so are Spades and Clubs. Flushes get +30 [chips].', {
     rules: { twinSuits: true },
-    score(c) { if (c.type === 'flush') c.chips += 30; },
+    score(c) { if (isFlush(c.type)) c.chips += 30; },
   }),
   vice('heart_on_back', 'Heart on Your Back', 'rare', 'H',
     'A hand with a [scoring] Heart also throws 5 small hearts that chase enemies, each doing 40% of the hand’s [chips] × [mult].', {

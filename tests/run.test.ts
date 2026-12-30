@@ -300,6 +300,7 @@ describe('characters, stakes, perks and settling', () => {
     const run = start('die', 'gunslinger', 0, meta);
     expect(settle(run, meta, false).markers).toBe(0);
     enterNode(run, reachable(run)[0]!);
+    run.hp = 0;
     expect(settle(run, meta, false).markers).toBeGreaterThanOrEqual(Math.min(...PERKS.map((p) => p.costs[0]!)));
     expect(buyPerk(meta, 'nest_egg')).toBe(true);
     expect(buyPerk(meta, 'thick_hide')).toBe(false);

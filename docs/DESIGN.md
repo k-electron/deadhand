@@ -13,7 +13,7 @@ Protect this in every decision.
 - Hand of 8 cards (max 9) from a real 52-card deck. Draw 1 card per 0.55s world time. Empty draw pile reshuffles the discards.
 - After a hand the deal pauses for 1s of world time, so five cards played as one beat five thrown one by one.
 - Select up to 5 cards, play them toward the cursor. Playing a hand forces a 0.22s burst of full-speed time.
-- Discard selected cards: 4 discard charges per room, +1 per 8 kills.
+- Discard selected cards: each room starts with 4 discard charges, +1 per 8 kills.
 - "Best hand" key auto-selects the strongest hand available. No penalty; it keeps the game approachable.
 - Score = (base chips + card chips + bonuses) x mult (x the run's damage multiplier), x2 on crit. Each projectile or
   blow deals the hand's share of that score, and nothing is hidden: the preview, the codex and every Trick show the
@@ -65,7 +65,8 @@ Elite affixes, Diablo style: swift, armoured, splitting, vampiric, volatile.
 Every attack that can hurt you is telegraphed. Contact with an enemy costs 1 hp. The Daughter pays gold instead, while she can.
 
 Bosses: act 1 **The Dealer** (deals fans and rings of cards), act 2 **Snake Eyes** (two linked dice; the rolled faces
-choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned"). Acts 1 and 2
+choose the attack), act 3 **The House** (three phases; imposes House Rules such as "Hearts are banned", each for ten
+seconds; under the House colours law a House Rule takes the law's ban's place until it ends). Acts 1 and 2
 each have a second boss, **The Pilot** (walls of current) and **The Bookmaker** (lanes), picked by the seed.
 
 **Crews.** From the third row of act 2, some waves are not drawn at random but sent as a crew (`src/sim/crews.ts`):
@@ -90,6 +91,10 @@ guard each time it slips away, and from its third row every wave of a Debt after
   on the map as an ace beside the room. They are never forced: the room itself still gives the ordinary table. Behind
   the door: faster staff from higher up, three waves each led by a marked elite. It pays a vice of your choice, double
   gold and the act's **Ace**. The dialog says plainly that it is far above the usual fight.
+- One Ace an act: with it in hand, the act's other door still opens for the vice and gold, and says it holds no Ace.
+- Every act has a door some way from the start leads to; which way you go decides whether you pass one. A first run is
+  shown the doors from the moment one is a step away, and they stay; later runs see them from the start of the act.
+- The double press that opens the room can never take the door. The weekly table ends at the House: no stairs.
 - **Last orders:** after 195s of world time in one room, hands and vices hit 25% harder for each further second, and the
   table says so. It only shortens fights that had stalled. It depends on nothing but that room's clock, and it is off
   in the endless game.
@@ -104,8 +109,8 @@ stops, and the Clerk, Mags and Ott are paid off. Losing upstairs loses nothing a
 
 ## Endless ("Stay at the table")
 Any House win can instead go on floor by floor. Each floor takes a **House Law**, chosen from two, which stays for good
-and changes a rule, each with a cost and a gift (enemies move when you stop for less, every hit costs two, one fewer
-discard, every wave has an elite, the dead shoot, a suit is banned outright). Floor bosses rotate and their health
+and changes a rule, each with a cost and a gift (enemies move when you stop for less, every hit costs two, one discard
+at the start of a room, every wave has an elite, the dead shoot, a suit is banned outright). Floor bosses rotate and their health
 grows. The most floors cleared is kept.
 
 ## Weekly table
@@ -128,7 +133,7 @@ After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites a
   - **Dealer's Daughter:** 3 health. A hit costs gold (40, plus 20 an act) instead of health while she can pay.
 - **Stakes** 0-7: ascension modifiers, unlocked by winning.
 - **Between runs** (`OUTER_LOOP.md`): contracts, mastery, decks and side-grades, sidearms, the Parlour.
-- **Debts** (meta currency, "markers"): small permanent perks. Death always pays something.
+- **Debts** (meta currency, "markers"): small permanent perks. Death always pays something; walking out before a fight is won pays nothing.
 - Daily run: fixed seed from the UTC date.
 
 ## Look and sound
