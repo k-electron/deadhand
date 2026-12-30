@@ -2,20 +2,20 @@
 // The fight itself is the ordinary one; only the order of the deck and who stands where is scripted.
 import { newRun } from '../run/run';
 import { loadMeta } from '../run/save';
-import type { Card, Enemy, EnemyKind, Vec, World } from '../shared/types';
+import type { Bullet, Card, Enemy, EnemyKind, Vec, World } from '../shared/types';
 import { api, createWorld } from '../sim/combat';
+import { AI } from '../sim/enemyConfig';
 
 /** A card by name: rank then suit, as in '9S' or 'KC'. */
 export type CardName = `${'2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'T' | 'J' | 'Q' | 'K' | 'A'}${'S' | 'H' | 'D' | 'C'}`;
 const RANKS = '23456789TJQKA';
 export const nameOf = (c: Pick<Card, 'rank' | 'suit'>): CardName => `${RANKS[c.rank - 2]}${c.suit}` as CardName;
 
-const HAND_SIZE = 8;
-
 /** A career with nothing in it: the practice run takes no perk, drink or unlock from the player's own. */
 const blank = () => loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
 
-export function createPractice(opening: readonly CardName[], next: readonly CardName[]): World {
+/** The hand starts empty: `top` is the deck from the top, to be dealt and drawn from as the lesson goes. */
+export function createPractice(top: readonly CardName[]): World {
   const run = newRun({ character: 'gunslinger', stake: 0, seed: 'PRACTICE', daily: false, meta: blank() });
   const node = run.map.nodes.find((n) => n.row === 0 && n.kind === 'fight') ?? run.map.nodes[0]!;
   run.nodeId = node.id;
@@ -25,12 +25,11 @@ export function createPractice(opening: readonly CardName[], next: readonly Card
   w.waves = 1;
   w.director = { t: -1e12, last: 0 };
   const all = [...w.hand.cards, ...w.hand.draw];
-  const named = (name: CardName): Card => all.find((c) => nameOf(c) === name)!;
-  w.hand.cards = opening.map(named);
-  w.hand.dealt = w.hand.cards.map((c) => c.id);
-  const first = next.map(named);
+  const first = top.map((name) => all.find((c) => nameOf(c) === name)!);
+  w.hand.cards = [];
+  w.hand.dealt = [];
   // The draw takes from the end.
-  w.hand.draw = [...all.filter((c) => !w.hand.cards.includes(c) && !first.includes(c)), ...first.reverse()];
+  w.hand.draw = [...all.filter((c) => !first.includes(c)), ...first.reverse()];
   return w;
 }
 
@@ -42,14 +41,15 @@ export function kings(w: World): CardName[] {
 }
 
 /**
- * Makes the cards of `names` that are not in the hand the next ones drawn, so only walking brings them, and leaves
- * room by putting aside cards not in `keep`. How many are left to draw does not change.
+ * Makes the cards of `names` that are not in the hand the next ones drawn, so only drawing brings them. With `room`,
+ * a hand too full to take them puts aside cards not in `keep`. How many are left to draw does not change.
  */
-export function queue(w: World, names: readonly CardName[], keep: readonly CardName[]): void {
+export function queue(w: World, names: readonly CardName[], keep: readonly CardName[], room: boolean): void {
   const h = w.hand;
   const short = names.filter((n) => !h.cards.some((c) => nameOf(c) === n));
   if (!short.length) return;
-  for (let i = h.cards.length - 1; i >= 0 && h.cards.length > HAND_SIZE - short.length; i--) {
+  const size = w.player.stats.handSize;
+  for (let i = h.cards.length - 1; room && i >= 0 && h.cards.length > size - short.length; i--) {
     const c = h.cards[i]!;
     if (keep.includes(nameOf(c))) continue;
     h.cards.splice(i, 1);
@@ -73,17 +73,25 @@ export function queue(w: World, names: readonly CardName[], keep: readonly CardN
   h.draw.push(...found.reverse());
 }
 
-const inside = (w: World, p: Vec, edge = 40): Vec => ({
+export const inside = (w: World, p: Vec, edge = 40): Vec => ({
   x: Math.max(edge, Math.min(w.arena.w - edge, p.x)),
   y: Math.max(edge, Math.min(w.arena.h - edge, p.y)),
 });
 
 /** A member of staff who stands where put, unless let free: something to shoot at. */
-export interface Target { id: number; at: Vec; state: string; free?: boolean }
+export interface Target {
+  id: number;
+  at: Vec;
+  state: string;
+  free?: boolean;
+  /** Where it is gliding to, when it has been moved. */
+  to?: Vec;
+}
 
+/** Arrives as anyone does in a fight, faint for a moment before it is solid. */
 export function place(w: World, kind: EnemyKind, at: Vec, health: number): Target {
   const p = inside(w, at);
-  const e = api.spawnEnemy(w, kind, p.x, p.y, { spawnT: 0 });
+  const e = api.spawnEnemy(w, kind, p.x, p.y, { spawnT: AI.spawnT });
   e.hp = e.maxHp = health;
   e.gold = 0;
   return { id: e.id, at: p, state: e.state };
@@ -106,14 +114,16 @@ export function pin(w: World, targets: readonly Target[]): void {
   }
 }
 
-/** Takes them off the table without their counting as kills. */
+/** Takes them off the table with the burst the game gives anyone who goes, without their counting as kills. */
 export function dismiss(w: World, targets: readonly Target[]): void {
   for (const t of targets) {
     const e = standing(w, t);
-    if (e) e.dead = true;
+    if (!e) continue;
+    e.dead = true;
+    w.events.push({ t: 'kill', x: e.x, y: e.y, kind: e.kind, elite: false, boss: false });
   }
 }
 
-export function shot(w: World, at: Vec, angle: number, speed: number): void {
-  api.spawnBullet(w, { x: at.x, y: at.y, angle, speed, life: 600 });
+export function shot(w: World, at: Vec, angle: number, speed: number): Bullet {
+  return api.spawnBullet(w, { x: at.x, y: at.y, angle, speed, life: 600 });
 }
