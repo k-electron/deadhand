@@ -77,7 +77,12 @@ async function boot(): Promise<void> {
     queueMicrotask(() => stopAsking());
   });
   window.addEventListener('resize', () => renderer.resize());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) game.setPaused(true); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    game.leaving();
+    game.setPaused(true);
+  });
+  window.addEventListener('pagehide', () => game.leaving());
   window.addEventListener('blur', () => game.setPaused(true));
   // Pixi rebuilds a lost context by itself; the fight must not run on behind a blank table meanwhile.
   stage.addEventListener('webglcontextlost', () => game.setPaused(true), true);

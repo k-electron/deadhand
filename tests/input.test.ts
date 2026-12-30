@@ -47,7 +47,7 @@ function manager(active = { fight: true }) {
   // The first read only notes what is already held.
   poll();
   return {
-    input, hooks, poll, ...p,
+    input, hooks, poll, listeners, ...p,
     frame: (w: World) => input.frame(w, renderer, false),
     tap(i: number): void { p.button(i, 1); poll(); p.button(i, 0); poll(); },
     key: (code: string): void => { listeners.keydown!({ code, preventDefault() {} }); listeners.keyup!({ code }); },
@@ -236,5 +236,45 @@ describe('comfort choices', () => {
     s.setItem('deadhand.access', '{"buzz":false}');
     initComfort(s);
     expect(comfort.value.buzz).toBe(false);
+  });
+});
+
+describe('a key held through a pause', () => {
+  const press = (m: ReturnType<typeof manager>, type: 'keydown' | 'keyup', code: string, key = ''): void => m.listeners[type]!({ code, key, preventDefault() {} });
+
+  it('walks on when the fight does, and stops when it is let go', () => {
+    const active = { fight: true };
+    const m = manager(active);
+    const w = room();
+    press(m, 'keydown', 'KeyD');
+    expect(m.frame(w).moveX).toBe(1);
+    active.fight = false;
+    m.input.reset();
+    active.fight = true;
+    expect(m.frame(w).moveX).toBe(1);
+    press(m, 'keyup', 'KeyD');
+    expect(m.frame(w).moveX).toBe(0);
+    // Pressed while the fight was stopped, and still down.
+    active.fight = false;
+    press(m, 'keydown', 'KeyA');
+    active.fight = true;
+    expect(m.frame(w).moveX).toBe(-1);
+  });
+
+  it('is forgotten whenever its keyup could have gone missing', () => {
+    const active = { fight: true };
+    const m = manager(active);
+    const w = room();
+    const lost: (() => void)[] = [
+      () => m.listeners.blur!({}),
+      () => press(m, 'keyup', 'MetaLeft', 'Meta'),
+      () => { active.fight = false; m.listeners.contextmenu!({ preventDefault() {} }); active.fight = true; },
+    ];
+    for (const lose of lost) {
+      press(m, 'keydown', 'KeyD');
+      expect(m.frame(w).moveX).toBe(1);
+      lose();
+      expect(m.frame(w).moveX).toBe(0);
+    }
   });
 });

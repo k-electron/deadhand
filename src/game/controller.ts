@@ -52,6 +52,8 @@ export function createController(deps: {
   frame(realDt: number): void;
   /** Another tab wrote to storage (`key` is null when it cleared everything). */
   sync(key: string | null): void;
+  /** The page is hidden or closing, and may not come back. */
+  leaving(): void;
   readonly world: World | null;
 } {
   const { renderer, audio, storage } = deps;
@@ -145,7 +147,7 @@ export function createController(deps: {
     screen.value = s;
     if (s.id !== 'combat' && world) { world = null; reveal = null; hud.value = null; renderer.setWorld(null); }
     const kind = s.id;
-    audio.setScene(kind === 'map' || kind === 'reward' || kind === 'rest' || kind === 'event' ? 'map' : kind === 'shop' ? 'shop' : kind === 'end' ? 'end' : 'menu');
+    audio.setScene(kind === 'map' || kind === 'reward' || kind === 'rest' || kind === 'event' ? 'map' : kind === 'shop' ? 'shop' : kind === 'end' ? 'end' : 'menu', run.value?.act);
     if (kind === 'map') save.clearSession(storage);
     else remember(s);
   };
@@ -332,7 +334,7 @@ export function createController(deps: {
     paused.value = restored;
     renderer.setWorld(world);
     screen.value = { id: 'combat' };
-    audio.setScene(node.kind as 'fight' | 'elite' | 'boss');
+    audio.setScene(node.kind as 'fight' | 'elite' | 'boss', r.act);
   };
 
   /** Takes a rest or event choice. One that asks for a card is not paid for until the card is confirmed. */
@@ -658,6 +660,11 @@ export function createController(deps: {
       sortTable();
     },
     uiSound: (s) => audio.ui(s),
+
+    // A room already won is booked now rather than when the coins land. `reveal` keeps it from being booked twice.
+    leaving() {
+      if (screen.value.id === 'combat' && world?.status === 'cleared' && !reveal && !practice.peek()) reveal = bookRoom(world);
+    },
 
     sync(key) {
       if (run.value && !practice.peek() && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }

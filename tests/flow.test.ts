@@ -110,6 +110,66 @@ describe('reloading', () => {
     expect(screenId(reload(storage))).toBe('reward');
   });
 
+  /** An Ace room won with a coin still in the air at the far end of the table. */
+  function wonWithCoinFlying() {
+    const { g, storage } = start();
+    enter(g, 'fight');
+    g.world!.marked = true;
+    g.world!.status = 'cleared';
+    const { x, y } = g.world!.player;
+    g.world!.pickups.push({ id: 9999, kind: 'gold', value: 7, x: x + 5000, y, vx: 0, vy: 0, life: 30, dead: false });
+    frames(g, 1);
+    return { g, storage };
+  }
+  const paid = (g: Game) => {
+    const s = g.screen.value;
+    const r = state(g);
+    return {
+      reward: s.id === 'reward' && { gold: s.gold, choices: s.choices }, gold: r.gold, aces: r.aces, tally: r.tally,
+      cleared: r.stats.roomsCleared, earned: r.stats.goldEarned, contracts: g.meta.value.contracts, markers: g.meta.value.markers,
+    };
+  };
+
+  it('books a won room when the page is left before the coins land, once, and as a wait would', () => {
+    const patient = wonWithCoinFlying().g;
+    frames(patient, 60);
+    const waited = paid(patient);
+    expect(waited.aces).toEqual([1]);
+
+    const gone = wonWithCoinFlying();
+    gone.g.leaving();
+    expect(paid(reload(gone.storage))).toEqual(waited);
+
+    const back = wonWithCoinFlying();
+    back.g.leaving();
+    back.g.setPaused(true);
+    back.g.leaving();
+    frames(back.g, 60);
+    back.g.leaving();
+    expect(paid(back.g)).toEqual(waited);
+    expect(paid(reload(back.storage))).toEqual(waited);
+  });
+
+  it('books nothing when a fight is left, and nothing twice for a death', () => {
+    const { g, storage } = start();
+    enter(g, 'fight');
+    g.leaving();
+    expect(screenId(reload(storage))).toBe('combat');
+    const dead = start();
+    enter(dead.g, 'fight');
+    dead.g.world!.player.hp = 0;
+    dead.g.world!.status = 'dead';
+    dead.g.leaving();
+    frames(dead.g, 1);
+    const meta = JSON.stringify(dead.g.meta.value);
+    dead.g.leaving();
+    frames(dead.g, 90);
+    expect(screenId(dead.g)).toBe('end');
+    expect(JSON.stringify(dead.g.meta.value)).toBe(meta);
+    expect(dead.g.meta.value.runs).toBe(1);
+    expect(reload(dead.storage).hasSavedRun.value).toBe(false);
+  });
+
   it('keeps a shop with what was sold, and takes nothing for a removal left unconfirmed', () => {
     const { g, storage } = start();
     state(g).gold = 500;

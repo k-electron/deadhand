@@ -169,7 +169,18 @@ function assert(ok, what) {
 
     if ((await screen()) === 'reward') {
       await expectScreen('reward');
-      if (once('reward')) { await shot('reward'); await reload('reward'); step('reward reload'); }
+      if (once('reward')) {
+        await shot('reward'); await reload('reward'); step('reward reload');
+        // Behind the turn screen of a tall window a prize's number takes nothing.
+        const size = page.viewportSize();
+        await page.setViewportSize({ width: size.height, height: size.width });
+        await page.locator('.turn').waitFor();
+        await page.keyboard.press('1');
+        await page.keyboard.press('Escape');
+        assert((await screen()) === 'reward' && !(await ev(() => window.deadhand.run.value === null)), 'a key took a prize behind the turn screen');
+        await page.setViewportSize(size);
+        await page.locator('.turn').waitFor({ state: 'detached' });
+      }
       const vice = await ev(() => window.deadhand.screen.value.choices.findIndex((c) => c.kind === 'vice'));
       if (vice >= 0 && !soldVice) {
         soldVice = true;

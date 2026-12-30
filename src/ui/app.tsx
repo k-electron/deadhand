@@ -79,6 +79,8 @@ function onKey(ui: Ui, e: KeyboardEvent): void {
 
 /** The pad does in the menus what arrows, Enter and Escape do. */
 function onPad(ui: Ui, command: MenuCommand): void {
+  // Behind the turn screen there is nothing to see, so nothing to press.
+  if (tall.peek()) return;
   const top = topLayer();
   if (command === 'back') return back(ui);
   if (command === 'start') {

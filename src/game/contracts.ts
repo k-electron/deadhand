@@ -22,7 +22,8 @@ export interface GameAudio {
   /** Once per frame. timeScale muffles and slows the music. */
   frame(w: World | null, events: readonly GameEvent[], realDt: number): void;
   ui(sound: 'hover' | 'click' | 'deny' | 'buy' | 'reward' | 'card' | 'victory' | 'defeat'): void;
-  setScene(scene: 'menu' | 'map' | 'fight' | 'elite' | 'boss' | 'shop' | 'end'): void;
+  /** `act` is the run's, so that a screen outside a fight sounds like where the player is. */
+  setScene(scene: 'menu' | 'map' | 'fight' | 'elite' | 'boss' | 'shop' | 'end', act?: number): void;
   applySettings(s: Settings): void;
 }
 

@@ -74,6 +74,7 @@ const emptyQueue = () => ({
 
 /** Turns keyboard, mouse, pad and touch into one FrameInput per frame. */
 export class InputManager {
+  /** Keys held down, kept through a pause. Forgotten whenever a keyup could have gone missing. */
   readonly keys = new Set<string>();
   /** Null until a mouse has been seen, so keyboard-only play aims at the nearest enemy. */
   private mouse: Vec | null = null;
@@ -109,8 +110,9 @@ export class InputManager {
   ) {
     current = this;
     window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.reset());
+    // Ahead of anything that swallows a key on its way up. A Mac sends no keyup for a key let go while Command is held.
+    window.addEventListener('keyup', (e) => { if (e.key === 'Meta') this.keys.clear(); else this.keys.delete(e.code); }, true);
+    window.addEventListener('blur', () => { this.keys.clear(); this.reset(); });
     window.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'touch') this.sawMouse(e);
     });
@@ -130,7 +132,8 @@ export class InputManager {
       if (e.button === 0) this.queued.play = true;
       if (e.button === 2) this.queued.discard = true;
     });
-    window.addEventListener('contextmenu', (e) => { if (hooks.active()) e.preventDefault(); });
+    // A menu of the browser's own takes the keyup with it.
+    window.addEventListener('contextmenu', (e) => { if (hooks.active()) e.preventDefault(); else this.keys.clear(); });
   }
 
   private sawMouse(e: PointerEvent): void {
@@ -144,12 +147,14 @@ export class InputManager {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!capture.peek()) leavePad('keys');
-    if (e.target instanceof HTMLInputElement || !this.hooks.active()) return;
+    if (e.target instanceof HTMLInputElement) return;
+    // Noted even with the fight stopped: what is still down when it goes on is still a walk.
+    this.keys.add(e.code);
+    if (!this.hooks.active()) return;
     const bound = controls.peek().keys;
     const action = ACTIONS.find((a) => bound[a].includes(e.code));
     if (action || /^(Space|Tab|Arrow|Slash|Quote|Backspace)/.test(e.code)) e.preventDefault();
     if (e.repeat) return;
-    this.keys.add(e.code);
     this.tapped.add(e.code);
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     if (digit) this.pressAt(Number(digit[1]) - 1);
@@ -237,7 +242,6 @@ export class InputManager {
   reset(): void {
     this.aimCancel();
     this.thrown = null;
-    this.keys.clear();
     this.tapped.clear();
     this.waitingSince = null;
     this.heldAim = null;

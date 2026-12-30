@@ -8,6 +8,10 @@ import { Cut } from './glyphs';
 const query = window.matchMedia('(max-aspect-ratio: 999/1000)');
 export const tall = signal(query.matches);
 query.addEventListener('change', () => { tall.value = query.matches; });
+// Nor may a key play what lies behind the turn screen. Added as this loads, so it hears a key before anything else.
+window.addEventListener('keydown', (e) => {
+  if (tall.peek() && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopImmediatePropagation();
+}, true);
 
 const [ask, how, stuck] = isIos()
   ? ['Turn it sideways', 'turns', 'Not turning? Swipe down from the top right corner and switch off the rotation lock.']

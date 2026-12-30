@@ -92,6 +92,8 @@ export function createAudio(settings: Settings, phone = false): GameAudio {
   let ctx: AudioContext | null = null;
   let engine: ReturnType<typeof createEngine> | null = null;
   let scene: Parameters<GameAudio['setScene']>[0] = 'menu';
+  /** Kept here because a phone's engine is made again on every return to the app. */
+  let act = 1;
   let timeScale = 1;
   let combo = 0;
   let comboAt = 0;
@@ -136,6 +138,7 @@ export function createAudio(settings: Settings, phone = false): GameAudio {
     }
     askedAt = 0;
     engine.music.setScene(scene);
+    engine.music.setAct(act);
     if (ticking) return;
     ticking = true;
     setInterval(tick, TICK_MS);
@@ -225,7 +228,7 @@ export function createAudio(settings: Settings, phone = false): GameAudio {
       if (fighting) for (const e of w.enemies) if (!e.dead) alive++;
       const intensity = alive >= 13 ? 3 : alive >= 8 ? 2 : alive >= 4 ? 1 : 0;
       engine!.music.setIntensity(intensity, fighting && w.player.hp <= 2);
-      if (w) engine!.music.setAct(w.run?.act ?? 1);
+      if (w) engine!.music.setAct(act = w.run?.act ?? 1);
       for (const e of events) handle(e, w, now);
       tick();
     },
@@ -233,11 +236,12 @@ export function createAudio(settings: Settings, phone = false): GameAudio {
       if (!live()) return;
       engine!.play(UI_SOUNDS[sound], ctx!.currentTime + 0.005);
     },
-    setScene(next) {
+    setScene(next, of) {
       scene = next;
-      engine?.music.setScene(next);
       // The front of the house always sounds like the first act.
-      if (next === 'menu') engine?.music.setAct(1);
+      act = next === 'menu' ? 1 : of ?? act;
+      engine?.music.setScene(next);
+      engine?.music.setAct(act);
     },
     applySettings(s) {
       current = s;
