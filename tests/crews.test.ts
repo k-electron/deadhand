@@ -127,6 +127,15 @@ describe('crews', () => {
     }
   });
 
+  it('sends the endless floors one elite, at the head of nobody', () => {
+    for (let i = 0; i < 10; i++) {
+      const w = room(3, 2, 'elite', `endless-${i}`);
+      w.run.beyond = { mode: 'endless' } as never;
+      const [first] = waves(w, 3);
+      expect(first!.staff.filter((e) => e.elite)).toHaveLength(1);
+    }
+  });
+
   it('crews every wave of a Debt after its first, and none of a Hold', () => {
     const debt = waves(asking(3, 1, 3), 60);
     expect(debt.length).toBeGreaterThan(1);

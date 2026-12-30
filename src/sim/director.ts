@@ -173,16 +173,16 @@ function spawnWave(w: World, api: CombatApi): void {
   const depth = plainDepth(w) + (w.marked ? DOOR.budgetShift : 0);
   const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * depth) * WAVES.actBudget[w.run.act - 1]!;
   let budget = (WAVES.opening[depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
-  if (elite) budget *= WAVES.eliteBudget[w.run.act - 1]!;
+  // The endless floors are hard enough on their own: their elite rooms stay as they were.
+  const endless = w.run.beyond?.mode === 'endless';
+  if (elite) budget *= WAVES.eliteBudget[endless ? 0 : w.run.act - 1]!;
   const objective = objectiveOf(w);
   if (objective) budget *= OBJECTIVES[objective].budget[w.run.act - 1]!;
   const before = living(w);
   // The second elite arrives with the second wave, deep enough into the run. A marked door sends one every time.
   const elites = w.marked || w.run.laws.includes('company') || (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8)));
-  // From act 2 an elite room's elites come at the head of a crew, two of them on the first wave of act 3. The endless
-  // floors are hard enough on their own, and send one.
-  const pair = w.run.act === 3 && w.wave === 1 && w.run.beyond?.mode !== 'endless';
-  const ranks = elite && elites && w.run.act > 1 ? (pair ? 2 : 1) : 0;
+  // From act 2 an elite room's elites come at the head of a crew, two of them on the first wave of act 3.
+  const ranks = elite && elites && w.run.act > 1 && !endless ? (w.run.act === 3 && w.wave === 1 ? 2 : 1) : 0;
   const crew = drawCrew(w, budget, ranks);
   if (elites && !(crew && ranks)) {
     const kind = pick(w, ELITES.filter((k) => ENEMY_STATS[k].depth <= w.depth));

@@ -64,7 +64,7 @@ each have a second boss, **The Pilot** (walls of current) and **The Bookmaker** 
 named staff standing where they make one problem together, such as a shill and two collectors behind a bouncer, or a
 roulette on either hand with sharks between. About 4 waves in 10 in act 2 and 2 in 3 in act 3, never the same crew
 twice in a room, and never in a Hold room. **Elite rooms** past act 1 are harder than the plain fight beside them: the
-elite arrives at the head of a crew, with two affixes that suit it, and act 3 sends two elites at once.
+elite arrives at the head of a crew, with two affixes that suit it, and act 3 sends two elites at once. The endless floors are hard enough and keep the lone elite in a small wave.
 
 Room objectives: some fights from the fourth row of act 1 on ask to Hold the spotlight, Hunt the marked croupier or
 survive a Debt of world time. The map says which before the room is chosen. From act 2 the Hunt's mark is joined by a
