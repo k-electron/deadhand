@@ -34,7 +34,7 @@ const { AI, BOSS, tempo } = enemyConfig;
 
 type Policy = 'gun' | 'novice' | 'mash' | 'smart' | 'expert';
 type Doors = 'never' | 'always' | 'auto' | 'random';
-interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[]; alt?: 'on' | 'off'; duel?: boolean; set?: string; probe?: Objective; until?: number; doors?: Doors; climb?: boolean; endless?: number; week?: string }
+interface Job { policy: Policy; character: CharacterId; stake: number; seeds: string[]; alt?: 'on' | 'off'; duel?: boolean; set?: string; probe?: Objective; until?: number; doors?: Doors; climb?: boolean; endless?: number; week?: string; green?: boolean }
 
 const DT = 1 / 60;
 /** Frames between steering decisions: the same hands on the keys for every policy. */
@@ -942,6 +942,9 @@ function probe(run: RunState, node: MapNode, job: Job, seed: string, out: Out): 
 function playRun(seed: string, job: Job, out: Out): void {
   const meta = loadMeta({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
   const run = runApi.newRun({ character: job.character, stake: job.stake, seed, daily: false, meta, week: job.week });
+  // The bots stand for people past their first evening, unless told otherwise.
+  if (job.green) run.green = true;
+  else delete run.green;
   const { policy } = job;
   const fights = [0, 0, 0];
   const sharp = policy === 'smart' || policy === 'expert';
@@ -1170,7 +1173,7 @@ async function main(): Promise<void> {
   execFileSync('node_modules/.bin/rolldown', ['scripts/bot.ts', '--file', BUNDLE, '--platform', 'node', '--format', 'esm'], { stdio: 'ignore' });
   for (const policy of arg('policy', 'gun,novice,mash,smart,expert').split(',') as Policy[]) {
     const started = performance.now();
-    const base: Job = { policy, character, stake, seeds: [], alt: alt || undefined, set: arg('set', '') || undefined, duel: process.argv.includes('--duel'), probe: (arg('probe', '') || undefined) as Objective | undefined, until: Number(arg('until', '3')), doors: arg('doors', 'auto') as Doors, climb: process.argv.includes('--climb'), endless: Number(arg('endless', '0')) || undefined, week: arg('week', '') || undefined };
+    const base: Job = { policy, character, stake, seeds: [], alt: alt || undefined, set: arg('set', '') || undefined, duel: process.argv.includes('--duel'), probe: (arg('probe', '') || undefined) as Objective | undefined, until: Number(arg('until', '3')), doors: arg('doors', 'auto') as Doors, climb: process.argv.includes('--climb'), endless: Number(arg('endless', '0')) || undefined, week: arg('week', '') || undefined, green: policy === 'novice' || process.argv.includes('--green') };
     // More slices than workers, so one long run does not leave the other cores idle.
     const slices = Math.min(runs, jobs * 3);
     const queue = Array.from({ length: slices }, (_, j) => Array.from({ length: runs }, (__, i) => `${prefix}-${from + i}`).filter((_s, i) => i % slices === j));

@@ -380,6 +380,7 @@ export function loadRun(storage: StorageLike): RunState | null {
     seed: r.seed,
     rng: num(r.rng, 0, -0x80000000, 0x7fffffff) | 0,
     daily: bool(r.daily, false),
+    ...(r.green === true ? { green: true as const } : {}),
     weekly: typeof r.weekly === 'string' && WEEK.test(r.weekly) ? r.weekly : null,
     character,
     stake: whole(r.stake, 0, 0, MAX_STAKE),

@@ -78,6 +78,7 @@ export function newRun(o: {
     seed,
     rng: hashSeed(seed),
     daily: o.daily,
+    ...(!shared && stake === 0 && !o.meta.totals?.dealer && o.meta.bestAct <= 1 ? { green: true as const } : {}),
     character: character.id,
     stake,
     act: 1,

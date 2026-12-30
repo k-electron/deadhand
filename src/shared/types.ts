@@ -84,6 +84,8 @@ export interface RunState {
   beyond: Beyond | null;
   /** House laws in force. */
   laws: LawId[];
+  /** The act 1 boss has never been beaten on this device: it plays its gentle game (`BOSS.first`). */
+  green?: true;
   /** The week this run is playing the weekly table of, or null. */
   weekly: string | null;
   sidearm: SidearmId;

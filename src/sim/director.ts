@@ -393,7 +393,7 @@ function spawnBoss(w: World, api: CombatApi): void {
 /** Who the boss in the room sends for, and how often, in the phase it has reached. `own`: from `BOSS.staff`. */
 function staffFor(w: World): { own: boolean; every: number; send: readonly EnemyKind[] } {
   const bosses = w.enemies.filter((e) => e.boss && !e.dead);
-  const own = BOSS.staff[bosses[0]!.kind as PressedKind];
+  const own = bosses[0]!.data.gentle ? undefined : BOSS.staff[bosses[0]!.kind as PressedKind];
   if (own) return { own: true, ...own[Math.max(...bosses.map((e) => e.data.phase ?? 0))]! };
   const act = w.run.act - 1;
   const send = Array.from({ length: BOSS.addCount[act]! }, (_, i): EnemyKind => (act > 0 && i === 0 ? 'die' : 'chip'));

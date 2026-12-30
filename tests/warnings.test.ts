@@ -64,7 +64,12 @@ const TRUE = { unwarned: [], empty: [] };
 // ---------- Running the sim ----------
 
 const nothing = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-const fresh = (seed: string): RunState => newRun({ character: 'gunslinger', stake: 0, seed, daily: false, meta: loadMeta(nothing as never) });
+const fresh = (seed: string): RunState => {
+  const run = newRun({ character: 'gunslinger', stake: 0, seed, daily: false, meta: loadMeta(nothing as never) });
+  // The first boss's gentle game has fewer attacks to warn of.
+  delete run.green;
+  return run;
+};
 
 interface Fired { x: number; y: number; angle: number; speed: number; r: number; kind: Bullet['kind']; own: Bullet }
 

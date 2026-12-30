@@ -316,6 +316,11 @@ export const BOSS = {
   addCount: [1, 4, 4],
   /** The Founder's second, overlapping ring: seconds between them by phase (0 is none), then how it flies. */
   overlap: { every: [4, 2, 1.1] as const, hang: 0.7, speed: 240 },
+  /**
+   * The first boss as it plays until it has been beaten once: none of `press`, `staff` or `flick`, a longer fight, and
+   * `heal` health handed back each time it changes its game.
+   */
+  first: { hp: 17000, heal: 6 },
   /** Health the first boss hands back each time it changes its game: it forgives a mistake. */
   dealerHeal: 1,
   rule: { duration: 10, cooldown: 9 },

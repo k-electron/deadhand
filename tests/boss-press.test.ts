@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newRun } from '../src/run/run';
-import { loadMeta, type StorageLike } from '../src/run/save';
+import { loadMeta, loadRun, saveRun, type StorageLike } from '../src/run/save';
 import { api, createWorld, step } from '../src/sim/combat';
 import { director } from '../src/sim/director';
 import { AI, BOSS, DOOR } from '../src/sim/enemyConfig';
@@ -9,9 +9,10 @@ import type { FrameInput, GameEvent, MapNode, World } from '../src/shared/types'
 const DT = 1 / 60;
 const memory = (): StorageLike => ({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
 
-function room(act: 1 | 2 | 3, kind: 'boss' | 'fight', seed = 'press', door = false): World {
+function room(act: 1 | 2 | 3, kind: 'boss' | 'fight', seed = 'press', door = false, green = false): World {
   const run = newRun({ character: 'gunslinger', stake: 0, seed, daily: false, meta: loadMeta(memory()) });
   run.act = act;
+  if (!green) delete run.green;
   const node: MapNode = { id: 999, row: kind === 'boss' ? 6 : 4, col: 0, kind, next: [] };
   run.door = door ? node.id : null;
   return createWorld(run, node);
@@ -29,6 +30,56 @@ function walk(w: World, seconds: number, seen: (events: GameEvent[]) => void): v
     w.events.length = 0;
   }
 }
+
+describe('the first boss, until it has been beaten once', () => {
+  it('plays a gentle game: no crowds, no quickening, more health handed back', () => {
+    for (const seed of ['press', 'g1', 'g2', 'g3']) {
+      const w = room(1, 'boss', seed, false, true);
+      walk(w, 2, () => {});
+      const boss = w.enemies.find((e) => e.boss)!;
+      expect(boss.maxHp).toBe(BOSS.first.hp);
+      for (const e of w.enemies) if (!e.boss) e.dead = true;
+      w.player.hp = 1;
+      boss.hp = boss.maxHp * 0.5;
+      walk(w, 1, () => {});
+      expect(boss.data.phase).toBe(1);
+      expect(w.player.hp).toBe(Math.min(w.player.maxHp, 1 + BOSS.first.heal));
+      let flicks = 0;
+      walk(w, 25, (events) => { flicks += events.filter((e) => e.t === 'telegraph' && e.kind === 'flick').length; });
+      expect(flicks).toBe(0);
+      // Those he deals out himself, now and then; the pressing boss sends ten at a time.
+      expect(w.enemies.filter((e) => !e.boss && !e.dead).length).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('is for new players only: never after a win, at a stake, or in a run shared by everyone', () => {
+    const start = (o: { stake?: number; daily?: boolean; beaten?: number; act?: 1 | 2 | 3 }) => {
+      const meta = loadMeta(memory());
+      if (o.beaten) meta.totals.dealer = o.beaten;
+      if (o.act) meta.bestAct = o.act;
+      return newRun({ character: 'gunslinger', stake: o.stake ?? 0, seed: 'x', daily: o.daily ?? false, meta });
+    };
+    expect(start({}).green).toBe(true);
+    for (const o of [{ beaten: 1 }, { act: 2 as const }, { stake: 1 }, { daily: true }]) expect(start(o).green).toBeUndefined();
+  });
+
+  it('is remembered by the save', () => {
+    const data = new Map<string, string>();
+    const storage: StorageLike = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
+    const run = newRun({ character: 'gunslinger', stake: 0, seed: 'x', daily: false, meta: loadMeta(memory()) });
+    saveRun(storage, run);
+    expect(loadRun(storage)!.green).toBe(true);
+    delete run.green;
+    saveRun(storage, run);
+    expect(loadRun(storage)!.green).toBeUndefined();
+  });
+
+  it('changes nothing from act 2 on', () => {
+    const w = room(2, 'boss', 'press', false, true);
+    walk(w, 2, () => {});
+    expect(w.enemies.find((e) => e.boss)!.data.gentle).toBeUndefined();
+  });
+});
 
 describe('how bosses press', () => {
   it.each([1, 2, 3] as const)('the boss of act %i calls in the staff of its phase, well away from the player', (act) => {

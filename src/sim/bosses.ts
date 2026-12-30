@@ -671,8 +671,8 @@ function overlap(c: Ctx): void {
   closingRing(w, api, e, range(w, 0, TAU), 'o');
 }
 
-/** Which boss's own numbers these are; the Founder has none. */
-const pressed = (e: Enemy): PressedKind | null => (e.kind in BOSS.press ? (e.kind as PressedKind) : null);
+/** Which boss's own numbers these are; the Founder has none, nor has the first boss for someone yet to beat it. */
+const pressed = (e: Enemy): PressedKind | null => (e.kind in BOSS.press && !e.data.gentle ? (e.kind as PressedKind) : null);
 const press = (e: Enemy): (typeof BOSS.press)[PressedKind] | undefined => BOSS.press[pressed(e)!];
 
 /**
@@ -797,7 +797,9 @@ export function initBoss(w: World, e: Enemy): void {
   e.r = s.r;
   const endless = w.run.beyond?.mode === 'endless' ? w.run.beyond.floor : null;
   // Split between the two dice where there are two.
-  const hp = endless === null ? s.hp : ENDLESS.bossHp * ENDLESS.bossGrowth ** endless / (e.kind === 'snakeEyes' ? 2 : 1);
+  const gentle = w.run.green && w.run.act === 1;
+  if (gentle) e.data.gentle = 1;
+  const hp = endless === null ? (gentle ? BOSS.first.hp : s.hp) : ENDLESS.bossHp * ENDLESS.bossGrowth ** endless / (e.kind === 'snakeEyes' ? 2 : 1);
   e.maxHp = e.hp = Math.round(hp * (1 + SCALE.hpPerStake * w.run.stake));
   e.data.phase = 0;
   e.data.ruleCd = 7;
@@ -901,7 +903,7 @@ function act(c: Ctx): void {
     e.data.hung = e.data.hungo = e.data.shut = e.data.flick = 0;
     delete e.data.flickT;
     w.events.push({ t: 'bossPhase', phase: next + 1 });
-    if (w.run.act === 1) api.heal(w, BOSS.dealerHeal);
+    if (w.run.act === 1) api.heal(w, e.data.gentle ? BOSS.first.heal : BOSS.dealerHeal);
     api.clearBullets(w, e.x, e.y, w.arena.w + w.arena.h);
     stop(e);
     enter(e, 'recover', BOSS.phaseRecover);

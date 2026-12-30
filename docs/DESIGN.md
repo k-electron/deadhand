@@ -89,7 +89,9 @@ guard each time it slips away, and from its third row every wave of a Debt after
 
 ## Pacing
 - The first act ramps from two gentle waves to four full ones. No hidden difficulty: enemies never scale with how well you play.
-- The first act's boss hands 1 health back each time it changes game.
+  One exception, told in the Codex: until the first act's boss has been beaten once, at stake 0 and outside daily and weekly
+  runs, it plays a gentle game (`run.green`, `BOSS.first`): no crowds, no quickening, and 6 health back at each change.
+- After that it hands 1 health back each time it changes game.
 - A competent player should take about a minute over an act 1 boss, a minute and a half to two over act 2's, and two
   to two and a half over the House. The first boss opens slowly, so a beginner has time to read it, and fills up after.
 - The aim is for a boss to cost about as much health as that act's Ace room, or a little more.
