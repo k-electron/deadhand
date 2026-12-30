@@ -639,6 +639,40 @@ const RUNS = {
   // What "Play for real" does: a newcomer goes straight to a map, with no note opened by a mouse that only rests;
   // someone who has finished a run chooses one; someone with a run saved goes back into it.
   async handover(browser) {
+    // A note waits for a mouse that moves: a word that merely appears under a resting one says nothing.
+    {
+      const t = await open(browser, { name: 'resting', width: 1280, height: 720, input: 'keys' });
+      /** To the reward sheet by no press of the mouse, so that where it is left is up to us. */
+      const toSheet = async () => {
+        for (let i = 0; i < 6 && (await t.state()).sheet !== 'vice'; i++) {
+          await t.page.evaluate(() => window.deadhand.skipStep());
+          await t.run(200);
+        }
+        // Its way in is a CSS animation, on the real clock.
+        await t.page.waitForTimeout(1000);
+        await t.run(900);
+      };
+      const word = () => t.page.locator('.lesson-sheet .offer [data-term]').first().boundingBox();
+      await t.start();
+      await toSheet();
+      const first = await word();
+      // The card with the word on it lifts under a mouse, by ten pixels: aim where the word is then.
+      const at = { x: first.x + first.width / 2, y: first.y + first.height / 2 - 10 };
+      await t.press('.lesson-sheet button:has-text("Leave")');
+      await t.run(300);
+      await t.page.waitForTimeout(600);
+      await t.start();
+      await t.page.mouse.move(at.x, at.y);
+      await t.run(300);
+      await toSheet();
+      const second = await word();
+      check(Math.abs(second.y + 10 - first.y) < 4 && Math.abs(second.x - first.x) < 4, `resting: the word is not under the mouse (${JSON.stringify([first, second])})`);
+      check(await t.page.locator('.tip').count() === 0, 'resting: a note opened under a mouse that had not moved');
+      await t.page.mouse.move(at.x + 2, at.y);
+      await t.run(900);
+      check(await t.page.locator('.tip').count() === 1, 'resting: the word did not explain itself to a mouse that moved on it');
+      await t.done();
+    }
     const who = [
       ['newcomer', undefined, 'map'],
       ['finished', FINISHED_A_RUN, 'setup'],
