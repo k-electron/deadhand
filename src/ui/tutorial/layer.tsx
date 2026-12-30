@@ -1,7 +1,7 @@
 // What the practice table adds to the fight screen: the one panel that says what to do, the ring to walk to, the way
 // out, and its two sheets.
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { viceById } from '../../run/vices';
 import { device } from '../../game/input';
 import { lens } from '../../render/aim-point';
@@ -115,25 +115,32 @@ const LEAVE_AFTER = 0.35;
 const RETURN_AFTER = 1.2;
 /** This few enemies are each what the words are about; a crowd is all over the table, wherever the words stand. */
 const FEW = 3;
+/** What a sum takes above the bottom of its slot, on a short screen and a tall one, with a little air. */
+const SUM_SHORT = 52;
+const SUM_TALL = 62;
 
 interface Box { left: number; top: number; right: number; bottom: number }
 
-/** Whether the player, or what the words are about, would be under a panel drawn in `box`. */
-function hides(w: World, view: View, frame: DOMRect, box: Box): boolean {
+/**
+ * What a panel drawn in `box` would hide: 2 the player, 1 what the words are about or a thumb on the stick, 0 nothing
+ * that matters.
+ */
+function hides(w: World, view: View, frame: DOMRect, stick: Box | undefined, box: Box): 0 | 1 | 2 {
   const to = lens.toScreen;
-  if (!to) return false;
+  if (!to) return 0;
   const zoom = Math.abs(to(w.player.x + 100, w.player.y).x - to(w.player.x, w.player.y).x) / 100;
   const under = (x: number, y: number, r: number): boolean => x + r > box.left && x - r < box.right && y + r > box.top && y - r < box.bottom;
   const seen = (o: { x: number; y: number; r: number }): boolean => {
     const at = to(o.x, o.y);
     return under(at.x, at.y, o.r * zoom);
   };
-  if (seen(w.player)) return true;
+  if (seen(w.player)) return 2;
   const spot = spotOnScreen(view, frame);
   // An edge of the ring under it still reads as a ring: its middle half is what must be seen.
-  if (spot && under(spot.x + frame.left, spot.y + frame.top, spot.r / 2)) return true;
+  if (spot && under(spot.x + frame.left, spot.y + frame.top, spot.r / 2)) return 1;
+  if (stick && stick.right > box.left && stick.left < box.right && stick.bottom > box.top && stick.top < box.bottom) return 1;
   const alive = w.enemies.filter((e) => !e.dead);
-  return alive.some((e) => (e.id === view.marks.foe || alive.length <= FEW) && seen(e));
+  return alive.some((e) => (e.id === view.marks.foe || alive.length <= FEW) && seen(e)) ? 1 : 0;
 }
 
 /**
@@ -164,9 +171,10 @@ export function LessonPanel() {
     const p = place.current;
     const frame = hud.getBoundingClientRect();
     const home = el.parentElement!.getBoundingClientRect();
-    // Low over the table, leaving room for the sum of a picked hand over the cards.
-    const hand = hud.querySelector('.hand-column')?.getBoundingClientRect();
-    let floor = (hand?.height ? hand.top : frame.bottom - 130) - (frame.height <= 560 ? 46 : 68);
+    // Low over the table, above where the sum of a picked hand stands. Measured up from the bottom of its slot, which
+    // stays put, by as much as the sum is tall: the place is the same whether there is one or not.
+    const sum = hud.querySelector('.preview-slot')?.getBoundingClientRect();
+    let floor = (sum?.height ? sum.bottom : frame.bottom - 130) - (frame.height <= 560 ? SUM_SHORT : SUM_TALL);
     // And over the buttons, where a narrow screen has them reach in under it.
     const acts = hud.querySelector('.actions')?.getBoundingClientRect();
     if (acts?.height && acts.left < home.right && acts.right > home.left) floor = Math.min(floor, acts.top - 6);
@@ -175,18 +183,27 @@ export function LessonPanel() {
     // Coming back asks for a little air, so that something at the very edge cannot send it to and fro.
     const air = p.at && p.away ? 10 : 0;
     const wide = { left: home.left - air, right: home.right + air, top: home.top - air, bottom: home.bottom + air };
-    // A sum that has grown tall enough to reach the low place sends the words straight back up.
-    const sum = hud.querySelector('.preview')?.getBoundingClientRect();
-    const barred = !!sum?.height && sum.top < away.bottom && sum.bottom > away.top;
+    const stick = hud.querySelector('.stick.live')?.getBoundingClientRect();
+    const hid = (box: Box): number => hides(w, view, frame, stick, box);
+    // It goes where less is hidden, and comes back when its own place is clear or the other one has become the worse.
     // Nowhere else to go on a screen with no room between.
-    const want = by > home.height / 2 && !barred && (p.away ? hides(w, view, frame, wide) : hides(w, view, frame, home) && !hides(w, view, frame, away));
+    let want = false;
+    let worse = false;
+    if (by > home.height / 2) {
+      const here = hid(p.away ? wide : home);
+      const there = hid(away);
+      want = p.away ? here > 0 && here >= there : here > there;
+      worse = p.away && there > here;
+    }
     // As it first appears it stands where it belongs, without having to travel there.
+    if (!lens.toScreen) return;
     const first = !p.at;
     p.at = true;
     if (want === p.away) p.since = null;
     else {
       p.since ??= w.realTime;
-      if (first || barred || w.realTime - p.since >= (want ? LEAVE_AFTER : RETURN_AFTER)) {
+      // What is being covered is uncovered as soon as it was covered; a place merely come free waits longer.
+      if (first || w.realTime - p.since >= (want || worse ? LEAVE_AFTER : RETURN_AFTER)) {
         p.away = want;
         p.since = null;
       }
@@ -198,33 +215,31 @@ export function LessonPanel() {
     el.style.translate = `0 ${to}px`;
   };
 
-  useHudEffect((w) => {
+  const write = (w: World, placed: boolean): void => {
+    const sheet = game.sheet.peek();
     const lesson = game.practice.peek();
     const el = panel.current;
     const hud = el?.closest('.hud');
     if (!lesson || !el || !hud || !over.current || !main.current) return;
     const view = lesson.view;
-    const sheet = game.sheet.peek();
     marks.light(hud, w, sheet ? null : view.marks);
     marks.circle(w, hud, sheet ? undefined : view.marks.foe);
-    el.classList.toggle('under', !!sheet);
-    if (sheet) {
-      // What was said before the sheet is not what follows it.
-      for (const box of [over.current, main.current]) { box.replaceChildren(); delete box.dataset.said; }
-      return;
-    }
+    // The words stay as they are under a sheet, so that they are there the moment it goes.
+    if (sheet) return;
     el.dataset.step = view.step;
     el.dataset.line = view.line ?? '';
     el.dataset.nudge = String(view.nudge);
     const c = hintContext(game, w.hand.cards.length);
     const words = (line: Line): string => lessonWords(line, c);
-    // What was learned stands alone at first; then it moves up and the next thing to do takes its place.
-    const now = view.line ?? view.result;
+    // What was learned stands alone at first; then it moves up and the next thing to do takes its place. Once up it
+    // stays up, even while there is nothing to ask, as while a thrown hand is in the air.
+    const news = view.result !== passed.current;
+    const alone = !view.line && !!view.result && (news || main.current.dataset.said === `+${words(view.result)}`);
+    const now = view.line ?? (alone ? view.result : null);
     if (now) put(main.current, words(now), !view.line);
-    const learned = !view.aside && !!view.line && !!view.result;
+    const learned = !view.aside && !alone && !!view.result;
     const small = view.aside ? words(view.aside) : learned ? words(view.result!) : view.nudge === 2 ? STUCK : '';
     put(over.current, small, learned);
-    const news = view.result !== passed.current;
     const say = [view.aside || view.nudge === 2 || (news && view.line) ? small : '', now ? words(now) : ''].filter(Boolean).join(' ');
     if (news) {
       passed.current = view.result;
@@ -233,15 +248,23 @@ export function LessonPanel() {
       said.value = say;
     } else if (now && words(now) !== said.peek() && !said.peek().endsWith(words(now))) said.value = say;
     else if (view.aside && !said.peek().startsWith(small)) said.value = say;
-    move(w, view, hud, el);
-  });
+    if (placed) move(w, view, hud, el);
+  };
+  useHudEffect((w) => write(w, true));
+  // The words are there when the table first shows. Where they stand waits for the first frame, which knows where
+  // the player is on screen.
+  useLayoutEffect(() => {
+    const lesson = game.practice.peek();
+    if (lesson) write(lesson.world, false);
+  }, []);
 
   return (
     <>
       <Spot />
       <EnemyRing marks={marks} />
       <div class="lesson-slot">
-        <div class="lesson-panel" ref={panel} aria-hidden="true">
+        {/* Hidden in the same render that puts a sheet up or takes it away: an effect would be a frame behind it. */}
+        <div class={game.sheet.value ? 'lesson-panel under' : 'lesson-panel'} ref={panel} aria-hidden="true">
           <p class="lesson-over" ref={over} />
           <p class="lesson-main" ref={main} />
           <i class="lesson-flash" ref={flash} />

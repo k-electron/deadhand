@@ -40,15 +40,21 @@
 .deadhand .hud { --say: 19px; --say-small: 14px; --say-w: min(580px, 100vw - 440px); }
 .deadhand.text-1 .hud { --say: 21px; --say-small: 15px; }
 .deadhand.text-2 .hud { --say: 23px; --say-small: 16px; }
-.deadhand.touch .hud { --say-w: min(520px, 100vw - 2 * var(--edge) - var(--safe-l) - var(--safe-r) - 256px); }
+.deadhand.touch .hud { --say-w: min(496px, 100vw - 2 * var(--edge) - var(--safe-l) - var(--safe-r) - 256px); }
 @media (max-width: 1100px) { .deadhand:not(.touch) .hud { --say-w: min(540px, 100vw - 420px); } }
 @media (max-width: 640px), (max-height: 560px) {
   .deadhand .hud { --say: 16px; --say-small: 12px; }
   .deadhand.text-1 .hud { --say: 18px; --say-small: 13px; }
   .deadhand.text-2 .hud { --say: 19px; --say-small: 14px; }
 }
+/* The middle column is the panel's own width with equal room either side, so that a heart, a meter or a vice arriving
+   in a corner cannot push the words sideways. */
+@media (orientation: landscape) {
+  .deadhand .hud.practice .hud-top { grid-template-columns: minmax(0, 1fr) var(--say-w) minmax(0, 1fr); }
+  .deadhand .hud.practice .hud-centre { width: var(--say-w); max-width: none; }
+}
 /* As small as two lines of it can be: on a phone its other place is the little room between the player and the sum. */
-.deadhand .lesson-slot { position: relative; flex: none; width: var(--say-w); height: calc(var(--say-small) * 1.3 + var(--say) * 2.4 + 9px); }
+.deadhand .lesson-slot { position: relative; z-index: 2; flex: none; width: var(--say-w); height: calc(var(--say-small) * 1.3 + var(--say) * 2.4 + 9px); }
 .deadhand .lesson-panel { position: absolute; inset: 0; display: grid; grid-template-rows: calc(var(--say-small) * 1.3) minmax(0, 1fr); gap: 1px; padding: 2px 9px; background: rgb(20 12 14 / .93); color: var(--bone); border: 2px solid var(--bone-dim); border-radius: 4px; box-shadow: 4px 4px 0 #060304; line-height: 1.2; transition: translate .22s ease; }
 .deadhand .lesson-over, .deadhand .lesson-main { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; text-align: center; text-wrap: balance; }
 .deadhand .lesson-over { font-size: var(--say-small); font-weight: 700; color: var(--bone-dim); }
@@ -83,6 +89,8 @@
 .deadhand .hud.practice.has-cards :is(.hand, .draw-pile, .preview-slot, .act.play),
 .deadhand .hud.practice.has-discard :is(.act.discard, .discard-counter),
 .deadhand .hud.practice.has-best .act.best { visibility: visible; opacity: 1; transition: opacity .6s ease; }
+/* Until "best" is brought in, Play with nothing picked does nothing, and looks it. */
+.deadhand .hud.practice:not(.has-best) .act.play.idle { opacity: .45; box-shadow: none; }
 /* A narrow phone needs the room of the sidearm's name for the panel: its icon and meter say enough here. */
 .deadhand.touch .hud.practice .sidearm-hud small { display: none; }
 
