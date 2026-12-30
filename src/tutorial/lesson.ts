@@ -28,10 +28,20 @@ export interface Marks {
   foe?: number;
 }
 
+/** The parts of the fight screen the lesson brings in one by one. Hearts are there from the start. */
+export type HudPart = 'sidearm' | 'cards' | 'vices' | 'dash' | 'discard' | 'best';
+
 export interface View {
   step: StepId;
   index: number;
+  /** What to do now. */
   line: Line | null;
+  /** What was just learned: alone for a beat, then the small row over the next instruction until it has been read. */
+  result: Line | null;
+  /** Something that happened to the player, said without taking the instruction away. */
+  aside: Line | null;
+  /** What has been introduced so far. The rest is hidden and cannot be pressed. */
+  shown: readonly HudPart[];
   marks: Marks;
   /** A place on the floor to walk to, in table units. */
   spot: Vec | null;
@@ -134,7 +144,7 @@ export class Lesson {
 
   constructor() {
     this.lastAt = { x: this.world.player.x, y: this.world.player.y };
-    this.view = { step: 'walk', index: 0, line: 'walk', marks: {}, spot: null, nudge: 0 };
+    this.view = { step: 'walk', index: 0, line: 'walk', result: null, aside: null, shown: [], marks: {}, spot: null, nudge: 0 };
     this.enter('walk');
     this.look();
   }
@@ -170,7 +180,7 @@ export class Lesson {
     this.dashed = false;
     this.sheet = null;
     w.hand.selected = [];
-    this.view = { step, index: this.index, line: null, marks: {}, spot: null, nudge: 0 };
+    this.view = { step, index: this.index, line: null, result: null, aside: null, shown: [], marks: {}, spot: null, nudge: 0 };
     // What was already done on the way here passes by itself.
     const already = (step === 'pair' && this.didPair) || (step === 'flush' && this.didFlush)
       || (step === 'swap' && this.didSwap) || (step === 'dash' && this.didDash)
@@ -641,6 +651,9 @@ export class Lesson {
       step: this.step,
       index: this.index,
       line,
+      result: null,
+      aside: null,
+      shown: [],
       marks: this.done === null ? marks : {},
       spot: this.done === null ? this.spot : null,
       nudge: this.done !== null || this.sheet ? 0 : this.idle > NUDGE[1] ? 2 : this.idle > NUDGE[0] ? 1 : 0,
