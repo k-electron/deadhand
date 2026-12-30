@@ -14,6 +14,7 @@ import { generateClimb, generateMap } from './map';
 import { PERKS } from './perks';
 import { HISTORY_KEPT } from './save';
 import { SIDEARMS, STARTING_SIDEARMS } from './sidearms';
+import { LATE_SLOTS } from './rewards';
 import { healAfterStake, MAX_STAKE, STAKES } from './stakes';
 
 export { CHARACTERS } from './characters';
@@ -137,6 +138,8 @@ export function completeNode(run: RunState): 'continue' | 'nextAct' | 'victory' 
   }
   if (run.act === 3) return 'victory';
   run.act = run.act === 1 ? 2 : 3;
+  // Paid with the reward already, unless that was saved by a version that did not know of it.
+  if (run.act === 3) run.viceSlots = Math.max(run.viceSlots, LATE_SLOTS);
   run.map = generateMap(run, run.act, run.stake);
   run.nodeId = null;
   run.door = null;

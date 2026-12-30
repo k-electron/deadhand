@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canGoUpstairs, chooseLaw, climb, completeNode, enterNode, LAWS, lawChoices, markedDoors, newRun, openStairs, playerStats, settle } from '../src/run/run';
+import { canGoUpstairs, chooseLaw, climb, completeNode, enterNode, LATE_SLOTS, LAWS, lawChoices, markedDoors, newRun, openStairs, playerStats, settle } from '../src/run/run';
 import { generateMap } from '../src/run/map';
 import { loadMeta, loadRun, saveMeta, saveRun, type StorageLike } from '../src/run/save';
 import { bossFor } from '../src/sim/bosses';
@@ -18,6 +18,7 @@ function atTheTop(seed: string): { run: RunState; meta: MetaState } {
   const meta = loadMeta(memory());
   const run = newRun({ character: 'gunslinger', stake: 0, seed, daily: false, meta });
   run.act = 3;
+  run.viceSlots = LATE_SLOTS;
   run.map = generateMap(run, 3, 0);
   run.aces = [1, 2, 3];
   run.visited = [1, 2, 3, 4, 5, 6, 7];

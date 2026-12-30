@@ -133,6 +133,7 @@ describe('crews', () => {
       w.run.beyond = { mode: 'endless' } as never;
       const [first] = waves(w, 3);
       expect(first!.staff.filter((e) => e.elite)).toHaveLength(1);
+      expect(first!.crew).toBeNull();
     }
   });
 

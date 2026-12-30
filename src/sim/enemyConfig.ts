@@ -65,10 +65,10 @@ export const BOSS_STATS: Record<BossKind, { r: number; hp: number; speed: number
   dealer: { r: 46, hp: 17000, speed: 80 },
   pilot: { r: 46, hp: 17000, speed: 70 },
   /** Per die. */
-  snakeEyes: { r: 40, hp: 42000, speed: 90 },
+  snakeEyes: { r: 40, hp: 48000, speed: 90 },
   /** One body where Snake Eyes has two. */
-  bookmaker: { r: 44, hp: 80000, speed: 95 },
-  house: { r: 64, hp: 140000, speed: 45 },
+  bookmaker: { r: 44, hp: 92000, speed: 95 },
+  house: { r: 64, hp: 168000, speed: 45 },
   founder: { r: 52, hp: 185000, speed: 60 },
 };
 
@@ -283,7 +283,7 @@ export const WAVES = {
   budgetPerDepth: 1.25,
   maxBudget: 35,
   /** Act 2 is where a run is meant to be tested hardest. */
-  actBudget: [1.15, 1.25, 1.17] as const,
+  actBudget: [1.15, 1.35, 1.3] as const,
   /**
    * By act. Past the first, an elite room's waves are nearly as big as a plain fight's, or as big, and its elites come
    * on top: it pays more, so it has to ask more.

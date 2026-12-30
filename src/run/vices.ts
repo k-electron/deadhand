@@ -97,8 +97,10 @@ const COMMON: Vice[] = [
   vice('pawned_ring', 'Pawned Ring', 'common', 'D',
     'Each [scoring] [diamonds|Diamond] gives +20 [chips] and +1 gold. Each one you score adds 1 chip to that for good, up to +80. Now +{n}.', {
     score(c, self) { const n = suited(c, 'D'); c.chips += (20 + self.n) * n; c.gold += n; },
-    handPlayed(_w, _api, score, self) {
-      self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D')).length);
+    handPlayed(w, _api, score, self) {
+      // A Diamond the House has banned scores nothing, so it adds nothing.
+      const banned = w.rule?.bannedSuit === 'D';
+      self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D') && (!banned || x.foil === 'wild')).length);
     },
   }),
   vice('nightstick', 'Nightstick', 'common', 'C', 'Each [scoring] [clubs|Club] gives +4 [mult].', {

@@ -11,7 +11,7 @@ import { CHARACTERS } from './characters';
 import { CONTRACTS, grant, judge } from './contracts';
 import { LAWS } from './laws';
 import { PERKS, refundFor } from './perks';
-import { FOILS } from './rewards';
+import { FOILS, LATE_SLOTS } from './rewards';
 import { SIDEARMS } from './sidearms';
 import { MAX_STAKE } from './stakes';
 import { viceById } from './vices';
@@ -348,7 +348,8 @@ export function loadRun(storage: StorageLike): RunState | null {
   const nodeId = typeof r.nodeId === 'number' && ids.has(r.nodeId) ? r.nodeId : null;
   if (r.nodeId !== null && nodeId === null) return null;
 
-  const viceSlots = whole(r.viceSlots, 6, 1, 20);
+  // Runs already in the last act when the seventh slot came in have earned it too.
+  const viceSlots = Math.max(whole(r.viceSlots, 6, 1, 20), act === 3 ? LATE_SLOTS : 1);
   const vices: RunState['vices'] = [];
   for (const raw of list(r.vices)) {
     const v = obj(raw);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOffer, moveVice, newRun, playerStats, resolvePick, rest, restOptions, rollRewards, sellVice } from '../src/run/run';
+import { applyOffer, completeNode, moveVice, newRun, playerStats, resolvePick, rest, restOptions, rollRewards, sellVice } from '../src/run/run';
 import { loadMeta, loadRun, saveRun, type StorageLike } from '../src/run/save';
 import { ADDS_MULT, orderMatters, TIMES_MULT, VICES, viceById } from '../src/run/vices';
 import type { ScoreCtx } from '../src/sim/api';
@@ -112,18 +112,32 @@ describe('the seventh slot', () => {
     expect(applyOffer(run, { kind: 'vice', viceId: 'short_stack' }).ok).toBe(true);
   });
 
-  it('is kept by the save, and a run already in act 3 carries on with six', () => {
+  it('is kept by the save, and a run saved past that boss before there was a seventh gets it', () => {
     const storage = memory();
     const run = makeRun();
     run.act = 3;
     run.map.act = 3;
     rollRewards(run, node(run, 'boss'));
+    expect(run.viceSlots).toBe(6);
     saveRun(storage, run);
-    expect(loadRun(storage)!.viceSlots).toBe(6);
+    expect(loadRun(storage)!.viceSlots).toBe(7);
     run.viceSlots = 7;
     for (const v of VICES.slice(0, 7)) applyOffer(run, { kind: 'vice', viceId: v.id });
     saveRun(storage, run);
     expect(loadRun(storage)!.vices.length).toBe(7);
+  });
+});
+
+describe('a run saved on the act 2 boss’s reward by the version before', () => {
+  it('has seven slots when it reaches act 3', () => {
+    const run = makeRun();
+    run.act = 2;
+    run.map.act = 2;
+    run.nodeId = node(run, 'boss').id;
+    run.map.nodes.find((n) => n.id === run.nodeId)!.kind = 'boss';
+    expect(run.viceSlots).toBe(6);
+    expect(completeNode(run)).toBe('nextAct');
+    expect(run.viceSlots).toBe(7);
   });
 });
 
@@ -178,6 +192,9 @@ describe('vices that grow with the run', () => {
     viceById('pawned_ring')!.hooks.handPlayed!(world(run), {} as never, before, ring);
     expect(ring.n).toBe(1);
     expect(scoreHand(faces, [], run, null, false).chips).toBe(before.chips + 1);
+    // A Diamond the House has banned scores nothing, so it adds nothing.
+    viceById('pawned_ring')!.hooks.handPlayed!({ ...world(run), rule: { bannedSuit: 'D' } } as never, {} as never, before, ring);
+    expect(ring.n).toBe(1);
     ring.n = 80;
     viceById('pawned_ring')!.hooks.handPlayed!(world(run), {} as never, before, ring);
     expect(ring.n).toBe(80);

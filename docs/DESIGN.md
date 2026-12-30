@@ -76,7 +76,7 @@ elite arrives at the head of a crew, with two affixes that suit it, and act 3 se
 
 Room objectives: some fights from the fourth row of act 1 on ask to Hold the spotlight, Hunt the marked croupier or
 survive a Debt of world time. The map says which before the room is chosen. From act 2 the Hunt's mark is joined by a
-guard each time it slips away, and every wave of a Debt after the first is a crew.
+guard each time it slips away, and from its third row every wave of a Debt after the first is a crew.
 
 ## Pacing
 - The first act ramps from two gentle waves to four full ones. No hidden difficulty: enemies never scale with how well you play.

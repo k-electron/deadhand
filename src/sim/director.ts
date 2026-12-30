@@ -191,7 +191,7 @@ function spawnWave(w: World, api: CombatApi): void {
   const elites = w.marked || w.run.laws.includes('company') || (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8)));
   // From act 2 an elite room's elites come at the head of a crew, two of them on the first wave of act 3.
   const ranks = elite && elites && w.run.act > 1 && !endless ? (w.run.act === 3 && w.wave === 1 ? 2 : 1) : 0;
-  const crew = drawCrew(w, budget, ranks);
+  const crew = elite && endless ? null : drawCrew(w, budget, ranks);
   if (elites && !(crew && ranks)) {
     const kind = pick(w, ELITES.filter((k) => ENEMY_STATS[k].depth <= w.depth));
     spawnAdd(w, api, kind, ENEMY_STATS[kind].r * AI.elite.r, undefined, affixesFor(w));
