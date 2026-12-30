@@ -313,8 +313,8 @@ async function open(browser, { name, width, height, input, storage }) {
     } else await t.press('.screen-title button:is(.learn, .learn-again)');
     await t.run(300);
   };
-  t.done = async () => {
-    check(!errors.length, `${name}: errors ${errors.slice(0, 3).join(' | ')}`);
+  /** Reads out what the watcher has found: before a reload, which would lose it, and at the end. */
+  t.report = async () => {
     const seen = await page.evaluate(() => ({ ...window.seen, faults: [...window.seen.faults], sizes: [...window.seen.sizes], places: [...window.seen.places] }));
     for (const [what, when] of seen.faults) check(false, `${name}: ${what}, ${when}s in`);
     if (seen.frames) {
@@ -322,6 +322,10 @@ async function open(browser, { name, width, height, input, storage }) {
       check(seen.sizes.length === 1, `${name}: the panel changed size (${seen.sizes})`);
       check(seen.places.length <= 2, `${name}: the panel has more than its two places (${seen.places})`);
     }
+  };
+  t.done = async () => {
+    check(!errors.length, `${name}: errors ${errors.slice(0, 3).join(' | ')}`);
+    await t.report();
     await context.close();
   };
   return t;
@@ -444,6 +448,7 @@ async function playThrough(t, shots = true) {
   await picture('1b-here');
   for (let i = 0; i < 12 && !passedNow(await t.state(), 'walk'); i++) await t.run(250);
   check(passedNow(await t.state(), 'walk'), `${t.name}: not told that time stopped`);
+  check((await t.state()).hp === (await t.state()).maxHp, `${t.name}: hurt on the way straight to the ring`);
   await picture('1c-stopped');
   await passed(t, 'walk');
   await is('gun');
@@ -571,6 +576,8 @@ async function oneDash(t, how) {
 
 /** The vice taken and tried on, as quickly as it can be. */
 async function viceStep(t) {
+  // A sheet takes no press the moment it opens: a press still on its way from the fight must not answer it.
+  await t.run(900);
   if ((await t.state()).sheet === 'vice') await t.press('.lesson-sheet button:has-text("Take it")');
   await outlined(t, 'kings for the vice');
   await follow(t);
@@ -936,7 +943,11 @@ const RUNS = {
     await t.start();
     await t.press('.lesson-bar button:has-text("Skip step")');
     await t.run(2000);
+    await t.report();
     await t.page.reload();
+    await t.page.clock.runFor(400);
+    await t.page.waitForFunction(() => window.deadhand, null, { polling: 50 });
+    await t.page.evaluate(() => { window.nodraw = true; });
     await t.run(800);
     check(await saved(t.page) === before, 'leaver: storage changed by a reload half way');
     check((await t.state()).screen === 'title', 'leaver: reload did not come back to the title');

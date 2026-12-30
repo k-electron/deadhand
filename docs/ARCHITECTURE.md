@@ -98,10 +98,14 @@ sidearm, deck, side-grade, drink, grip and vice (`--mode check`, `balance`, `gun
 - `src/tutorial/lesson.ts` is the list of steps (`STEPS`: walk, gun, pair, draw, vice, dash, swap, flush, end). For each: `enter` sets the table, `supply` puts back what was spent, `passed` says when it was done, `choose` picks the line and what to outline. Pure, so `tests/tutorial.test.ts` plays it.
 - What it tells the screen (`View`): `line` is what to do; `result` is what the last step showed, alone for a beat and then kept until read and the next step begun; `aside` is a hurt line, which never replaces the instruction; `shown` lists the HUD parts brought in so far. What has not been brought in does nothing even by key: no dash charges or discards, and no cards before the deal.
 - Lines that no act of the player's answers stay for a slow reader's time (`HOLD`); the test checks those constants against the words of every device.
-- `src/ui/tutorial/words.ts` has the words per device; `teach.ts` says which Act 1 hints a passed step makes unnecessary; `layer.tsx` draws the bar, the ring, the reward and last card, and the pause sheet. The words are shown by `FightHints`, given a `script`.
+- `src/ui/tutorial/words.ts` has the words per device; `teach.ts` says which Act 1 hints a passed step makes unnecessary; `layer.tsx` draws the bar, the panel, the ring to walk to, the reward and last card, and the pause sheet.
+- The words have one reading place (`LessonPanel`): a panel of fixed size under the bar, with a small row for `aside` (or `result`) over the instruction. New words cross-fade in place. It has one other place, low over the table, which it takes when the player (or, ranking lower, what the words are about) would be under it, with a delay both ways. The travelling words of `FightHints` are for Act 1 only.
+- Outlines and the enemy ring are shared by both (`src/ui/hints/marks.tsx`, `hints.css`): steady, with a glow that changes only in opacity, all on one clock.
+- `shown` reaches the HUD as `has-*` classes (`tutorial.css`): a part not brought in keeps its place but is unseen, unpressable and unread, and `withhold` in the controller drops its keys. Toasts and the discard badge are off at this table.
+- "Play for real" continues a saved run; with none, and no run finished, it starts the default first run at its map; otherwise it opens New Run.
 - The controller holds it in `practice`. It never saves, books or judges anything while that is set, and leaving drops the run. The only things written are the ids of what was taught (`deadhand.learned`).
 
-To change a step, edit its cases in `lesson.ts` and its lines in `words.ts`; a new step also needs a row in `TAUGHT` and in the test's `DO`. Then run `node scripts/tutorial.cjs <url>` and look at the pictures.
+To change a step, edit its cases in `lesson.ts` and its lines in `words.ts`; a new step also needs a row in `TAUGHT` and in the test's `DO`. Then run `node scripts/tutorial.cjs <url>` (in parts: name the runs) and look at the pictures. It also checks every drawn frame: the panel never blanks or leaves its two places, no outline blinks, and nothing it must not cover is under it.
 
 ## Renderer / audio / UI interfaces
 Defined in `src/game/contracts.ts`.

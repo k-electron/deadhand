@@ -115,6 +115,10 @@ const LEAVE_AFTER = 0.35;
 const RETURN_AFTER = 1.2;
 /** This few enemies are each what the words are about; a crowd is all over the table, wherever the words stand. */
 const FEW = 3;
+/** The player is drawn a good deal larger than the body that is hit: this much of them, in table units, is them. */
+const DRAWN = 24;
+/** An edge this far into the panel's place, in pixels, hides nothing that matters. */
+const GRAZE = 3;
 /** What a sum takes above the bottom of its slot, on a short screen and a tall one, with a little air. */
 const SUM_SHORT = 52;
 const SUM_TALL = 62;
@@ -129,12 +133,13 @@ function hides(w: World, view: View, frame: DOMRect, stick: Box | undefined, box
   const to = lens.toScreen;
   if (!to) return 0;
   const zoom = Math.abs(to(w.player.x + 100, w.player.y).x - to(w.player.x, w.player.y).x) / 100;
-  const under = (x: number, y: number, r: number): boolean => x + r > box.left && x - r < box.right && y + r > box.top && y - r < box.bottom;
+  const under = (x: number, y: number, r: number): boolean =>
+    x + r > box.left + GRAZE && x - r < box.right - GRAZE && y + r > box.top + GRAZE && y - r < box.bottom - GRAZE;
   const seen = (o: { x: number; y: number; r: number }): boolean => {
     const at = to(o.x, o.y);
     return under(at.x, at.y, o.r * zoom);
   };
-  if (seen(w.player)) return 2;
+  if (seen({ x: w.player.x, y: w.player.y, r: DRAWN })) return 2;
   const spot = spotOnScreen(view, frame);
   // An edge of the ring under it still reads as a ring: its middle half is what must be seen.
   if (spot && under(spot.x + frame.left, spot.y + frame.top, spot.r / 2)) return 1;

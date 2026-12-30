@@ -128,8 +128,8 @@ const BLAST = 0.8;
 /** Real seconds after the blast when anyone it missed goes too. */
 const SWEEP = 1.3;
 
-/** To one side and a little up: high above the player would be under the words on a short screen. */
-const SPOT_AT = { x: 205, y: -45 };
+/** Straight to one side: one key reaches it, and above the player would be under the words on a short screen. */
+const SPOT_AT = { x: 210, y: 0 };
 const SPOT_REACH = 40;
 /** World seconds the die shows its line before it goes: as long as in the first rooms of a run. */
 const WIND = AI.die.windup * windupStretch(1);
