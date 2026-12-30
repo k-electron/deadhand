@@ -179,8 +179,10 @@ function spawnWave(w: World, api: CombatApi): void {
   const before = living(w);
   // The second elite arrives with the second wave, deep enough into the run. A marked door sends one every time.
   const elites = w.marked || w.run.laws.includes('company') || (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8)));
-  // From act 2 an elite room's elites come at the head of a crew, two of them on the first wave of act 3.
-  const ranks = elite && elites && w.run.act > 1 ? (w.run.act === 3 && w.wave === 1 ? 2 : 1) : 0;
+  // From act 2 an elite room's elites come at the head of a crew, two of them on the first wave of act 3. The endless
+  // floors are hard enough on their own, and send one.
+  const pair = w.run.act === 3 && w.wave === 1 && w.run.beyond?.mode !== 'endless';
+  const ranks = elite && elites && w.run.act > 1 ? (pair ? 2 : 1) : 0;
   const crew = drawCrew(w, budget, ranks);
   if (elites && !(crew && ranks)) {
     const kind = pick(w, ELITES.filter((k) => ENEMY_STATS[k].depth <= w.depth));

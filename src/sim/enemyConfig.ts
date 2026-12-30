@@ -114,7 +114,7 @@ export const CREW = {
   chance: [0, 0.4, 0.65] as const,
   chips: [0, 8, 10] as const,
   /** A marked door's waves are bigger to begin with, and keep more of that. */
-  doorChips: [0, 13, 13] as const,
+  doorChips: [0, 16, 15] as const,
   jitter: 45,
   /** How far above or below the player a post reads well. */
   reach: 260,
