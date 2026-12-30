@@ -507,7 +507,9 @@ function substep(w: World, input: FrameInput, h: number, dash: boolean): void {
 
   if (w.status === 'fighting') {
     updateDraw(w, dt);
-    if (director.update(w, api, dt)) {
+    // The director sets off the blasts still pending, and the last one can kill the player just as it finds the
+    // room empty: the death stands.
+    if (director.update(w, api, dt) && alive(w)) {
       w.status = 'cleared';
       api.clearBullets(w, p.x, p.y, Infinity);
       w.events.push({ t: 'cleared' });

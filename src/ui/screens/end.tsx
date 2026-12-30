@@ -59,8 +59,9 @@ function reached(run: RunState): string {
 
 function wonStory(screen: Extract<ScreenState, { id: 'end' }>, run: RunState | null): string {
   if (screen.won) {
+    // The weekly table ends at the House whatever is held, so no stair is promised there.
+    if (run?.weekly) return `Soul returned, slightly used. This week’s table is beaten: ${clock(run.stats.worldTime)} in fights.${run.aces.length >= ACES ? ' Three Aces, but the weekly table has no stairs.' : ''}`;
     if (run && run.aces.length >= ACES) return 'Soul returned. Three Aces in your pocket, and behind the counter there is a stair nobody mentioned.';
-    if (run?.weekly) return `Soul returned, slightly used. This week’s table is beaten: ${clock(run.stats.worldTime)} in fights.`;
     const held = run ? ` The stairs stayed shut: ${run.aces.length} of ${ACES} Aces, won behind marked doors.` : '';
     return `Soul returned, slightly used. Do not sit down again.${held}`;
   }

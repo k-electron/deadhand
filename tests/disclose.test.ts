@@ -1,7 +1,7 @@
 // What a player is told on the way in: only true things, and nothing they cannot use yet.
 import { describe, expect, it } from 'vitest';
 import { loadMeta, type StorageLike } from '../src/run/save';
-import { characterHint, emptyHandText, newcomer, stepHint, weeklyOpen, worthShowing, WEEKLY_AFTER, type HintContext, type Step } from '../src/ui/disclose';
+import { characterHint, doorSighted, emptyHandText, newcomer, stepHint, weeklyOpen, worthShowing, WEEKLY_AFTER, type HintContext, type Step } from '../src/ui/disclose';
 import type { CharacterId } from '../src/shared/types';
 
 const memory = (): StorageLike => {
@@ -61,5 +61,15 @@ describe('what a new player is shown', () => {
     expect(worthShowing(meta, new Set(), 'blood', true)).toBe(true);
     expect(worthShowing(meta, new Set(['blood']), 'blood', false)).toBe(true);
     expect(worthShowing({ ...meta, runs: 1 }, new Set(), 'blood', false)).toBe(true);
+  });
+});
+
+describe('marked doors on a first run', () => {
+  it('stay on the map once one has been a step away, though the walk has gone past it', () => {
+    const node = (id: number, next: number[]) => ({ id, row: id, col: 0, kind: 'fight' as const, next });
+    const map = { act: 1 as const, rows: 4, nodes: [node(0, [1]), node(1, [2, 3]), node(2, []), node(3, [])] };
+    expect(doorSighted({ map, visited: [0] }, [2])).toBe(false);
+    expect(doorSighted({ map, visited: [0, 1] }, [2])).toBe(true);
+    expect(doorSighted({ map, visited: [0, 1, 3] }, [2])).toBe(true);
   });
 });

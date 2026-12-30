@@ -37,7 +37,7 @@ export type Screen =
   | { id: 'gunsmith' }
   | { id: 'map' }
   | { id: 'combat' }
-  | { id: 'reward'; gold: number; choices: Offer[]; taken: boolean; message?: string }
+  | { id: 'reward'; gold: number; choices: Offer[]; taken: boolean; message?: string; /** Won behind a marked door in an act whose Ace was already held. */ spare?: boolean }
   | { id: 'shop'; shop: ShopState; message?: string }
   | { id: 'rest'; outcome?: EventOutcome }
   | { id: 'event'; event: EventView; outcome?: EventOutcome }

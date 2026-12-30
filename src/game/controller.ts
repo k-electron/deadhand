@@ -12,7 +12,7 @@ import { restoreRoom } from '../run/bar';
 import { hear } from '../run/story';
 import { inFight as seenInFight, onScreen, proven, seed, withMet, withRead } from '../codex/discovery';
 import { entry } from '../codex';
-import { worthShowing } from '../ui/disclose';
+import { doorSighted, worthShowing } from '../ui/disclose';
 import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
 import { Lesson, type Sheet } from '../tutorial/lesson';
@@ -216,8 +216,7 @@ export function createController(deps: {
   /** Whether the map draws this run's marked doors: see ui/screens/map.tsx. */
   const doorsShown = (r: RunState): boolean => {
     const doors = runApi.markedDoors(r);
-    const holds = r.aces.length > 0 || runApi.reachable(r).some((id) => doors.includes(id)) || doors.some((id) => r.visited.includes(id));
-    return worthShowing(meta.peek(), learned.peek(), 'aces', holds);
+    return worthShowing(meta.peek(), learned.peek(), 'aces', r.aces.length > 0 || doorSighted(r, doors));
   };
   const lookAround = (): void => {
     const s = screen.peek();
@@ -276,13 +275,13 @@ export function createController(deps: {
   };
 
   /** Rolls and pays the room's reward and saves it; returns the screen to show. */
-  const bookReward = (r: RunState): Screen => {
+  const bookReward = (r: RunState, spare = false): Screen => {
     const node = r.map.nodes.find((n) => n.id === r.nodeId)!;
     const { gold, choices } = runApi.rollRewards(r, node);
     r.gold += gold;
     r.stats.goldEarned += gold;
     noteVices(choices);
-    const reward: Screen = { id: 'reward', gold, choices, taken: false };
+    const reward: Screen = { id: 'reward', gold, choices, taken: false, ...(spare ? { spare } : {}) };
     save.saveRun(storage, r);
     save.saveSession(storage, r, reward, null);
     rev.value++;
@@ -296,6 +295,8 @@ export function createController(deps: {
   const bookRoom = (w: World): (() => void) => {
     const r = held();
     if (!r) return () => {};
+    // A marked door won in an act whose Ace was already held: the reward screen must not call it won.
+    const spare = w.marked && r.aces.includes(r.act);
     finishRoom(w);
     // Now part of run.gold, and the HUD adds the two together.
     w.goldEarned = 0;
@@ -316,7 +317,7 @@ export function createController(deps: {
       const end = house ? bookStairs(r) : bookEnd(r, true);
       return () => showEnd(end, true);
     }
-    const reward = bookReward(r);
+    const reward = bookReward(r, spare);
     return () => { audio.ui('reward'); go(reward); };
   };
 
