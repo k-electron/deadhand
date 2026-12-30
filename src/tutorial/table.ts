@@ -21,6 +21,8 @@ export function createPractice(top: readonly CardName[]): World {
   run.nodeId = node.id;
   const w = createWorld(run, node);
   w.obstacles = [];
+  // What a picked hand says it will do is what it does: no lucky blows here.
+  w.noCrit = true;
   // No waves of its own, and never "cleared": the room ends when the lesson does.
   w.waves = 1;
   w.director = { t: -1e12, last: 0 };

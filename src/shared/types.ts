@@ -331,6 +331,8 @@ export interface World {
   /** Director scratch space. */
   director: Record<string, number>;
   rule: HouseRule | null;
+  /** The practice table: no thrown hand ever crits, so what is shown is what lands. */
+  noCrit?: boolean;
   /** Combat RNG state, separate from run.rng. */
   rng: number;
   nextId: number;

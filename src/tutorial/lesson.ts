@@ -11,14 +11,14 @@ export type StepId = (typeof STEPS)[number];
 
 export type Line =
   | 'walk' | 'walk-here'
-  | 'charge' | 'gun'
-  | 'pair' | 'pair-more' | 'pair-play' | 'pair-single' | 'pair-fly'
+  | 'charge' | 'gun' | 'gun-near'
+  | 'pair' | 'pair-more' | 'pair-play' | 'pair-single' | 'pair-again' | 'pair-fly'
   | 'draw' | 'redraw'
-  | 'vice' | 'vice-more' | 'vice-play' | 'vice-single'
+  | 'vice' | 'vice-more' | 'vice-play' | 'vice-single' | 'vice-again' | 'vice-not'
   | 'dash'
   | 'swap' | 'swap-press' | 'swap-walk' | 'swap-threw'
-  | 'flush' | 'flush-help' | 'flush-best' | 'flush-miss'
-  | 'wrong'
+  | 'flush' | 'flush-help' | 'flush-best' | 'flush-miss' | 'flush-again'
+  | 'wrong' | 'extra'
   | 'hurt' | 'hurt-touch'
   /** What the step that has just been passed showed. */
   | `${Exclude<StepId, 'end'>}-done`;
@@ -74,17 +74,14 @@ const SHORT_BEAT = 1.6;
  * The words are checked against these.
  */
 export const HOLD = {
+  gun: 5, 'gun-near': 4.2,
   'walk-done': 3.4, 'gun-done': 4.2, 'pair-done': 2.6, 'draw-done': 3, 'vice-done': 5, 'dash-done': 3.4,
-  'swap-done': 3.4, 'flush-done': 3, 'pair-single': 4.6, 'vice-single': 5, 'swap-threw': 4.6, 'flush-miss': 4.6,
-  hurt: 5, 'hurt-touch': 5.4,
+  'swap-done': 3.4, 'flush-done': 3, 'pair-single': 4.6, 'pair-again': 4.2, 'vice-single': 5, 'vice-again': 4.6,
+  'vice-not': 4.6, 'swap-threw': 4.6, 'flush-miss': 4.6, 'flush-again': 4.6, hurt: 5, 'hurt-touch': 5.4,
 } as const satisfies Partial<Record<Line, number>>;
-/** What is said when the wrong hand is thrown. */
-const MISS: Partial<Record<StepId, keyof typeof HOLD>> = {
-  pair: 'pair-single', vice: 'vice-single', swap: 'swap-threw', flush: 'flush-miss',
-};
 /** The lines that ask for walking: only under these does walking count as getting on with it. */
 const WALKING: ReadonlySet<Line | null> = new Set<Line>(
-  ['walk', 'charge', 'gun', 'pair-fly', 'pair-single', 'vice-single', 'draw', 'redraw', 'swap-walk', 'swap-threw', 'flush-miss'],
+  ['walk', 'charge', 'gun', 'gun-near', 'pair-fly', 'pair-single', 'vice-single', 'draw', 'redraw', 'swap-walk', 'swap-threw', 'flush-miss'],
 );
 /** Real seconds before a lost heart comes back. */
 const MEND = 0.8;
@@ -101,14 +98,19 @@ const ORBITS = [{ r: 82, n: 5, speed: 40 }, { r: 150, n: 7, speed: -36 }, { r: 2
 /** One that hit the player comes back only this far from them, so none appears close by. */
 const UNSEEN = 220;
 
-/** World seconds of walking the die lasts once it has charged: the gun is heard some ten times. */
-const DIE_HEALTH = 70;
+/** About six seconds of walking once it has charged: none of the gun's shots at it misses. */
+const DIE_HEALTH = 115;
 /** Once it has charged, a die left this far behind comes back to stand near the player, this fast. */
 const FAR = 210;
 /** Nearer than this the player is about to walk into it, and it moves over. */
 const CLOSE = 70;
 const NEAR = 130;
 const NEAR_SPEED = 600;
+/** The words are over the player. What stands higher than them by more than this is brought down from under them. */
+const ABOVE = 40;
+const OVERHEAD = 120;
+/** The finale's crowd is all about the player, and reaches no higher than this where there is room lower down. */
+const CROWD_ABOVE = 90;
 /** How fast a target that has been moved gets to its new mark. */
 const GLIDE = 420;
 
@@ -175,6 +177,10 @@ export class Lesson {
   /** Clear of the lane: they have done what the line asked, whether or not the die has finished. */
   private stepped = false;
   private returning = false;
+  /** Real seconds each of the gun's two lines has been up, and whether the second is due. */
+  private heard = 0;
+  private warned = 0;
+  private due = false;
   private spot: Vec | null = null;
   private walked = 0;
   private arrived = false;
@@ -208,6 +214,7 @@ export class Lesson {
     dismiss(w, this.targets);
     this.targets = [];
     api.clearBullets(w, w.player.x, w.player.y, Infinity);
+    for (const s of w.shots) if (s.kind === 'gun') s.dead = true;
     this.spot = null;
     this.round = [];
     this.orbit = [];
@@ -392,7 +399,7 @@ export class Lesson {
   private bait(): void {
     const w = this.world;
     const p = w.player;
-    const to = { x: p.x + (p.x > w.arena.w / 2 ? -230 : 230), y: p.y - 20 };
+    const to = { x: p.x + (p.x > w.arena.w / 2 ? -230 : 230), y: p.y };
     const die = this.targets[0];
     const e = die && standing(w, die);
     if (e) {
@@ -437,11 +444,24 @@ export class Lesson {
     e.hp = e.maxHp = DIE_HEALTH;
   }
 
+  /** Where to stand something `drop` below the player; where the table ends first, level with them instead. */
+  private under(drop: number): boolean {
+    return this.world.player.y + drop <= this.world.arena.h - 40;
+  }
+
+  /** The side of the player with the more table. */
+  private open(): 1 | -1 {
+    return this.world.player.x > this.world.arena.w / 2 ? -1 : 1;
+  }
+
   private pairSpots(): Vec[] {
-    const p = this.world.player;
-    const up = p.y > 300 ? -1 : 1;
+    const w = this.world;
+    const p = w.player;
     this.centre = { x: p.x, y: p.y };
-    return [-95, 95].map((x) => inside(this.world, { x: p.x + x, y: p.y + up * 150 }));
+    const low = this.under(120);
+    // Level with them, one to each side, or both on the open side of a wall.
+    const level = p.x > 210 && p.x < w.arena.w - 210 ? [-170, 170] : [110 * this.open(), 200 * this.open()];
+    return (low ? [-95, 95] : level).map((x) => inside(w, { x: p.x + x, y: p.y + (low ? 120 : 0) }));
   }
 
   private pairUp(): void {
@@ -452,7 +472,7 @@ export class Lesson {
   private toughSpot(): Vec {
     const p = this.world.player;
     this.centre = { x: p.x, y: p.y };
-    return inside(this.world, { x: p.x, y: p.y + (p.y > 300 ? -1 : 1) * 165 });
+    return inside(this.world, this.under(140) ? { x: p.x, y: p.y + 140 } : { x: p.x + this.open() * 165, y: p.y });
   }
 
   private toughOne(): void {
@@ -470,7 +490,8 @@ export class Lesson {
     });
     const tries = [...round(130, 8, 0.5), ...round(190, 8, 0), ...[130, 160, 190, 220, 250].flatMap((r) => round(r, 36, 0))];
     const spots: Vec[] = [];
-    for (const to of tries) {
+    // Under the words only once there is nowhere else.
+    for (const to of [...tries.filter((t) => t.y >= p.y - CROWD_ABOVE), ...tries]) {
       if (spots.length + taken.length >= CROWD) break;
       if (dist(to, inside(w, to, 30)) > 0 || [...taken, ...spots].some((o) => dist(o, to) < 38)) continue;
       spots.push(to);
@@ -510,25 +531,32 @@ export class Lesson {
     });
   }
 
-  /** A dash into a wall would go nowhere: at this table it comes off the wall. */
-  private rebound(): void {
+  /**
+   * From the moment the dash begins the ring can hurt no one. And a dash into a wall would go nowhere: at this table it
+   * comes off the wall, and is run whole from where it began, however much of it a long frame has already played.
+   */
+  private rebound(from: Vec): void {
     const w = this.world;
     const p = w.player;
+    for (const b of this.round) b.damage = 0;
     const reach = TUNING.player.dashSpeed * TUNING.player.dashTime;
-    const x = p.x + p.dashX * reach;
-    const y = p.y + p.dashY * reach;
+    const x = from.x + p.dashX * reach;
+    const y = from.y + p.dashY * reach;
     const offX = x < p.r || x > w.arena.w - p.r;
     const offY = y < p.r || y > w.arena.h - p.r;
+    if (!offX && !offY) return;
     if (offX) p.dashX = -p.dashX;
     if (offY) p.dashY = -p.dashY;
-    if (offX || offY) p.dashT = TUNING.player.dashTime;
+    p.x = from.x;
+    p.y = from.y;
+    p.dashT = TUNING.player.dashTime;
   }
 
   // ---------- Who is standing where ----------
 
   /**
-   * The die keeps to where it can be seen: above the player, or beside them by the top wall. It stands still once
-   * there, because the gun cannot hit one that walks as the player does.
+   * The die keeps to where it can be seen: below the player, or beside them by the bottom wall, never up under the
+   * words. It stands still once there.
    */
   private approach(dt: number): void {
     const w = this.world;
@@ -536,10 +564,9 @@ export class Lesson {
     const die = this.targets[0];
     if (!die || !this.charged) return;
     const away = dist(die.at, p);
-    this.returning ||= away > FAR || away < CLOSE;
+    this.returning ||= away > FAR || away < CLOSE || die.at.y < p.y - ABOVE;
     if (!this.returning) return;
-    const high = p.y - NEAR < 40;
-    const to = high ? { x: p.x + (p.x > w.arena.w / 2 ? -NEAR : NEAR), y: p.y } : { x: p.x, y: p.y - NEAR };
+    const to = this.under(NEAR) ? { x: p.x, y: p.y + NEAR } : { x: p.x + this.open() * NEAR, y: p.y };
     const d = dist(die.at, to);
     const k = d > 0 ? Math.min(1, (NEAR_SPEED * dt) / d) : 0;
     this.returning = k < 1;
@@ -547,6 +574,24 @@ export class Lesson {
     // It goes round the player, not through them.
     const gap = dist(die.at, p);
     if (gap > 0 && gap < CLOSE) die.at = { x: p.x + ((die.at.x - p.x) / gap) * CLOSE, y: p.y + ((die.at.y - p.y) / gap) * CLOSE };
+  }
+
+  /**
+   * At this table the gun cannot miss the die, wherever the player circles: its shots bend to it. What is still in the
+   * air once it has gone goes with it, and is not left hanging there while the player stands.
+   */
+  private guide(): void {
+    const w = this.world;
+    const die = this.targets[0];
+    const e = die && standing(w, die);
+    for (const s of w.shots) {
+      if (s.kind !== 'gun') continue;
+      if (!e) { s.dead = true; continue; }
+      const speed = Math.hypot(s.vx, s.vy);
+      s.angle = Math.atan2(e.y - s.y, e.x - s.x);
+      s.vx = Math.cos(s.angle) * speed;
+      s.vy = Math.sin(s.angle) * speed;
+    }
   }
 
   private glide(dt: number): void {
@@ -626,6 +671,8 @@ export class Lesson {
     const worldDt = Math.max(0, w.time - this.clock);
     this.clock = w.time;
     this.idle += dt;
+    if (this.view.line === 'gun') this.heard += dt;
+    else if (this.view.line === 'gun-near') this.warned += dt;
     if (this.result) this.result.age += dt;
     if (this.aside && (this.aside.left -= dt) <= 0) this.aside = null;
     if (this.held && (this.held.left -= dt) <= 0) this.held = null;
@@ -659,6 +706,7 @@ export class Lesson {
     // The die brain re-aims as it winds up: the line that is drawn stays the one that was shown.
     const die = this.step === 'gun' && !this.charged && this.targets[0] && standing(w, this.targets[0]);
     if (die && this.aim !== null) die.angle = this.aim;
+    if (this.step === 'gun') this.guide();
 
     if (this.done !== null) {
       this.done += dt;
@@ -672,8 +720,6 @@ export class Lesson {
         this.done = 0;
         this.held = null;
         this.result = { line: `${this.step}-done` as keyof typeof HOLD, age: 0 };
-        // What is left of the ring has done its work: it can hurt no one who turns back into it.
-        for (const b of this.round) b.damage = 0;
       }
     }
     this.sway(worldDt);
@@ -715,7 +761,7 @@ export class Lesson {
       } else if (e.t === 'dash') {
         this.idle = 0;
         this.begun = this.dashing = true;
-        if (this.step === 'dash') this.rebound();
+        if (this.step === 'dash') this.rebound(e);
       } else if (e.t === 'playerHit') {
         // The mark a hit leaves is where it came from: a body, or a shot.
         const from = w.effects.filter((f) => !f.dead && f.data.hurt).pop();
@@ -752,10 +798,21 @@ export class Lesson {
       if (this.step === 'flush') w.burst = Math.max(w.burst, BLAST);
       return;
     }
-    const line = MISS[this.step];
+    const line = this.miss(type);
     if (!line) return;
     this.threw = true;
     this.held = { line, left: HOLD[line] };
+  }
+
+  /** What is said when the wrong hand is thrown. Walking is asked for only if what was wanted has gone with it. */
+  private miss(type: HandType): keyof typeof HOLD | null {
+    switch (this.step) {
+      case 'pair': return this.hasKings() ? 'pair-again' : 'pair-single';
+      case 'vice': return type !== 'high' ? 'vice-not' : this.hasKings() ? 'vice-again' : 'vice-single';
+      case 'swap': return 'swap-threw';
+      case 'flush': return this.spades() >= 5 ? 'flush-again' : 'flush-miss';
+      default: return null;
+    }
   }
 
   /** Keeps what the step needs on the table, or on its way there. */
@@ -763,14 +820,19 @@ export class Lesson {
     const w = this.world;
     const p = w.player;
     const alive = this.targets.filter((t) => standing(w, t)).length;
-    // Walked well away from them: they come after the player.
-    const strayed = alive > 0 && dist(p, this.centre) > 280;
+    // Walked well away from them, or down past them so that they are up under the words: they come after the player.
+    const strayed = alive > 0 && (dist(p, this.centre) > 280 || this.targets.some((t) => !t.to && p.y - t.at.y > OVERHEAD));
     // All gone without the hand that was asked for: others take their places.
     const spent = this.targets.length > 0 && alive === 0 && !this.thrown && !w.shots.length;
     this.bring();
     switch (this.step) {
       case 'gun':
         if (!this.charged && alive === 0) this.bait();
+        // Half way through the gun's work, once the first line has had its time.
+        {
+          const die = this.targets[0] && standing(w, this.targets[0]);
+          if (this.charged && this.heard >= HOLD.gun && (!die || die.hp <= die.maxHp / 2)) this.due = true;
+        }
         break;
       case 'pair':
         if (spent) this.pairUp();
@@ -799,7 +861,7 @@ export class Lesson {
         // There, and then standing: nobody leaves without having seen the room stop.
         this.arrived ||= this.walked >= 40 && dist(p, this.spot!) < SPOT_REACH;
         return this.arrived && this.still >= PAUSE;
-      case 'gun': return this.charged && alive === 0;
+      case 'gun': return this.charged && alive === 0 && this.warned >= HOLD['gun-near'];
       case 'pair':
       case 'vice': return landed;
       case 'draw': return !this.dealing && this.hasKings() && (this.drawn > 0 || w.hand.cards.length >= p.stats.handSize);
@@ -835,7 +897,7 @@ export class Lesson {
     const redraw = () => say('redraw', { parts: ['pile'] });
     switch (this.step) {
       case 'walk': return say(this.arrived ? 'walk-here' : 'walk');
-      case 'gun': return say(this.charged || this.stepped ? 'gun' : 'charge', foe === undefined ? {} : { foe });
+      case 'gun': return say(this.due ? 'gun-near' : this.charged || this.stepped ? 'gun' : 'charge', foe === undefined ? {} : { foe });
       case 'pair':
       case 'vice': {
         const vice = this.step === 'vice';
@@ -844,16 +906,16 @@ export class Lesson {
         // Outlines wait for the hand to be whole, so that none jumps as it arrives.
         if (this.dealing) return say(this.step);
         if (this.short()) return redraw();
-        const want = kings(w);
-        const { left, some, wrong } = this.picks((n) => want.includes(n));
+        // Any two kings of those held.
+        const { left, some, wrong } = this.picks((n) => n.startsWith('K'));
         // Some other pair is as good.
         const made = h.preview && (vice ? paired(h.preview.type) : h.preview.type !== 'high') && h.selected.length === 2;
-        if (made || (some === 2 && !wrong.length)) {
-          return say(vice ? 'vice-play' : 'pair-play', { parts: ['play'], ...(foe === undefined ? {} : { foe }) });
-        }
+        if (made) return say(vice ? 'vice-play' : 'pair-play', { parts: ['play'], ...(foe === undefined ? {} : { foe }) });
         if (wrong.length) return say('wrong', { cards: wrong });
-        if (some) return say(vice ? 'vice-more' : 'pair-more', { cards: left });
-        return say(this.step, { cards: left });
+        // A third is no mistake of the same kind: the last one picked is simply one too many.
+        if (some > 2) return say('extra', { cards: [h.cards.findIndex((c) => c.id === h.selected.at(-1))] });
+        if (some) return say(vice ? 'vice-more' : 'pair-more', { cards: left.slice(0, 1) });
+        return say(this.step, { cards: left.slice(0, 2) });
       }
       case 'draw': return say('draw', { parts: ['pile'] });
       case 'dash': return say('dash', { parts: ['dash'] });
@@ -899,6 +961,8 @@ export class Lesson {
     const asking = this.done === null && !this.sheet;
     const nudge = !asking ? 0 : this.idle > NUDGE[1] ? 2 : this.idle > NUDGE[0] ? 1 : 0;
     if (this.step === 'flush') this.help = Math.max(this.help, nudge);
+    // The spades that were being walked for are back: there is nothing left to walk for.
+    if (this.held?.line === 'flush-miss' && !this.short()) this.held = null;
     let { line, marks } = this.choose();
     if (this.held) line = this.held.line;
     // It goes once it has had its time and they are on with the next thing.

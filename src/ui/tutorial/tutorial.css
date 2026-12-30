@@ -59,16 +59,16 @@
 .deadhand .lesson-over, .deadhand .lesson-main { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; text-align: center; text-wrap: balance; }
 .deadhand .lesson-over { font-size: var(--say-small); font-weight: 700; color: var(--bone-dim); }
 .deadhand .lesson-main { font-size: var(--say); font-weight: 750; }
-/* One on the other: the new words come as the old ones go, and there is never a frame with neither. The old go the
-   faster, so the two are hardly read over one another. */
+/* One on the other: the old words go, quickly, and then the new come, so that the two are never read over one another.
+   The panel and its frame stay as they are. */
 .deadhand .lesson-panel p > span { grid-area: 1 / 1; place-self: center; }
-.deadhand .lesson-panel p > .is { animation: lesson-in .16s linear; }
-.deadhand .lesson-panel p > .was { opacity: 0; animation: lesson-out .09s ease-out; }
-@keyframes lesson-in { from { opacity: .2; } }
-@keyframes lesson-out { from { opacity: .7; } }
+.deadhand .lesson-panel p > .is { animation: lesson-in .12s .08s linear backwards; }
+.deadhand .lesson-panel p > .was { opacity: 0; animation: lesson-out .08s linear; }
+@keyframes lesson-in { from { opacity: 0; } }
+@keyframes lesson-out { from { opacity: 1; } }
 /* A tick for something learned. */
 .deadhand .lesson-panel .ticked::before { content: ''; display: inline-block; width: .36em; height: .72em; margin: 0 .6em 0 .15em; border: solid #7fd184; border-width: 0 .18em .18em 0; rotate: 45deg; vertical-align: .04em; }
-.deadhand .lesson-panel .is.ticked::before { animation: lesson-tick .3s cubic-bezier(.2, 1.6, .4, 1); }
+.deadhand .lesson-panel .is.ticked::before { animation: lesson-tick .3s .08s cubic-bezier(.2, 1.6, .4, 1) backwards; }
 @keyframes lesson-tick { from { scale: 2.4; opacity: 0; } }
 /* The light over it as a step is passed, and the slow one round it for someone who is stuck. */
 .deadhand .lesson-flash, .deadhand .lesson-panel::after { content: ''; position: absolute; inset: -2px; border-radius: 4px; pointer-events: none; opacity: 0; }
@@ -112,6 +112,9 @@
 .deadhand .lesson-ways { display: flex; justify-content: center; gap: 10px; }
 .deadhand .lesson-warm { font-size: 17px; font-weight: 800; }
 .deadhand .lesson-run { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 0; border-block: 3px double var(--ink); list-style: none; font-size: 15px; font-weight: 650; }
+/* The last of the three is the way in. */
+.deadhand .lesson-run li { text-wrap: balance; }
+.deadhand .lesson-run li:last-child { font-size: 1.15em; font-weight: 900; }
 .deadhand .lesson-end .btn.primary { min-height: 56px; font-size: 22px; }
 .deadhand .lesson-end .btn.quiet { align-self: center; font-size: 13px; }
 @media (max-height: 560px) {

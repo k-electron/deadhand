@@ -204,7 +204,8 @@ export function Preview() {
                 </>
               ) : (
                 <>
-                  <Say text="[hand-level|Lv]" quiet /> {level} · <Say text="[crit]" quiet /> {critChance}%: {num(s.crit)}
+                  <Say text="[hand-level|Lv]" quiet /> {level}
+                  {critChance > 0 && <> · <Say text="[crit]" quiet /> {critChance}%: {num(s.crit)}</>}
                   {score.gold > 0 && <> · +{score.gold} <Say text="[gold]" quiet /></>}
                   {score.blood > 0 && <> · +{score.blood} <Say text="[blood]" quiet /></>}
                 </>

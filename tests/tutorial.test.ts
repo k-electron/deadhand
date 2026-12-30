@@ -7,7 +7,7 @@ import { step } from '../src/sim/combat';
 import { BEAT, HOLD, Lesson, NUDGE, STEPS, type Line, type StepId } from '../src/tutorial/lesson';
 import { nameOf } from '../src/tutorial/table';
 import { TAUGHT } from '../src/ui/tutorial/teach';
-import { lessonWords } from '../src/ui/tutorial/words';
+import { lastCard, lessonWords } from '../src/ui/tutorial/words';
 import type { HintContext } from '../src/ui/disclose';
 
 vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener: () => {} });
@@ -142,6 +142,13 @@ const DO: Record<Playable, (l: Lesson) => void> = {
     past(l);
   },
 };
+
+/** The words as each kind of device would be told them. */
+const context = (device: HintContext['device'], mouse: boolean, drag = 'on the left'): HintContext => ({
+  character: 'gunslinger', held: 8, device, mouse, drag,
+  move: device === 'pad' ? 'the right stick' : 'WASD', prev: 'LB', next: 'RB', toggle: 'A', best: device === 'pad' ? 'X' : 'F',
+  play: device === 'pad' ? 'RT' : mouse ? 'Click / Enter' : 'Enter', dash: 'Space',
+});
 
 /** Every order of a few things. */
 const orders = <T,>(list: T[]): T[][] =>
@@ -330,8 +337,8 @@ describe('the lesson', () => {
       seconds += DT;
     }
     expect(shots).toBeGreaterThanOrEqual(8);
-    expect(seconds).toBeGreaterThan(3);
-    expect(seconds).toBeLessThan(5.5);
+    expect(seconds).toBeGreaterThan(5);
+    expect(seconds).toBeLessThan(7.5);
   });
 
   it('says it was a body or a shot that hit without taking the instruction away, and shows the charge once more', () => {
@@ -565,13 +572,15 @@ describe('the lesson', () => {
   });
 
   it('answers a wrong hand kindly, keeps the words up to be read, and deals what was lost back', () => {
-    for (const [step, miss] of [['pair', 'pair-single'], ['vice', 'vice-single'], ['swap', 'swap-threw'], ['flush', 'flush-miss']] as const) {
+    for (const [step, miss] of [['pair', 'pair-single'], ['vice', 'vice-single'], ['swap', 'swap-threw'], ['flush', 'flush-again']] as const) {
       for (const size of [1, 2, 3]) {
         const lesson = played(step);
         if (step === 'vice') lesson.take();
         run(lesson, 1.5, step === 'flush' ? undefined : pace);
         // No two alike among them, so it is one card that flies.
-        const junk = step === 'pair' || step === 'vice' ? [kingsIn(lesson)[0]!, '9S', '4H'].slice(0, size) : ['4H', '8H', '6C', '3D', '9D'];
+        // At the finale no spade, so that all five are still there to pick.
+        const junk = step === 'pair' || step === 'vice' ? [kingsIn(lesson)[0]!, '9S', '4H'].slice(0, size)
+          : step === 'flush' ? othersIn(lesson) : ['4H', '8H', '6C', '3D', '9D'];
         const thrown = junk.filter((n) => names(lesson).includes(n)).slice(0, size);
         const lost = thrown.length ? thrown : [names(lesson)[0]!];
         pick(lesson, lost);
@@ -730,18 +739,230 @@ describe('the lesson', () => {
   });
 });
 
+/** A frame of any length, as a slow or a quick machine draws it. */
+function tick(lesson: Lesson, dt: number, more: Partial<FrameInput> = {}): GameEvent[] {
+  const w = lesson.world;
+  lesson.before();
+  step(w, { ...still(), aimX: w.player.x, aimY: w.player.y - 100, ...more }, dt);
+  const events = w.events;
+  w.events = [];
+  lesson.after(events, dt);
+  return events;
+}
+
+/** Puts the named cards in hand, in exchange for cards that are no king and no spade, keeping the deck whole. */
+function deal(lesson: Lesson, cards: string[]): void {
+  const h = lesson.world.hand;
+  for (const n of cards) {
+    const at = h.draw.findIndex((c) => nameOf(c) === n);
+    if (at < 0) continue;
+    const out = h.cards.findIndex((c) => c.rank !== 13 && c.suit !== 'S');
+    [h.cards[out], h.draw[at]] = [h.draw[at]!, h.cards[out]!];
+  }
+}
+
+describe('what a first playtest found', () => {
+  it('lets no dash at the ring end in it, however long the frames, from every wall and corner', () => {
+    const at = [13, 50, 90, 130, 160];
+    const places: [number, number, number, number][] = [];
+    for (const d of at) {
+      places.push([d, 400, -1, 0], [1280 - d, 400, 1, 0], [640, d, 0, -1], [640, 800 - d, 0, 1]);
+      places.push([d, d, -1, -1], [1280 - d, d, 1, -1], [d, 800 - d, -1, 1], [1280 - d, 800 - d, 1, 1], [d, 400, -1, 1], [640, d, 1, -1]);
+    }
+    for (const fps of [20, 30, 60, 120]) {
+      for (const [x, y, moveX, moveY] of places) {
+        const lesson = new Lesson();
+        while (lesson.step !== 'dash') lesson.skip();
+        const p = lesson.world.player;
+        Object.assign(p, { x, y, vx: 0, vy: 0 });
+        tick(lesson, 1 / fps);
+        const from = { x: p.x, y: p.y };
+        const ring = lesson.world.bullets.filter((b) => !b.dead);
+        const what = `${fps} a second, from ${x},${y} going ${moveX},${moveY}`;
+        tick(lesson, 1 / fps, { dash: true, moveX, moveY });
+        expect(ring.every((b) => b.damage === 0), `${what}: harmless as the dash begins`).toBe(true);
+        for (let i = 0; i < fps / 2; i++) tick(lesson, 1 / fps);
+        // Past the ring by more than a shot and the player together.
+        expect(Math.hypot(p.x - from.x, p.y - from.y), what).toBeGreaterThan(90 + 7 + 13);
+        expect(p.hp, what).toBe(p.maxHp);
+      }
+    }
+  });
+
+  it('asks for walking after a missed flush only when spades are missing', () => {
+    const held = played('flush');
+    run(held, 1);
+    pick(held, [othersIn(held)[0]!]);
+    frame(held, { play: true });
+    expect(spadesIn(held)).toHaveLength(5);
+    expect(held.view.line).toBe('flush-again');
+
+    const lost = played('flush');
+    run(lost, 1);
+    pick(lost, [spadesIn(lost)[0]!]);
+    frame(lost, { play: true });
+    expect(lost.view.line).toBe('flush-miss');
+    until(lost, () => spadesIn(lost).length === 5, pace);
+    frame(lost);
+    expect(lost.view.line).toBe('flush');
+    for (const c of [context('touch', false), context('keys', true), context('pad', false)]) {
+      expect(lessonWords('flush-again', c)).toMatch(/not a flush.*five spades/);
+      expect(lessonWords('flush-again', c)).not.toMatch(/walk/i);
+    }
+  });
+
+  it('takes any two kings of three or four, and calls a third only one too many', () => {
+    for (const step of ['pair', 'vice'] as const) {
+      for (const two of orders(['KC', 'KD', 'KH', 'KS']).map((o) => o.slice(0, 2))) {
+        const lesson = at(step);
+        if (step === 'vice') { lesson.take(); run(lesson, 1); }
+        deal(lesson, ['KC', 'KD', 'KH', 'KS']);
+        frame(lesson);
+        expect(kingsIn(lesson)).toHaveLength(2);
+        expect(marked(lesson)).toHaveLength(2);
+        pick(lesson, [two[0]!]);
+        expect(lesson.view.line, `${step} ${two}`).toBe(`${step}-more`);
+        expect(marked(lesson)).toHaveLength(1);
+        expect(marked(lesson)).not.toContain(two[0]);
+        pick(lesson, [two[1]!]);
+        expect(lesson.view.line, `${step} ${two}`).toBe(`${step}-play`);
+      }
+      const lesson = at(step);
+      if (step === 'vice') { lesson.take(); run(lesson, 1); }
+      deal(lesson, ['KC', 'KD', 'KH']);
+      frame(lesson);
+      pick(lesson, ['KH', 'KC', 'KD']);
+      expect(lesson.view.line).toBe('extra');
+      expect(marked(lesson)).toEqual(['KD']);
+      pick(lesson, ['KD']);
+      expect(lesson.view.line).toBe(`${step}-play`);
+    }
+    for (const c of [context('touch', false), context('keys', true), context('pad', false)]) {
+      for (const line of ['pair', 'vice'] as const) expect(lessonWords(line, c)).toMatch(/two kings/);
+      expect(lessonWords('pair-more', c)).toBe('And another king.');
+    }
+  });
+
+  it('never calls three of a kind one card', () => {
+    const lesson = at('vice');
+    lesson.take();
+    run(lesson, 1);
+    deal(lesson, ['KC', 'KD', 'KH']);
+    frame(lesson);
+    pick(lesson, ['KH', 'KC', 'KD']);
+    frame(lesson, { play: true });
+    expect(lesson.view.line).toBe('vice-not');
+  });
+
+  it('says, half way through the gun\'s work, that touching costs a heart, and leaves both lines up to be read', () => {
+    const ways: ((t: number) => Partial<FrameInput>)[] = [
+      (t) => ({ moveX: Math.floor(t * 2) % 2 ? -1 : 1 }),
+      (t) => ({ moveX: Math.floor(t / 1.5) % 2 ? -1 : 1 }),
+      ...[1, 2, 3].flatMap((round) => [1, -1].map((turn) => (t: number) => {
+        const a = (turn * t * 2 * Math.PI) / round;
+        return { moveX: Math.cos(a), moveY: Math.sin(a) };
+      })),
+    ];
+    for (const [x, y] of [[640, 400], [13, 13], [1267, 787], [640, 13], [13, 400]] as const) {
+      for (const [n, way] of ways.entries()) {
+        const what = `from ${x},${y}, way ${n}`;
+        const lesson = new Lesson();
+        Object.assign(lesson.world.player, { x, y });
+        lesson.skip();
+        until(lesson, () => alive(lesson)[0]?.state === 'windup');
+        const heard: Partial<Record<Line, number>> = {};
+        const listen = (): void => { if (lesson.view.line) heard[lesson.view.line] = (heard[lesson.view.line] ?? 0) + DT; };
+        for (let i = 0; alive(lesson)[0]!.maxHp >= 999; i++) { frame(lesson, i < 20 ? { moveY: y < 400 ? 1 : -1 } : pace(i)); listen(); }
+        let walked = 0;
+        let shots = 0;
+        let hits = 0;
+        let half = 0;
+        while (alive(lesson).length && walked < 20) {
+          const events = frame(lesson, way(walked));
+          listen();
+          shots += events.filter((e) => e.t === 'shoot').length;
+          hits += events.filter((e) => e.t === 'hit').length;
+          walked += DT;
+          if (!half && lesson.view.line === 'gun-near') half = walked;
+        }
+        expect(walked, what).toBeGreaterThan(5);
+        expect(walked, what).toBeLessThan(7.5);
+        // The last may still be in the air.
+        expect(hits, what).toBeGreaterThanOrEqual(shots - 1);
+        expect(half, what).toBeGreaterThan(1.5);
+        expect(half, what).toBeLessThan(walked);
+        // Nothing is left in the air to hang there once time stops.
+        expect(lesson.world.shots.filter((b) => !b.dead), what).toHaveLength(0);
+        for (let i = 0; lesson.view.line === 'gun-near' && i < 300; i++) { listen(); frame(lesson, pace(i)); }
+        expect(heard.gun, what).toBeGreaterThanOrEqual(HOLD.gun - 2 * DT);
+        expect(heard['gun-near'], what).toBeGreaterThanOrEqual(HOLD['gun-near'] - 2 * DT);
+        expect(lesson.view.result, what).toBe('gun-done');
+      }
+    }
+    expect(lessonWords('gun-near', context('keys', true))).toMatch(/touching.*heart/i);
+  });
+
+  it('puts what stands on the table level with the player or below, wherever there is room', () => {
+    // Where the panel stands is above; room below ends at the table's edge.
+    for (const [x, y] of [[640, 400], [13, 400], [1267, 400], [640, 13], [13, 13], [640, 500], [640, 787], [1267, 787]] as const) {
+      for (const to of ['gun', 'pair', 'vice', 'flush'] as const) {
+        const fresh = new Lesson();
+        Object.assign(fresh.world.player, { x, y });
+        while (fresh.step !== to) fresh.skip();
+        if (to === 'vice') fresh.take();
+        if (to === 'gun') {
+          until(fresh, () => alive(fresh)[0]?.state === 'windup');
+          until(fresh, () => alive(fresh)[0]!.maxHp < 999, (i) => (i < 12 ? { moveY: y < 400 ? 1 : -1 } : pace(i)));
+        }
+        run(fresh, 1.2, to === 'gun' ? pace : undefined);
+        const q = fresh.world.player;
+        // By the bottom wall the crowd has nowhere lower to go, and the player is low on the screen: far from the words.
+        if (to === 'flush' && y > 600) continue;
+        for (const e of alive(fresh)) {
+          // The crowd is all about them, but not under the words.
+          const above = to === 'flush' ? 100 : 30;
+          expect(q.y - e.y, `${to} from ${x},${y}: ${e.kind} at ${Math.round(e.x)},${Math.round(e.y)}`).toBeLessThanOrEqual(above);
+          expect(Math.hypot(e.x - q.x, e.y - q.y), `${to} from ${x},${y}`).toBeGreaterThan(60);
+        }
+      }
+    }
+  });
+
+  it('promises no more damage at this table than lands: no lucky crits', () => {
+    const lesson = played('flush');
+    run(lesson, 1);
+    pick(lesson, spadesIn(lesson).slice(0, 5));
+    const preview = lesson.world.hand.preview!;
+    expect(preview.critChance).toBe(0);
+    const events = frame(lesson, { play: true });
+    for (let i = 0; i < 30; i++) events.push(...frame(lesson));
+    // The gun is silent here: every blow is the hand's.
+    const hits = events.flatMap((e) => (e.t === 'hit' ? [e] : []));
+    expect(hits.length).toBeGreaterThan(0);
+    for (const hit of hits) expect([hit.crit, hit.damage <= preview.hit]).toEqual([false, true]);
+  });
+
+  it('praises what was just done on the last card, and leads into the real thing', () => {
+    const done = lastCard(true);
+    expect(done.warm).toBe('You cleared the whole table with one hand.');
+    expect(done.lines).toHaveLength(3);
+    expect(done.lines[2]).toMatch(/your soul back from the House/);
+    // Nothing untrue is said to someone who skipped that.
+    expect(lastCard(false).warm).not.toMatch(/cleared/);
+    for (const line of [done.warm, lastCard(false).warm, ...done.lines]) {
+      expect(line.split(' ').length, line).toBeLessThanOrEqual(13);
+      expect(line).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+});
+
 describe('the words', () => {
   const lines = Object.keys({
     walk: 0, 'walk-here': 0, 'walk-done': 0, charge: 0, gun: 0, 'gun-done': 0, pair: 0, 'pair-more': 0, 'pair-play': 0,
-    'pair-single': 0, 'pair-fly': 0, 'pair-done': 0, draw: 0, 'draw-done': 0, redraw: 0, vice: 0, 'vice-more': 0, 'vice-play': 0,
+    'pair-single': 0, 'pair-again': 0, 'pair-fly': 0, 'gun-near': 0, 'vice-again': 0, 'vice-not': 0, 'flush-again': 0, extra: 0, 'pair-done': 0, draw: 0, 'draw-done': 0, redraw: 0, vice: 0, 'vice-more': 0, 'vice-play': 0,
     'vice-single': 0, 'vice-done': 0, dash: 0, 'dash-done': 0, swap: 0, 'swap-press': 0, 'swap-walk': 0, 'swap-threw': 0,
     'swap-done': 0, flush: 0, 'flush-help': 0, 'flush-best': 0, 'flush-miss': 0, 'flush-done': 0, wrong: 0, hurt: 0, 'hurt-touch': 0,
   } satisfies Record<Line, 0>) as Line[];
-  const context = (device: HintContext['device'], mouse: boolean, drag = 'on the left'): HintContext => ({
-    character: 'gunslinger', held: 8, device, mouse, drag,
-    move: device === 'pad' ? 'the right stick' : 'WASD', prev: 'LB', next: 'RB', toggle: 'A', best: device === 'pad' ? 'X' : 'F',
-    play: device === 'pad' ? 'RT' : mouse ? 'Click / Enter' : 'Enter', dash: 'Space',
-  });
   const all = [context('touch', false), context('touch', false, 'the table'), context('keys', true), context('keys', false),
     context('pad', false), context('pad', true)];
   const count = (line: Line, c: HintContext): number => lessonWords(line, c).split(/\s+/).length;

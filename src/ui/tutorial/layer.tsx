@@ -1,6 +1,6 @@
 // What the practice table adds to the fight screen: the one panel that says what to do, the ring to walk to, the way
 // out, and its two sheets.
-import { useSignal } from '@preact/signals';
+import { effect, useSignal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { viceById } from '../../run/vices';
 import { device } from '../../game/input';
@@ -15,7 +15,7 @@ import { useHudEffect } from '../hud/use-hud';
 import { OfferFace } from '../offer';
 import { Button, Modal } from '../widgets';
 import { FINISHED, TAUGHT } from './teach';
-import { lessonWords } from './words';
+import { lastCard, lessonWords } from './words';
 import './tutorial.css';
 
 /** A button over a fight: a second thumb gets no click from a browser, and a mouse must not leave focus behind. */
@@ -33,6 +33,20 @@ function Tap({ label, urge = false, onTap }: { label: string; urge?: boolean; on
       {label}
     </button>
   );
+}
+
+/**
+ * For what is pinned to the table: written as the frame that moved it is drawn. The HUD's own effects wait for the next
+ * frame, and would leave a ring a step behind what it is round.
+ */
+function useFrameEffect(write: (w: World) => void): void {
+  const { game } = useUi();
+  const latest = useRef(write);
+  latest.current = write;
+  useEffect(() => effect(() => {
+    const frame = game.hud.value;
+    if (frame) latest.current(frame.world);
+  }), []);
 }
 
 const EDGE = 14;
@@ -55,7 +69,7 @@ function spotOnScreen(view: View, frame: DOMRect): { x: number; y: number; r: nu
 function Spot() {
   const { game } = useUi();
   const ref = useRef<HTMLElement>(null);
-  useHudEffect(() => {
+  useFrameEffect(() => {
     const el = ref.current;
     const view = game.practice.peek()?.view;
     const hud = el?.closest('.hud');
@@ -116,7 +130,7 @@ const RETURN_AFTER = 1.2;
 /** This few enemies are each what the words are about; a crowd is all over the table, wherever the words stand. */
 const FEW = 3;
 /** The player is drawn a good deal larger than the body that is hit: this much of them, in table units, is them. */
-const DRAWN = 24;
+const DRAWN = 34;
 /** An edge this far into the panel's place, in pixels, hides nothing that matters. */
 const GRAZE = 3;
 /** What a sum takes above the bottom of its slot, on a short screen and a tall one, with a little air. */
@@ -197,8 +211,12 @@ export function LessonPanel() {
     if (by > home.height / 2) {
       const here = hid(p.away ? wide : home);
       const there = hid(away);
-      want = p.away ? here > 0 && here >= there : here > there;
-      worse = p.away && there > here;
+      // Its other place is never taken, nor kept, over the player.
+      want = p.away ? there < 2 && here > 0 && here >= there : here > there;
+      worse = p.away && (there > here || there === 2);
+      // Whoever is still arriving is not yet where they will be: the place is chosen once they are there. Only the
+      // player, covered, cannot wait.
+      if (w.enemies.some((e) => !e.dead && e.spawnT > 0) && (p.away ? there : here) < 2) want = p.away;
     }
     // As it first appears it stands where it belongs, without having to travel there.
     if (!lens.toScreen) return;
@@ -228,7 +246,6 @@ export function LessonPanel() {
     if (!lesson || !el || !hud || !over.current || !main.current) return;
     const view = lesson.view;
     marks.light(hud, w, sheet ? null : view.marks);
-    marks.circle(w, hud, sheet ? undefined : view.marks.foe);
     // The words stay as they are under a sheet, so that they are there the moment it goes.
     if (sheet) return;
     el.dataset.step = view.step;
@@ -256,6 +273,11 @@ export function LessonPanel() {
     if (placed) move(w, view, hud, el);
   };
   useHudEffect((w) => write(w, true));
+  useFrameEffect((w) => {
+    const hud = panel.current?.closest('.hud');
+    const lesson = game.practice.peek();
+    if (hud && lesson) marks.circle(w, hud, game.sheet.peek() ? undefined : lesson.view.marks.foe);
+  });
   // The words are there when the table first shows. Where they stand waits for the first frame, which knows where
   // the player is on screen.
   useLayoutEffect(() => {
@@ -324,13 +346,12 @@ function LastCard() {
     game.learn(FINISHED);
   }, []);
   const leave = (play: boolean) => (): void => { if (armed()) game.endPractice(play); };
+  const card = lastCard(game.practice.peek()?.taught.has('flush') ?? false);
   return (
     <Modal title="You're ready" class="list lesson-sheet lesson-end">
-      <p class="lesson-warm">You can walk, dash, and hit with poker hands.</p>
+      <p class="lesson-warm">{card.warm}</p>
       <ul class="lesson-run">
-        <li>A run is 3 acts, with a boss at the end of each.</li>
-        <li>Choose your path on a map. Spend gold in shops.</li>
-        <li>Dying ends the run. Your markers are kept.</li>
+        {card.lines.map((line) => <li key={line}>{line}</li>)}
       </ul>
       <Button kind="primary" class="big" autofocus onClick={leave(true)}>
         Play for real

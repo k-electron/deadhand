@@ -223,7 +223,7 @@ function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, w
     hit,
     critHit: Math.round(hit * env.stats.critMult),
     ...(ctx.repeat === 1 ? {} : { repeat: ctx.repeat, ...(seen ? { watched: true } : {}) }),
-    critChance: Math.min(1, ctx.critChance),
+    critChance: world?.noCrit ? 0 : Math.min(1, ctx.critChance),
     area: ctx.area * env.stats.areaMult,
     knockback: ctx.knockback,
     burn: ctx.burn,

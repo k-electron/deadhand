@@ -1,7 +1,8 @@
 // Plays the practice table through real mouse and keys, real touches and a simulated pad, and plays it badly:
 // doing nothing, mashing, out of order, clumsily, and leaving half way with a saved run waiting.
-// Every frame the game draws is looked at too: the words must never go blank or wander, no outline may blink, and the
-// panel must stay off the player, the cards, the buttons and the stick.
+// Every frame the game draws is looked at too: the words must never go blank or wander or be printed over each other,
+// no outline may blink, the ring must be round its enemy in the same frame, and the panel must stay off the player, the
+// cards, the buttons and the stick.
 // A picture is taken of each step. Time is Playwright's clock, so nothing depends on how fast the machine draws.
 // Each run takes about a minute on a busy machine without a graphics card: name some to run it in parts.
 // The time printed is game time plus what a slow reader takes over the words; with SLOW=1 the reading is played out.
@@ -45,6 +46,21 @@ function watcher() {
   };
   const shows = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' && +getComputedStyle(el).opacity > 0.05;
   const meet = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+
+  // New words and old are never both to be seen: sampled through their fade the moment they are swapped.
+  const opacity = (el) => +getComputedStyle(el).opacity;
+  new MutationObserver((changes) => {
+    for (const node of changes.flatMap((c) => [...c.addedNodes])) {
+      const old = node.matches?.('.lesson-panel p > .is') && node.previousElementSibling;
+      if (!old?.textContent) continue;
+      const fades = [...old.getAnimations(), ...node.getAnimations()];
+      for (let ms = 0; ms <= 240; ms += 20) {
+        for (const a of fades) { a.pause(); a.currentTime = ms; }
+        if (opacity(old) > 0.05 && opacity(node) > 0.05) fault(`two sentences printed over each other ("${old.textContent}")`);
+      }
+      for (const a of fades) { a.currentTime = 0; a.play(); }
+    }
+  }).observe(document, { childList: true, subtree: true });
 
   window.watch = () => {
     const g = window.deadhand;
@@ -119,6 +135,17 @@ function watcher() {
     const zoom = Math.abs(screen(w.player.x + 100, w.player.y).x - screen(w.player.x, w.player.y).x) / 100;
     const under = (place, o) => { const c = screen(o.x, o.y); const r = o.r * zoom * 0.7; return meet(place, { left: c.x - r, right: c.x + r, top: c.y - r, bottom: c.y + r }); };
     const foe = w.enemies.find((e) => e.id === view.marks.foe && !e.dead);
+    const ring = hud.querySelector('.coach-ring[data-hint=""]');
+    if (ring && foe) {
+      const b = ring.getBoundingClientRect();
+      const c = screen(foe.x, foe.y);
+      const off = Math.hypot((b.left + b.right) / 2 - c.x, (b.top + b.bottom) / 2 - c.y);
+      if (off > 4) fault(`the ring is beside the enemy, not round it (${view.step})`);
+    }
+    // In its other place it never covers the player, drawn and all.
+    const drawn = screen(w.player.x, w.player.y);
+    const half = 30 * zoom;
+    if (held('low', !!y && meet(to, { left: drawn.x - half, right: drawn.x + half, top: drawn.y - half, bottom: drawn.y + half })) > 500) fault(`the panel's other place covers the player (${view.step})`);
     const rank = (place) => (under(place, w.player) ? 2 : foe && under(place, foe) ? 1 : 0);
     // Staying is only wrong while the other place would hide less.
     if (y) seen.by = y;
@@ -386,7 +413,7 @@ async function gather(t, ready, what) {
 async function follow(t) {
   for (let i = 0; i < 8; i++) {
     const s = await t.state();
-    if (!s.marked.length || s.line === 'wrong') break;
+    if (!s.marked.length || s.line === 'wrong' || s.line === 'extra') break;
     await t.pick(s.marked.slice(0, 1));
     await t.run(200);
   }
@@ -738,7 +765,7 @@ const RUNS = {
       const now = await t.state();
       if (gun === 3) await t.shot('3-gun');
       // Once it has charged and had a moment to come back: before then it is crossing the table.
-      if (now.line === 'gun' && charged++ > 1 && now.die !== null) far = Math.max(far, now.die);
+      if (now.line?.startsWith('gun') && charged++ > 1 && now.die !== null) far = Math.max(far, now.die);
     }
     await t.move(0, 0);
     check(far < 220, `clumsy: the die got ${Math.round(far)} away`);
@@ -944,7 +971,7 @@ const RUNS = {
     await t.run(200);
     await t.press('.act.play');
     await t.run(400);
-    check((await t.state()).line === 'flush-miss', `disorder: a miss at the finale went unsaid (${(await t.state()).line})`);
+    check((await t.state()).line === 'flush-again', `disorder: a miss at the finale went unsaid (${(await t.state()).line})`);
     await t.shot('3-miss');
     await gather(t, (now) => holds(now, SPADES), 'the flush');
     await t.pick(SPADES);
