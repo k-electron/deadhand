@@ -7,10 +7,10 @@ export const TAUGHT: Record<StepId, readonly string[]> = {
   gun: [],
   pair: ['pick', 'play', 'match'],
   draw: ['draw'],
-  flush: [],
-  swap: ['discard', 'draw'],
-  dash: ['dash'],
   vice: [],
+  dash: ['dash'],
+  swap: ['discard', 'draw'],
+  flush: [],
   // The last card says how a run goes.
   end: ['death', 'intro:markers'],
 };

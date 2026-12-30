@@ -7,49 +7,53 @@ const sentence = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 export function lessonWords(line: Line, c: HintContext): string {
   const touch = c.device === 'touch';
   const pad = c.device === 'pad';
-  const tap = touch ? 'Tap' : pad ? 'Pick' : c.mouse ? 'Click' : 'Pick';
-  /** How a picked hand is thrown, at an enemy where it can be aimed, and where it needs no aim. */
-  const loose = touch ? 'tap Play' : pad ? `press ${c.play}` : c.mouse ? 'click Play' : `press ${c.play}`;
-  const thrown = c.mouse && !touch && !pad ? 'click an enemy' : loose;
+  const mouse = !touch && !pad && c.mouse;
+  const press = touch ? 'tap' : mouse ? 'click' : 'press';
+  const pick = touch ? 'tap' : mouse ? 'click' : 'pick';
+  /** How a button on screen is worked, and how a picked hand is thrown where it needs no aim. */
+  const button = (name: string, key: string): string => (touch || mouse ? `${press} ${name}` : `press ${key}`);
+  const loose = button('Play', c.play);
+  /** And how it is thrown at an enemy, where it can be aimed. */
+  const thrown = mouse ? 'click an enemy' : loose;
   switch (line) {
     case 'walk':
-      return touch ? `Drag ${c.drag === 'on the left' ? 'on the left side' : c.drag} to walk. Go to the gold ring.`
-        : `Walk with ${c.move}. Go to the gold ring.`;
-    case 'walk-stop': return 'Red dots are enemy shots. Walk round them.';
-    case 'walk-here': return 'Now stop, and watch the shots.';
-    case 'walk-done': return 'You stand still: time nearly stops, and shots wait.';
-    case 'charge': return 'Red line: it will charge. Walk off the line.';
-    case 'gun': return 'Your gun fires by itself. Walk until the die breaks.';
-    case 'gun-dodged': return 'It missed! Walk: your gun shoots the die by itself.';
-    case 'gun-done': return 'The die broke.';
-    case 'pair-done': return 'A pair throws two cards at once.';
-    case 'draw-done': return 'Your new cards are here.';
-    case 'flush-done': return 'The flush hit all around you.';
-    case 'swap-done': return 'Old cards out, new cards in.';
-    case 'dash-done': return 'You went through the shots unhurt. Dash goes where you walk.';
-    case 'vice-done': return 'Your vice made that pair much stronger.';
+      return `${touch ? `Drag ${c.drag}` : `Use ${c.move}`} to reach the gold ring. Watch the red shots.`;
+    case 'walk-here': return 'Now stand still. Watch the shots.';
+    case 'walk-done': return 'Time moves only when you move.';
+    case 'charge': return 'That red line means a charge. Step off it.';
+    case 'gun': return 'Your gun fires by itself while you move. Keep walking.';
+    case 'gun-done': return 'Your gun works by itself. Just keep moving.';
     case 'pair':
-      return pad ? `Pick both kings: move with ${c.prev} ${c.next}, pick with ${c.toggle}.`
-        : `Cards attack too: ${tap.toLowerCase()} both outlined kings.`;
-    case 'pair-more': return `${tap} the other king: two alike make a pair.`;
-    case 'pair-play': return `Kings add chips: more chips, more damage. ${sentence(thrown)}.`;
-    case 'pair-single': return 'A pair hits harder. Walk to draw kings again.';
-    case 'pair-fly': return 'Walk: your cards only fly while time moves.';
-    case 'draw': return 'Walk: new cards only arrive while you move.';
+      return pad ? `Your big hits. Move with ${c.prev} ${c.next}, pick both kings with ${c.toggle}.`
+        : `Cards are your big hits. ${sentence(pick)} both kings.`;
+    case 'pair-more':
+    case 'vice-more': return 'And the other king.';
+    case 'pair-play': return `A pair! ${sentence(thrown)} to throw it.`;
+    case 'pair-single': return 'That was one card. A pair throws two. Walk.';
+    case 'pair-fly': return 'Walk: cards only fly while time moves.';
+    case 'pair-done': return 'Better hands hit harder.';
+    case 'draw': return 'Walk, and new cards come to your hand.';
     case 'redraw': return 'Walk: new cards are on the way.';
-    case 'flush': return `A better hand hits harder: ${tap.toLowerCase()} all five spades.`;
-    case 'flush-more': return 'Five spades make a flush: pick them all.';
-    case 'flush-play': return `Now ${loose}: a flush hits all around you.`;
-    case 'swap': return 'Keep your kings: pick the three outlined low cards.';
-    case 'swap-more': return 'Discard swaps picked cards. Pick the rest too.';
-    case 'swap-press': return `${touch ? 'Tap' : 'Press'} Discard. Its number is how many are left.`;
-    case 'swap-walk': return 'Walk for new cards. Each room starts with full discards.';
-    case 'dash':
-      return `Shots all around. ${touch ? 'Tap Dash' : `Press ${c.dash}`} to slip through them.`;
-    case 'vice': return `Your new vice boosts pairs: ${tap.toLowerCase()} both kings.`;
-    case 'vice-more': return `${tap} the other king too.`;
-    case 'vice-play': return `Mult rose from 2 to 10: ${thrown}.`;
-    case 'vice-single': return 'Your vice only helps pairs. Walk to draw kings.';
+    case 'draw-done': return 'Moving also brings new cards.';
+    case 'vice': return `Brass Knuckles makes pairs hit harder. ${sentence(pick)} both kings.`;
+    case 'vice-play': return `Same pair, far more damage. ${sentence(thrown)}.`;
+    case 'vice-single': return 'That was one card. Your vice needs a pair. Walk.';
+    case 'vice-done': return 'That reward was a vice. You collect more each run.';
+    case 'dash': return touch ? 'Trapped! Tap Dash to slip through the shots.' : `Trapped! Press ${c.dash} to dash through the shots.`;
+    case 'dash-done': return 'A dash goes straight through shots.';
+    case 'swap': return `Want better cards? ${sentence(pick)} everything that is not a spade.`;
+    case 'swap-press': return `Now ${touch || mouse ? press : 'press'} Discard to swap them.`;
+    case 'swap-walk': return 'Walk to draw the new ones.';
+    case 'swap-threw': return 'Those were thrown, not swapped. Walk for more.';
+    case 'swap-done': return 'Five spades. That is a flush!';
+    case 'flush': return 'Surrounded! Throw your flush.';
+    case 'flush-help': return `${sentence(pick)} your five spades, then ${loose}.`;
+    case 'flush-best':
+      return touch || mouse ? `Or ${press} Pick best to choose them, then ${loose}.`
+        : `Or press ${c.best} to pick them, then ${loose}.`;
+    case 'flush-miss': return 'That was not a flush. Walk for new cards.';
+    case 'flush-done': return 'One hand, whole crowd gone.';
+    case 'wrong': return `Not that one. ${sentence(pick)} it again to put it back.`;
     case 'hurt': return 'A shot took a heart. Here, you get it back.';
     case 'hurt-touch': return 'It touched you and took a heart. You get it back.';
   }
