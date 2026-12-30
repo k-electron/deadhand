@@ -4,11 +4,13 @@ import { judge } from '../src/run/contracts';
 import { EXTRA_DECKS } from '../src/run/decks';
 import { rollEvent } from '../src/run/events';
 import { rollTrick } from '../src/run/rewards';
-import { climb, newRun, openStairs, PERKS, reachable, enterNode, settle } from '../src/run/run';
+import { climb, newRun, openStairs, PERKS, reachable, enterNode, rerollShop, rollShop, settle } from '../src/run/run';
 import { loadMeta, loadRun, saveRun, type StorageLike } from '../src/run/save';
 import { viceById } from '../src/run/vices';
-import { api, createWorld, step } from '../src/sim/combat';
+import { lawRule, updateBoss } from '../src/sim/bosses';
+import { api, createWorld, finishRoom, step } from '../src/sim/combat';
 import { objectiveFor } from '../src/sim/director';
+import { BOSS } from '../src/sim/enemyConfig';
 import { scoreHand } from '../src/sim/hands';
 import type { Card, FrameInput, MetaState, Rank, RunState, Suit, World } from '../src/shared/types';
 
@@ -72,6 +74,8 @@ it('keeps House colours in force in a room with an objective', () => {
   expect(w.rule!.id).toMatch(/^obj:/);
   expect(w.rule!.bannedSuit).toBe(suit);
   expect(w.rule!.text).toContain('do not score here');
+  // The HUD reads the count off the end of the line.
+  if (w.rule!.id !== 'obj:hunt') expect(w.rule!.text).toMatch(/\d+s to go\.$/);
 });
 
 it('lets a hit the Rabbit’s Foot turns away cost nothing, wherever it sits', () => {
@@ -119,11 +123,67 @@ it('counts what was booked at the House once in the contracts judged past it', (
   expect(meta.progress.lastdeal).toBe(1);
 });
 
-it('pays no markers for walking out of the first fight', () => {
-  const meta = fresh();
-  const run = begin('walk', meta);
-  enterNode(run, reachable(run)[0]!);
-  expect(settle(run, meta, false).markers).toBe(0);
+it('pays for dying in the first fight, and nothing for walking out of it', () => {
+  const walked = begin('walk');
+  enterNode(walked, reachable(walked)[0]!);
+  expect(settle(walked, fresh(), false).markers).toBe(0);
+  const died = begin('walk');
+  const w = room(died);
+  w.player.hp = 0;
+  finishRoom(w);
+  expect(settle(died, fresh(), false).markers).toBeGreaterThan(0);
+});
+
+it('ends a boss’s House Rule on time, and brings the law’s ban back under House colours', () => {
+  for (const kind of ['house', 'founder'] as const) {
+    for (const laws of [[], ['colours']] as const) {
+      const run = begin();
+      run.act = 3;
+      run.laws = [...laws];
+      const w = room(run);
+      const boss = api.spawnEnemy(w, kind, 400, 200, { spawnT: 0 });
+      const tick = (seconds: number): void => { for (let t = 0; t < seconds; t += 1 / 60) updateBoss(w, api, boss, 1 / 60); };
+      // Held between patterns, so only the clock of the rule runs.
+      const hold = (): void => { boss.state = 'recover'; boss.stateT = 1e9; };
+      tick(1 / 60);
+      if (kind === 'house') {
+        boss.data.ruleCd = 0;
+        boss.state = 'idle';
+        boss.stateT = 0;
+        tick(2);
+        expect(w.rule?.id.slice(0, 4)).toBe('ban-');
+      } else {
+        w.rule = { id: 'ban-S', name: '', text: '', t: BOSS.rule.duration, bannedSuit: 'S' };
+        boss.data.ruleT = BOSS.rule.duration;
+      }
+      hold();
+      tick(BOSS.rule.duration + 0.5);
+      expect(w.rule).toEqual(lawRule(run));
+    }
+  }
+});
+
+it('charges House Prices on rerolls too', () => {
+  const run = begin();
+  run.stake = 2;
+  run.gold = 500;
+  const shop = rollShop(run);
+  expect(shop.rerollPrice).toBe(13);
+  rerollShop(run, shop);
+  expect(shop.rerollPrice).toBe(19);
+});
+
+it('counts a Straight Flush and a Royal as both a Straight and a Flush', () => {
+  const run = begin();
+  const flush = [5, 6, 7, 8, 9].map((r) => card(r as Rank, 'S'));
+  const royal = [10, 11, 12, 13, 14].map((r) => card(r as Rank, 'S'));
+  for (const hand of [flush, royal]) {
+    const bare = scoreHand(hand, [], run, null, false);
+    for (const [id, chips, mult] of [['razor', 50, 5], ['skeleton_key', 0, 4], ['two_faced', 30, 0]] as const) {
+      const got = scoreHand(hand, [], { ...run, vices: [{ id, n: 0 }] }, null, false);
+      expect([id, got.type, got.chips - bare.chips, got.mult - bare.mult]).toEqual([id, bare.type, chips, mult]);
+    }
+  }
 });
 
 it('tells a different event on each floor past the House', () => {

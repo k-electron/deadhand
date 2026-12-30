@@ -15,7 +15,7 @@ export const STAKES: readonly Stake[] = [
   { level: 3, name: 'Restless', text: 'The world moves at 8% speed, not 4%, while you stand still.', mods: { idleTime: 0.04 } },
   { level: 4, name: 'Thin Blood', text: 'You start with 1 less maximum health.' },
   { level: 5, name: 'Full Floor', text: 'Each act has more elite rooms.' },
-  { level: 6, name: 'Tight Cuffs', text: '1 fewer discard per room.', mods: { discards: -1 } },
+  { level: 6, name: 'Tight Cuffs', text: 'Start each room with 1 fewer discard.', mods: { discards: -1 } },
   { level: 7, name: 'House Edge', text: 'Resting and the breather after a boss heal 1 less.' },
 ];
 

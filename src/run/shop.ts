@@ -49,7 +49,7 @@ export function rollShop(run: RunState): ShopState {
     items: stock(run),
     removalPrice: priced(run, 30 + 15 * run.removalsBought),
     removalUsed: false,
-    rerollPrice: REROLL.price,
+    rerollPrice: priced(run, REROLL.price),
   };
 }
 
@@ -70,7 +70,7 @@ export function buy(run: RunState, shop: ShopState, i: number): Result {
 export function rerollShop(run: RunState, shop: ShopState): Result {
   if (run.gold < shop.rerollPrice) return { ok: false, reason: 'Not enough gold.' };
   run.gold -= shop.rerollPrice;
-  shop.rerollPrice += REROLL.step;
+  shop.rerollPrice += priced(run, REROLL.step);
   const healed = shop.items.some((it) => it.offer.kind === 'heal' && it.sold);
   shop.items = stock(run);
   for (const it of shop.items) if (it.offer.kind === 'heal') it.sold = healed;

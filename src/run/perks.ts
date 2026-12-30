@@ -41,7 +41,7 @@ export const PERKS: readonly Perk[] = [
     apply(run, level) { run.maxHp += level; run.hp += level; },
   },
   {
-    id: 'spare_card', name: 'Spare Sleeve', text: '+1 [discard] per room.', costs: [20, 50],
+    id: 'spare_card', name: 'Spare Sleeve', text: 'Start each room with +1 [discard].', costs: [20, 50],
     apply(run, level) { addMod(run, 'discards', level); },
   },
   {

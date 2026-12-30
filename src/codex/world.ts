@@ -231,7 +231,7 @@ const CHAR: Record<CharacterId, string> = {
   gunslinger: 'A normal deck of 52 cards and 6 health. His gun does 40% more damage.',
   counter: 'No 2s, 3s, 4s or 5s in the deck, one more card in hand, and 5 health.',
   widow: 'Only Hearts and Spades, two of each. Starts with the vice Transfusion.',
-  cheat: 'All four 7s are Wild cards. One discard fewer in each room.',
+  cheat: 'All four 7s are Wild cards. One discard fewer at the start of each room.',
   undertaker: 'Cards come from kills, not from moving. His gun does 60% more damage.',
   heiress: `A hit costs ${CHARACTER_RULES.heiress.price} gold or more instead of health while you can pay. 3 health.`,
 };

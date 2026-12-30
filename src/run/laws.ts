@@ -15,7 +15,7 @@ export const LAWS: readonly Law[] = [
     stats: (s) => { s.handSize -= 1; s.damageMult *= 1.3; },
   },
   {
-    id: 'onecut', name: 'One cut', cost: 'One discard a room.', gift: 'One more dash.',
+    id: 'onecut', name: 'One cut', cost: 'You start each room with one discard.', gift: 'One more dash.',
     stats: (s) => { s.discards = Math.min(s.discards, 1); s.dashCharges += 1; },
   },
   { id: 'company', name: 'Full staff', cost: 'A marked elite leads every wave.', gift: 'Gold is worth half as much again.', stats: (s) => { s.goldMult *= 1.5; } },

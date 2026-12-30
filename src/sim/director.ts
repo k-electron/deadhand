@@ -304,7 +304,8 @@ function banner(w: World): void {
   const { name, text } = BANNERS[kind];
   // A law's banned suit stays banned under the banner, and the banner goes on saying so.
   const law = lawRule(w.run);
-  const line = law ? `${text(left)} ${law.text}` : text(left);
+  // The law comes first: the HUD reads the count off the end of the line.
+  const line = law ? `${law.text} ${text(left)}` : text(left);
   if (w.rule?.text === line) return;
   const first = w.rule?.id !== `obj:${kind}`;
   w.rule = { id: `obj:${kind}`, name, text: line, t: left, ...(law?.bannedSuit ? { bannedSuit: law.bannedSuit } : {}) };
