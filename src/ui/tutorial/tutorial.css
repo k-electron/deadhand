@@ -23,36 +23,75 @@
 
 /* ---------- Practice, over the fight ---------- */
 
-.deadhand .lesson-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; }
-.deadhand .lesson-bar > span { font-size: 11px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--bone-dim); white-space: nowrap; }
+.deadhand .lesson-bar { display: flex; align-items: center; justify-content: center; gap: 4px 8px; }
 .deadhand .hud .lesson-bar .btn { min-height: 32px; padding: 4px 12px; font-size: 13px; background: rgb(20 12 14 / .8); }
 .deadhand.touch .hud .lesson-bar .btn { min-height: 44px; }
-.deadhand .hud .lesson-bar .btn.urge { border-color: var(--gold); color: var(--gold); animation: dh-ring 1.1s ease-in-out infinite; }
-/* A narrow phone on its side: the count goes over the two ways out, which stay side by side. */
-@media (max-width: 720px) and (orientation: landscape) {
-  .deadhand.touch .lesson-bar > span { flex-basis: 100%; text-align: center; }
+.deadhand .hud .lesson-bar .btn[data-hint] { border-color: var(--hint); }
+.deadhand .lesson-bar.under, .deadhand .lesson-panel.under { visibility: hidden; }
+/* Nine steps: the done ones filled in, the one in hand larger. */
+.deadhand .lesson-pips { display: flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 9px; background: rgb(20 12 14 / .8); border-radius: 2px; }
+.deadhand .lesson-pips i { width: 7px; height: 7px; rotate: 45deg; border: 1.5px solid var(--bone-dim); }
+.deadhand .lesson-pips i.done { background: var(--bone-dim); }
+.deadhand .lesson-pips i.now { width: 10px; height: 10px; background: var(--bone); border-color: var(--bone); }
+.deadhand .hud.practice .hud-centre { gap: 6px; }
+
+/* The one place the lesson speaks from. Its size goes by the screen and the text size asked for, never by the words:
+   nothing under it, and nothing in it, ever shifts. */
+.deadhand .hud { --say: 19px; --say-small: 14px; --say-w: min(580px, 100vw - 440px); }
+.deadhand.text-1 .hud { --say: 21px; --say-small: 15px; }
+.deadhand.text-2 .hud { --say: 23px; --say-small: 16px; }
+.deadhand.touch .hud { --say-w: min(520px, 100vw - 2 * var(--edge) - var(--safe-l) - var(--safe-r) - 256px); }
+@media (max-width: 1100px) { .deadhand:not(.touch) .hud { --say-w: min(540px, 100vw - 420px); } }
+@media (max-width: 640px), (max-height: 560px) {
+  .deadhand .hud { --say: 16px; --say-small: 12px; }
+  .deadhand.text-1 .hud { --say: 18px; --say-small: 13px; }
+  .deadhand.text-2 .hud { --say: 19px; --say-small: 14px; }
 }
-.deadhand .lesson-stuck { padding: 3px 10px; background: rgb(20 12 14 / .88); font-size: 13px; font-weight: 750; }
+/* As small as two lines of it can be: on a phone its other place is the little room between the player and the sum. */
+.deadhand .lesson-slot { position: relative; flex: none; width: var(--say-w); height: calc(var(--say-small) * 1.3 + var(--say) * 2.4 + 9px); }
+.deadhand .lesson-panel { position: absolute; inset: 0; display: grid; grid-template-rows: calc(var(--say-small) * 1.3) minmax(0, 1fr); gap: 1px; padding: 2px 9px; background: rgb(20 12 14 / .93); color: var(--bone); border: 2px solid var(--bone-dim); border-radius: 4px; box-shadow: 4px 4px 0 #060304; line-height: 1.2; transition: translate .22s ease; }
+.deadhand .lesson-over, .deadhand .lesson-main { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; text-align: center; text-wrap: balance; }
+.deadhand .lesson-over { font-size: var(--say-small); font-weight: 700; color: var(--bone-dim); }
+.deadhand .lesson-main { font-size: var(--say); font-weight: 750; }
+/* One on the other: the new words come as the old ones go, and there is never a frame with neither. The old go the
+   faster, so the two are hardly read over one another. */
+.deadhand .lesson-panel p > span { grid-area: 1 / 1; place-self: center; }
+.deadhand .lesson-panel p > .is { animation: lesson-in .16s linear; }
+.deadhand .lesson-panel p > .was { opacity: 0; animation: lesson-out .09s ease-out; }
+@keyframes lesson-in { from { opacity: .2; } }
+@keyframes lesson-out { from { opacity: .7; } }
+/* A tick for something learned. */
+.deadhand .lesson-panel .ticked::before { content: ''; display: inline-block; width: .36em; height: .72em; margin: 0 .6em 0 .15em; border: solid #7fd184; border-width: 0 .18em .18em 0; rotate: 45deg; vertical-align: .04em; }
+.deadhand .lesson-panel .is.ticked::before { animation: lesson-tick .3s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes lesson-tick { from { scale: 2.4; opacity: 0; } }
+/* The light over it as a step is passed, and the slow one round it for someone who is stuck. */
+.deadhand .lesson-flash, .deadhand .lesson-panel::after { content: ''; position: absolute; inset: -2px; border-radius: 4px; pointer-events: none; opacity: 0; }
+.deadhand .lesson-flash { border: 3px solid var(--bone); box-shadow: 0 0 24px 7px rgb(239 230 210 / .65), inset 0 0 18px rgb(239 230 210 / .4); }
+.deadhand .lesson-panel::after { border: 2px solid var(--hint); box-shadow: 0 0 14px 2px var(--hint); }
+.deadhand .lesson-panel:is([data-nudge="1"], [data-nudge="2"])::after { opacity: .6; animation: hint-breathe 1.6s ease-in-out infinite; }
 
-.deadhand .lesson-words { display: contents; }
-.deadhand .lesson-words[data-nudge="1"] .coach, .deadhand .lesson-words[data-nudge="2"] .coach { border-width: 3px; animation: lesson-call 1.1s ease-in-out infinite; }
-/* A glow, not a swell: words at the edge of a phone must not grow off it. */
-@keyframes lesson-call { 50% { box-shadow: 0 0 0 5px rgb(232 178 58 / .55); } }
+/* Where to walk. The ring round an enemy in gold, as the words name it (see ../hints/hints.css). */
+.deadhand .hud .lesson-spot { --hint: var(--gold); z-index: 1; border: 4px solid var(--gold); box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink); }
+.deadhand .hud .lesson-spot::before { box-shadow: 0 0 14px 3px var(--hint), inset 0 0 16px 2px var(--hint); opacity: .5; }
 
-.deadhand .hud .lesson-spot { position: absolute; left: 0; top: 0; z-index: 1; box-sizing: border-box; border: 4px solid var(--gold); border-radius: 50%; box-shadow: 0 0 0 2px rgb(20 12 14 / .8), inset 0 0 14px var(--gold); pointer-events: none; animation: dh-ring 1.1s ease-in-out infinite; }
-.deadhand .hud .lesson-spot[hidden] { display: none; }
-
-.deadhand.rm :is(.lesson-words .coach, .lesson-spot, .lesson-bar .btn.urge) { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .deadhand :is(.lesson-words .coach, .lesson-spot, .lesson-bar .btn.urge) { animation: none; }
-}
+/* What the lesson has not brought in yet keeps its place and is not there: unseen, unpressable and unread. Sorting is
+   never taught and gold never shows, so those two stay away. */
+.deadhand .hud.practice :is(.sidearm-hud, .dashes, .vice-strip, .hand, .draw-pile, .preview-slot, .act, .sort, .discard-counter, .gold-counter, .blood) { visibility: hidden; opacity: 0; }
+.deadhand .hud.practice.has-sidearm .sidearm-hud,
+.deadhand .hud.practice.has-dash :is(.dashes, .act.dash),
+.deadhand .hud.practice.has-vices .vice-strip,
+.deadhand .hud.practice.has-cards :is(.hand, .draw-pile, .preview-slot, .act.play),
+.deadhand .hud.practice.has-discard :is(.act.discard, .discard-counter),
+.deadhand .hud.practice.has-best .act.best { visibility: visible; opacity: 1; transition: opacity .6s ease; }
+/* A narrow phone needs the room of the sidearm's name for the panel: its icon and meter say enough here. */
+.deadhand.touch .hud.practice .sidearm-hud small { display: none; }
 
 /* On this table a picked hand says only what the lesson teaches: no suit powers, and the share of each hit is
-   left in the sum, quietly. There is no Blood, and while cards are being swapped Play steps back. */
-.deadhand .hud:has(.lesson-words) :is(.preview .suit-word, .preview .share small, .blood) { display: none; }
-.deadhand .hud:has(.lesson-words) .preview .share { opacity: .45; }
-.deadhand .hud:has(.lesson-words[data-line="pair-play"]) .preview .mult { opacity: .5; }
-.deadhand .hud:has(.lesson-words[data-step="swap"]) .act.play { opacity: .4; box-shadow: none; }
+   left in the sum, quietly. While cards are being swapped Play steps back. */
+.deadhand .hud.practice .preview :is(.suit-word, .share small) { display: none; }
+.deadhand .hud.practice .preview .share { opacity: .45; }
+.deadhand .hud.practice[data-line="pair-play"] .preview .mult { opacity: .5; }
+.deadhand .hud.practice.has-cards[data-step="swap"] .act.play { opacity: .4; box-shadow: none; }
 
 /* ---------- Its two sheets ---------- */
 
@@ -63,16 +102,23 @@
 .deadhand .lesson-small { font-size: 13px; color: var(--mute); }
 .deadhand .lesson-dotted { font-weight: 800; color: var(--ink); }
 .deadhand .lesson-ways { display: flex; justify-content: center; gap: 10px; }
-.deadhand .lesson-run { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
+.deadhand .lesson-warm { font-size: 17px; font-weight: 800; }
+.deadhand .lesson-run { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 0; border-block: 3px double var(--ink); list-style: none; font-size: 15px; font-weight: 650; }
+.deadhand .lesson-end .btn.primary { min-height: 56px; font-size: 22px; }
+.deadhand .lesson-end .btn.quiet { align-self: center; font-size: 13px; }
 @media (max-height: 560px) {
-  .deadhand .lesson-sheet { gap: 4px; padding-block: 5px; }
-  /* The heading already says it, and there is no height to say it twice. */
-  .deadhand .lesson-why { display: none; }
-  .deadhand .lesson-sheet .offer { gap: 2px; padding: 6px 8px; width: min(100%, 380px); }
-  .deadhand .lesson-sheet .offer-art, .deadhand .lesson-sheet .offer-kind { display: none; }
+  .deadhand .modal.list.lesson-sheet { gap: 6px; padding: 13px 18px 12px; }
+  .deadhand .lesson-sheet .modal-head { padding-bottom: 4px; }
+  .deadhand .lesson-sheet p { margin-block: 0; line-height: 1.3; }
+  .deadhand .lesson-sheet h2 { margin-block: 0; font-size: 22px; }
   .deadhand .lesson-ways .btn { min-height: 40px; }
-  .deadhand .lesson-sheet > .btn.big { min-height: 40px; padding-block: 6px; flex: none; }
-  .deadhand .lesson-sheet p { margin-block: 0; line-height: 1.25; }
-  .deadhand .lesson-sheet h2 { margin-block: 0; font-size: 24px; }
-  .deadhand .lesson-run { gap: 3px; font-size: 14px; }
+  .deadhand .lesson-sheet > .btn.big { min-height: 44px; padding-block: 6px; flex: none; }
+  .deadhand .lesson-end .btn.quiet { min-height: 40px; padding-block: 2px; }
+  .deadhand .lesson-run { gap: 3px; padding-block: 6px; font-size: 14px; }
+  /* The reward beside what is said about it: all the same words as on a tall screen, side by side for the height. */
+  .deadhand .modal.list.lesson-vice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto auto auto; column-gap: 16px; align-content: start; width: min(100%, 640px); }
+  .deadhand .lesson-vice > .modal-head { grid-column: 1 / -1; }
+  .deadhand .lesson-vice > .offer { grid-column: 1; grid-row: 2 / span 5; gap: 6px; padding: 16px 14px; width: 100%; align-self: stretch; justify-content: center; }
+  .deadhand .lesson-vice > :is(p, .btn, .lesson-ways) { grid-column: 2; align-self: center; }
+  .deadhand .lesson-vice .offer-art > .icon { width: 36px; height: 36px; }
 }

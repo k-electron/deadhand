@@ -1,6 +1,6 @@
 import { batch, signal } from '@preact/signals';
 import { hashSeed } from '../shared/rng';
-import type { CardPick, EventOutcome, GameEvent, MapNode, MetaState, Offer, RunState, Settings, SortOrder, World } from '../shared/types';
+import type { CardPick, EventOutcome, GameEvent, MapNode, MetaState, Offer, RunState, Settings, SortOrder, World, FrameInput } from '../shared/types';
 import { createWorld, finishRoom, step } from '../sim/combat';
 import { orderHand } from '../sim/handState';
 import * as runApi from '../run/run';
@@ -15,7 +15,7 @@ import { entry } from '../codex';
 import { doorSighted, worthShowing } from '../ui/disclose';
 import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
-import { Lesson, type Sheet } from '../tutorial/lesson';
+import { Lesson, type HudPart, type Sheet } from '../tutorial/lesson';
 
 const MAX_DT = 1 / 20;
 /** Real seconds the room stays on screen after it is decided. */
@@ -410,8 +410,10 @@ export function createController(deps: {
       paused.value = false;
       api.goto('title');
       if (!play) return;
-      // A run already waiting is the one to play; anything else starts at the choice of a new one.
+      // A run already waiting is the one to play. Someone who has finished none goes straight to the map of a plain
+      // first run: the choice of a new one is all words they have not met.
       if (hasSavedRun.value) api.continueRun();
+      else if (meta.value.runs === 0) api.startRun({ character: 'gunslinger', sidearm: 'peacemaker', stake: 0 });
       else api.goto('setup');
     },
 
@@ -700,6 +702,7 @@ export function createController(deps: {
       if (w && !held) {
         lesson?.before();
         const pressed = input.frame(w, renderer, touch.value);
+        if (lesson) withhold(pressed, lesson.view.shown);
         step(w, pressed, dt);
         // With the hand kept in order, pressing a sort changes the order kept, for good.
         if (pressed.sort && sortOrder() && pressed.sort !== sortOrder()) api.setSettings({ autoSort: pressed.sort });
@@ -746,6 +749,22 @@ export function createController(deps: {
   // What changes in place (a reroll, a vice bought) only says so through `rev`.
   rev.subscribe(lookAround);
   return api;
+}
+
+/**
+ * At the practice table a button or a card that has not been brought in yet takes no key or pad press either. Sorting
+ * is never brought in, and would change the player's own setting.
+ */
+function withhold(pressed: FrameInput, shown: readonly HudPart[]): void {
+  if (!shown.includes('dash')) pressed.dash = false;
+  if (!shown.includes('discard')) pressed.discard = false;
+  if (!shown.includes('best')) pressed.best = false;
+  if (!shown.includes('cards')) {
+    pressed.play = false;
+    pressed.toggle = [];
+    delete pressed.toggleIds;
+  }
+  pressed.sort = null;
 }
 
 export const seedFromNumbers = (a: number, b: number): string =>

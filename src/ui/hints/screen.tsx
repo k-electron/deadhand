@@ -5,6 +5,7 @@ import { reachable } from '../../run/run';
 import { useUi, type Ui } from '../context';
 import { BRIEF, lessonText, type Concept } from '../disclose';
 import { hintContext, waveButtonFree, waveKeyFree, waveLabel } from './fight';
+import { outline } from './marks';
 import { useHintMode, useMemory } from './prefs';
 import { readTime, type Memory } from './rules';
 import { AFTER, screenKeys, type ScreenAt, type ScreenFacts } from './screen-rules';
@@ -138,8 +139,8 @@ function ScreenTip({ at }: { at: ScreenAt }) {
 
   useEffect(() => {
     const spot = mine && !gone && SPOTS[key] ? document.querySelectorAll(SPOTS[key]!) : [];
-    spot.forEach((el) => el.setAttribute('data-hint', ''));
-    return () => spot.forEach((el) => el.removeAttribute('data-hint'));
+    spot.forEach((el) => outline(el, true));
+    return () => spot.forEach((el) => outline(el, false));
   }, [gone]);
 
   const done = bought && (key === 'shop' || key === 'cut');

@@ -1,11 +1,15 @@
-// What the practice table adds to the fight screen: the words, the ring to walk to, the way out, and its two sheets.
+// What the practice table adds to the fight screen: the one panel that says what to do, the ring to walk to, the way
+// out, and its two sheets.
+import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { viceById } from '../../run/vices';
 import { device } from '../../game/input';
 import { lens } from '../../render/aim-point';
-import { PRACTICE_VICE, STEPS } from '../../tutorial/lesson';
+import { PRACTICE_VICE, STEPS, type Line, type StepId, type View } from '../../tutorial/lesson';
+import type { World } from '../../shared/types';
 import { useUi } from '../context';
-import { FightHints, hintContext, type Script } from '../hints/fight';
+import { hintContext } from '../hints/fight';
+import { EnemyRing, outline, useMarks } from '../hints/marks';
 import { prefs } from '../hints/prefs';
 import { useHudEffect } from '../hud/use-hud';
 import { OfferFace } from '../offer';
@@ -15,12 +19,14 @@ import { lessonWords } from './words';
 import './tutorial.css';
 
 /** A button over a fight: a second thumb gets no click from a browser, and a mouse must not leave focus behind. */
-function Tap({ label, class: cls, onTap }: { label: string; class?: string; onTap(): void }) {
+function Tap({ label, urge = false, onTap }: { label: string; urge?: boolean; onTap(): void }) {
   const { game } = useUi();
+  const ref = useRef<HTMLButtonElement>(null);
   const go = (): void => { game.uiSound('click'); onTap(); };
+  useEffect(() => { if (ref.current) outline(ref.current, urge); }, [urge]);
   return (
     <button
-      type="button" class={`btn quiet${cls ? ` ${cls}` : ''}`} onClick={go}
+      ref={ref} type="button" class="btn quiet" onClick={go}
       onPointerDown={(e) => e.preventDefault()}
       onPointerUp={(e) => { if (e.pointerType === 'touch' && !e.isPrimary) go(); }}
     >
@@ -32,27 +38,35 @@ function Tap({ label, class: cls, onTap }: { label: string; class?: string; onTa
 const EDGE = 14;
 
 /** Where to walk, on the floor; off the screen it waits at the edge. */
+function spotOnScreen(view: View, frame: DOMRect): { x: number; y: number; r: number } | null {
+  const spot = view.spot;
+  const to = lens.toScreen;
+  if (!spot || !to) return null;
+  const at = to(spot.x, spot.y);
+  const r = Math.abs(to(spot.x + 40, spot.y).x - at.x);
+  // Clear of the edge, so a waiting ring is not read as half gone.
+  return {
+    x: Math.max(r + EDGE, Math.min(frame.width - r - EDGE, at.x - frame.left)),
+    y: Math.max(r + EDGE, Math.min(frame.height - r - EDGE, at.y - frame.top)),
+    r,
+  };
+}
+
 function Spot() {
   const { game } = useUi();
   const ref = useRef<HTMLElement>(null);
   useHudEffect(() => {
     const el = ref.current;
-    const spot = game.practice.peek()?.view.spot;
+    const view = game.practice.peek()?.view;
     const hud = el?.closest('.hud');
-    const to = lens.toScreen;
     if (!el) return;
-    el.hidden = !spot || !hud || !to;
-    if (!spot || !hud || !to) return;
-    const frame = hud.getBoundingClientRect();
-    const at = to(spot.x, spot.y);
-    const r = Math.abs(to(spot.x + 40, spot.y).x - at.x);
-    // Clear of the edge, so a waiting ring is not read as half gone.
-    const x = Math.max(r + EDGE, Math.min(frame.width - r - EDGE, at.x - frame.left));
-    const y = Math.max(r + EDGE, Math.min(frame.height - r - EDGE, at.y - frame.top));
-    el.style.width = el.style.height = `${Math.round(r * 2)}px`;
-    el.style.translate = `${Math.round(x - r)}px ${Math.round(y - r)}px`;
+    const at = view && hud && !game.sheet.peek() ? spotOnScreen(view, hud.getBoundingClientRect()) : null;
+    outline(el, !!at);
+    if (!at) return;
+    el.style.width = el.style.height = `${Math.round(at.r * 2)}px`;
+    el.style.translate = `${Math.round(at.x - at.r)}px ${Math.round(at.y - at.r)}px`;
   });
-  return <i class="lesson-spot" ref={ref} aria-hidden="true" hidden />;
+  return <i class="lesson-spot" ref={ref} aria-hidden="true" />;
 }
 
 export function LessonBar() {
@@ -66,39 +80,180 @@ export function LessonBar() {
     told.current = lesson.taught.size;
     for (const step of lesson.taught) for (const key of TAUGHT[step]) learnHint(game, key);
   });
-  if (!lesson || game.sheet.value) return null;
+  if (!lesson) return null;
   const { index, nudge } = lesson.view;
+  return (
+    <div class={game.sheet.value ? 'lesson-bar under' : 'lesson-bar'}>
+      <span class="lesson-pips" role="img" aria-label={`Practice ${index + 1} of ${STEPS.length}`}>
+        {STEPS.map((step, i) => <i key={step} class={i < index ? 'done' : i === index ? 'now' : ''} />)}
+      </span>
+      <Tap label="Skip step" urge={nudge === 2} onTap={() => game.skipStep()} />
+      <Tap label="Leave" onTap={() => game.endPractice()} />
+    </div>
+  );
+}
+
+/** New words take the old ones' place where they stand, one fading in as the other fades out. */
+function put(box: HTMLElement, text: string, tick: boolean): void {
+  const key = `${tick ? '+' : ''}${text}`;
+  if (box.dataset.said === key) return;
+  box.dataset.said = key;
+  const now = box.lastElementChild;
+  while (box.firstElementChild && box.firstElementChild !== now) box.firstElementChild.remove();
+  now?.classList.replace('is', 'was');
+  const next = document.createElement('span');
+  next.className = tick ? 'is ticked' : 'is';
+  const words = document.createElement('span');
+  words.textContent = text;
+  next.append(words);
+  box.append(next);
+}
+
+const STUCK = 'Stuck? Skip step moves you on.';
+/** Real seconds something has to be under the panel before it goes to its other place, and clear before it returns. */
+const LEAVE_AFTER = 0.35;
+const RETURN_AFTER = 1.2;
+/** This few enemies are each what the words are about; a crowd is all over the table, wherever the words stand. */
+const FEW = 3;
+
+interface Box { left: number; top: number; right: number; bottom: number }
+
+/** Whether the player, or what the words are about, would be under a panel drawn in `box`. */
+function hides(w: World, view: View, frame: DOMRect, box: Box): boolean {
+  const to = lens.toScreen;
+  if (!to) return false;
+  const zoom = Math.abs(to(w.player.x + 100, w.player.y).x - to(w.player.x, w.player.y).x) / 100;
+  const under = (x: number, y: number, r: number): boolean => x + r > box.left && x - r < box.right && y + r > box.top && y - r < box.bottom;
+  const seen = (o: { x: number; y: number; r: number }): boolean => {
+    const at = to(o.x, o.y);
+    return under(at.x, at.y, o.r * zoom);
+  };
+  if (seen(w.player)) return true;
+  const spot = spotOnScreen(view, frame);
+  // An edge of the ring under it still reads as a ring: its middle half is what must be seen.
+  if (spot && under(spot.x + frame.left, spot.y + frame.top, spot.r / 2)) return true;
+  const alive = w.enemies.filter((e) => !e.dead);
+  return alive.some((e) => (e.id === view.marks.foe || alive.length <= FEW) && seen(e));
+}
+
+/**
+ * The one place the lesson speaks from: at the top, under the way out, always as wide and as tall. The small row over
+ * the instruction is for what was just learned, or what has just happened to the player. It has one other place, low
+ * over the table, for when it would hide the player or what it is talking about.
+ */
+export function LessonPanel() {
+  const { game } = useUi();
+  const panel = useRef<HTMLDivElement>(null);
+  const over = useRef<HTMLParagraphElement>(null);
+  const main = useRef<HTMLParagraphElement>(null);
+  const flash = useRef<HTMLElement>(null);
+  const said = useSignal('');
+  const marks = useMarks();
+  const passed = useRef<Line | null>(null);
+  const place = useRef({ at: false, away: false, since: null as number | null, by: 0 });
+
+  /** A step done is felt: a sound, and a light over the panel; more of both for the last one. */
+  const celebrate = (step: StepId): void => {
+    const big = step === 'flush';
+    game.uiSound(big ? 'reward' : 'buy');
+    if (game.settings.peek().reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    flash.current?.animate([{ opacity: 0 }, { opacity: big ? 1 : .7, offset: .15 }, { opacity: 0 }], { duration: big ? 1100 : 500, easing: 'ease-out' });
+  };
+
+  const move = (w: World, view: View, hud: Element, el: HTMLElement): void => {
+    const p = place.current;
+    const frame = hud.getBoundingClientRect();
+    const home = el.parentElement!.getBoundingClientRect();
+    // Low over the table, leaving room for the sum of a picked hand over the cards.
+    const hand = hud.querySelector('.hand-column')?.getBoundingClientRect();
+    let floor = (hand?.height ? hand.top : frame.bottom - 130) - (frame.height <= 560 ? 46 : 68);
+    // And over the buttons, where a narrow screen has them reach in under it.
+    const acts = hud.querySelector('.actions')?.getBoundingClientRect();
+    if (acts?.height && acts.left < home.right && acts.right > home.left) floor = Math.min(floor, acts.top - 6);
+    const by = Math.max(0, Math.round(floor - home.bottom));
+    const away: Box = { left: home.left, right: home.right, top: home.top + by, bottom: home.bottom + by };
+    // Coming back asks for a little air, so that something at the very edge cannot send it to and fro.
+    const air = p.at && p.away ? 10 : 0;
+    const wide = { left: home.left - air, right: home.right + air, top: home.top - air, bottom: home.bottom + air };
+    // A sum that has grown tall enough to reach the low place sends the words straight back up.
+    const sum = hud.querySelector('.preview')?.getBoundingClientRect();
+    const barred = !!sum?.height && sum.top < away.bottom && sum.bottom > away.top;
+    // Nowhere else to go on a screen with no room between.
+    const want = by > home.height / 2 && !barred && (p.away ? hides(w, view, frame, wide) : hides(w, view, frame, home) && !hides(w, view, frame, away));
+    // As it first appears it stands where it belongs, without having to travel there.
+    const first = !p.at;
+    p.at = true;
+    if (want === p.away) p.since = null;
+    else {
+      p.since ??= w.realTime;
+      if (first || barred || w.realTime - p.since >= (want ? LEAVE_AFTER : RETURN_AFTER)) {
+        p.away = want;
+        p.since = null;
+      }
+    }
+    const to = p.away ? by : 0;
+    if (to === p.by) return;
+    p.by = to;
+    el.style.transition = first ? 'none' : '';
+    el.style.translate = `0 ${to}px`;
+  };
+
+  useHudEffect((w) => {
+    const lesson = game.practice.peek();
+    const el = panel.current;
+    const hud = el?.closest('.hud');
+    if (!lesson || !el || !hud || !over.current || !main.current) return;
+    const view = lesson.view;
+    const sheet = game.sheet.peek();
+    marks.light(hud, w, sheet ? null : view.marks);
+    marks.circle(w, hud, sheet ? undefined : view.marks.foe);
+    el.classList.toggle('under', !!sheet);
+    if (sheet) {
+      // What was said before the sheet is not what follows it.
+      for (const box of [over.current, main.current]) { box.replaceChildren(); delete box.dataset.said; }
+      return;
+    }
+    el.dataset.step = view.step;
+    el.dataset.line = view.line ?? '';
+    el.dataset.nudge = String(view.nudge);
+    const c = hintContext(game, w.hand.cards.length);
+    const words = (line: Line): string => lessonWords(line, c);
+    // What was learned stands alone at first; then it moves up and the next thing to do takes its place.
+    const now = view.line ?? view.result;
+    if (now) put(main.current, words(now), !view.line);
+    const learned = !view.aside && !!view.line && !!view.result;
+    const small = view.aside ? words(view.aside) : learned ? words(view.result!) : view.nudge === 2 ? STUCK : '';
+    put(over.current, small, learned);
+    const news = view.result !== passed.current;
+    const say = [view.aside || view.nudge === 2 || (news && view.line) ? small : '', now ? words(now) : ''].filter(Boolean).join(' ');
+    if (news) {
+      passed.current = view.result;
+      const step = view.result?.replace(/-done$/, '') as StepId | undefined;
+      if (step && lesson.taught.has(step)) celebrate(step);
+      said.value = say;
+    } else if (now && words(now) !== said.peek() && !said.peek().endsWith(words(now))) said.value = say;
+    else if (view.aside && !said.peek().startsWith(small)) said.value = say;
+    move(w, view, hud, el);
+  });
+
   return (
     <>
       <Spot />
-      <div class="lesson-bar">
-        <span>Practice {index + 1} of {STEPS.length}</span>
-        <Tap label="Skip step" class={nudge === 2 ? 'urge' : ''} onTap={() => game.skipStep()} />
-        <Tap label="Leave" onTap={() => game.endPractice()} />
+      <EnemyRing marks={marks} />
+      <div class="lesson-slot">
+        <div class="lesson-panel" ref={panel} aria-hidden="true">
+          <p class="lesson-over" ref={over} />
+          <p class="lesson-main" ref={main} />
+          <i class="lesson-flash" ref={flash} />
+        </div>
       </div>
-      {nudge === 2 && <p class="lesson-stuck" role="status">Stuck? Skip step moves you on.</p>}
+      <p class="coach-live" role="status">{said}</p>
     </>
   );
 }
 
 function learnHint(game: ReturnType<typeof useUi>['game'], key: string): void {
   game.learn(`c${prefs.peek().round}:x:${key}`);
-}
-
-export function LessonWords() {
-  const { game } = useUi();
-  void game.hud.value;
-  const view = game.practice.value?.view;
-  const script: Script = (w) => {
-    const view = game.practice.peek()?.view;
-    if (!view?.line || game.sheet.peek()) return { shown: null, said: '' };
-    return { shown: { key: `lesson:${view.step}`, marks: view.marks }, said: lessonWords(view.line, hintContext(game, w.hand.cards.length)) };
-  };
-  return (
-    <div class="lesson-words" data-nudge={view?.nudge} data-step={view?.step} data-line={view?.line}>
-      <FightHints script={script} />
-    </div>
-  );
 }
 
 /** Presses still on their way from the fight must not answer a sheet the moment it opens. */
@@ -115,7 +270,7 @@ function ViceReward() {
   // A pad has no way onto a word, so it is told nothing about them.
   const read = game.touch.value ? 'Tap' : device.value === 'pad' ? null : 'Hover over';
   return (
-    <Modal title="A reward" class="list lesson-sheet">
+    <Modal title="A reward" class="list lesson-sheet lesson-vice">
       <p class="lesson-why">Winning a fight pays a reward.</p>
       {/* Not itself the button: its dotted words are there to be tried, and trying one must not take it. */}
       <div class={`sheet offer kind-vice r-${vice.rarity}`}>
@@ -142,18 +297,18 @@ function LastCard() {
   }, []);
   const leave = (play: boolean) => (): void => { if (armed()) game.endPractice(play); };
   return (
-    <Modal title="How a run goes" class="list lesson-sheet">
+    <Modal title="You're ready" class="list lesson-sheet lesson-end">
+      <p class="lesson-warm">You can walk, dash, and hit with poker hands.</p>
       <ul class="lesson-run">
-        <li>A run is one game. Die, and you start again.</li>
-        <li>Pick your path on a map of fights and shops.</li>
-        <li>There are 3 acts. A boss ends each one.</li>
-        <li>Gold is spent in shops during a run. Markers are kept after it.</li>
+        <li>A run is 3 acts, with a boss at the end of each.</li>
+        <li>Choose your path on a map. Spend gold in shops.</li>
+        <li>Dying ends the run. Your markers are kept.</li>
       </ul>
       <Button kind="primary" class="big" autofocus onClick={leave(true)}>
         Play for real
         {game.hasSavedRun.value && <small>continues your saved run</small>}
       </Button>
-      <Button class="big" onClick={leave(false)}>Back to title</Button>
+      <Button kind="quiet" onClick={leave(false)}>Back to title</Button>
     </Modal>
   );
 }

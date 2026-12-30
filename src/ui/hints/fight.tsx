@@ -15,7 +15,8 @@ import { useHudEffect } from '../hud/use-hud';
 import { movePrompt, playPrompt, prompt } from '../prompts';
 import { facts, gather } from './facts';
 import { useMemory } from './prefs';
-import { Coach, noDeeds, type Marks, type Part, type Shown } from './rules';
+import { EnemyRing, useMarks } from './marks';
+import { Coach, noDeeds, type Part, type Shown } from './rules';
 import { onPadWave, onTapOver, PAD_WAVE } from './tap';
 import './hints.css';
 
@@ -29,13 +30,6 @@ export function waveLabel(touch: boolean): string | null {
   if (device.value === 'pad') return waveButtonFree() ? padName(PAD_WAVE, padStyle.value) : null;
   return waveKeyFree() ? 'H' : null;
 }
-
-// Dash lights its button where there is one. With a key to press there is nothing to point at, and the meter in the
-// far corner would be a second thing to look for, a screen away from the words.
-const PARTS: Record<Part, string> = {
-  play: '.act.play', best: '.act.best', discard: '.act.discard', dash: '.act.dash',
-  pile: '.draw-pile', preview: '.preview',
-};
 
 export function hintContext(game: GameController, held: number): HintContext {
   const pad = device.peek() === 'pad';
@@ -85,10 +79,7 @@ function hides(w: World, box: Box, under: number | undefined): boolean {
   return seen(w.player) || w.bullets.some((b) => !b.dead && seen(b)) || w.enemies.some((e) => !e.dead && e.id !== under && seen(e));
 }
 
-/** Words decided elsewhere, shown the same way. They are instructions, so they are not waved away. */
-export type Script = (w: World) => { shown: Shown | null; said: string };
-
-export function FightHints({ script }: { script?: Script }) {
+export function FightHints() {
   const { game } = useUi();
   const memory = useMemory()();
   const coach = coaches.get(game) ?? new Coach(memory, (key) => words(lessonText(key, hintContext(game, 8))));
@@ -96,40 +87,19 @@ export function FightHints({ script }: { script?: Script }) {
   coach.setMemory(memory);
   const text = useSignal('');
   const line = useRef<HTMLParagraphElement>(null);
-  const ring = useRef<HTMLElement>(null);
+  const span = useRef<HTMLSpanElement>(null);
+  const marks = useMarks();
   const deeds = useRef(noDeeds());
   const stale = useRef(game.events.peek());
   const clock = useRef<{ world: World; time: number } | null>(null);
-  const lit = useRef<Element[]>([]);
   const spot = useRef({ at: -1, busy: 0, calm: 0, covered: false, shown: null as Shown | null });
   const previewHeight = useRef(PREVIEW_HEIGHT);
 
-  const light = (hud: Element | null, marks: Marks | null): void => {
-    const next: Element[] = [];
-    if (hud && marks) {
-      const cards = hud.querySelectorAll('.hand .hand-card');
-      for (const i of marks.cards ?? []) { const c = cards[i]; if (c) next.push(c); }
-      for (const part of marks.parts ?? []) next.push(...hud.querySelectorAll(PARTS[part]));
-    }
-    for (const el of lit.current) if (!next.includes(el)) el.removeAttribute('data-hint');
-    for (const el of next) if (!el.hasAttribute('data-hint')) el.setAttribute('data-hint', '');
-    lit.current = next;
-  };
-
-  /** A ring round the enemy the words are about, wherever the words themselves have to go. */
-  const circle = (w: World, hud: Element | null, id: number | undefined): void => {
-    const el = ring.current;
-    if (!el) return;
-    const foe = id === undefined ? undefined : w.enemies.find((e) => e.id === id && !e.dead);
-    const to = lens.toScreen;
-    if (!foe || !hud || !to) { el.hidden = true; return; }
-    const at = to(foe.x, foe.y);
-    // Well clear of the body, so it reads as drawn round it and not as part of it.
-    const r = Math.abs(to(foe.x + foe.r, foe.y).x - at.x) + 15;
-    const frame = hud.getBoundingClientRect();
-    el.hidden = false;
-    el.style.width = el.style.height = `${Math.round(r * 2)}px`;
-    el.style.translate = `${Math.round(at.x - frame.left - r)}px ${Math.round(at.y - frame.top - r)}px`;
+  /** Written at once, not at the next drawing of the page: new words are measured, placed and seen in the same frame. */
+  const say = (said: string): void => {
+    text.value = said;
+    if (span.current) span.current.textContent = said;
+    if (line.current) line.current.hidden = !said;
   };
 
   /**
@@ -139,10 +109,6 @@ export function FightHints({ script }: { script?: Script }) {
   const place = (w: World, hud: Element, shown: Shown, dt: number): void => {
     const el = line.current;
     if (!el) return;
-    // The new words are drawn a moment after they are chosen: until then there is nothing to measure.
-    const drawn = el.firstElementChild?.textContent === text.peek();
-    el.style.visibility = drawn ? '' : 'hidden';
-    if (!drawn) return;
     // Where the buttons are a column at the side, words about them are made narrow enough to stand over it.
     const column = !game.touch.peek() && !!shown.marks.parts?.some((p) => BUTTONS.includes(p))
       ? hud.querySelector('.actions')?.getBoundingClientRect() : undefined;
@@ -167,7 +133,7 @@ export function FightHints({ script }: { script?: Script }) {
     const hi = row ? row.right - frame.left : frame.width - 6;
     const across = (x: number): number => Math.max(lo, Math.min(hi - width, x));
     const foe = shown.marks.foe === undefined ? undefined : w.enemies.find((e) => e.id === shown.marks.foe && !e.dead);
-    const lights = lit.current.map((x) => x.getBoundingClientRect()).filter((b) => b.width > 0);
+    const lights = marks.lit.map((x) => x.getBoundingClientRect()).filter((b) => b.width > 0);
     const aim = lights.length ? {
       x: (Math.min(...lights.map((b) => b.left)) + Math.max(...lights.map((b) => b.right))) / 2 - frame.left,
       top: Math.min(...lights.map((b) => b.top)) - frame.top,
@@ -203,7 +169,7 @@ export function FightHints({ script }: { script?: Script }) {
       places.push({ left, top, pin: x !== undefined && x > 10 && x < width - 10 ? { x, down: true } : undefined });
     }
     // "The circled one" with no circle beside it says nothing: it waits until there is one.
-    if (!places.length && !script && shown.marks.foe !== undefined && !shown.key.startsWith('hit:')) {
+    if (!places.length && shown.marks.foe !== undefined && !shown.key.startsWith('hit:')) {
       spot.current.covered = true;
       el.classList.add('faint');
       return;
@@ -235,8 +201,7 @@ export function FightHints({ script }: { script?: Script }) {
     }
     s.calm = busy ? 0 : s.calm + dt;
     // Covered words are not drawn at all: half there, over a boss and its shots, they could not be read anyway.
-    // A script's words are what to do next, so they stay.
-    s.covered = !script && (fresh ? busy : s.covered ? s.calm < BACK_AFTER : s.busy >= COVERED_AFTER);
+    s.covered = fresh ? busy : s.covered ? s.calm < BACK_AFTER : s.busy >= COVERED_AFTER;
     const to = places[s.at]!;
     el.classList.toggle('faint', s.covered);
     el.classList.toggle('pinned', !!to.pin);
@@ -255,20 +220,16 @@ export function FightHints({ script }: { script?: Script }) {
     const dt = clock.current?.world === w ? w.realTime - clock.current.time : 0;
     clock.current = { world: w, time: w.realTime };
     let shown: Shown | null = null;
-    let said = '';
-    if (script) ({ shown, said } = script(w));
-    else {
-      if (w.status === 'fighting') {
-        shown = coach.tick(facts(w, dt, drawState(w) === 'stalled'), deeds.current, spot.current.covered);
-        deeds.current = noDeeds();
-      } else coach.leave();
-      said = shown ? lessonText(shown.key, hintContext(game, w.hand.cards.length)) : '';
-    }
+    if (w.status === 'fighting') {
+      shown = coach.tick(facts(w, dt, drawState(w) === 'stalled'), deeds.current, spot.current.covered);
+      deeds.current = noDeeds();
+    } else coach.leave();
+    const said = shown ? lessonText(shown.key, hintContext(game, w.hand.cards.length)) : '';
     const hud = line.current?.closest('.hud') ?? null;
-    if (said !== text.peek()) { text.value = said; Object.assign(spot.current, { at: -1, busy: 0, calm: 0, covered: false }); }
+    if (said !== text.peek()) { say(said); Object.assign(spot.current, { at: -1, busy: 0, calm: 0, covered: false }); }
     spot.current.shown = shown;
-    light(hud, shown?.marks ?? null);
-    circle(w, hud, shown?.marks.foe);
+    marks.light(hud, w, shown?.marks ?? null);
+    marks.circle(w, hud, shown?.marks.foe);
     if (shown && hud) place(w, hud, shown, dt);
     else spot.current.covered = false;
   });
@@ -276,16 +237,15 @@ export function FightHints({ script }: { script?: Script }) {
   useEffect(() => {
     const wave = (): void => {
       coach.dismiss();
-      text.value = '';
-      light(null, null);
-      if (ring.current) ring.current.hidden = true;
+      say('');
+      marks.clear();
     };
     const onKey = (e: KeyboardEvent): void => {
-      if (e.code === WAVE_KEY && !e.repeat && !script && spot.current.shown && waveKeyFree() && !game.paused.peek()) wave();
+      if (e.code === WAVE_KEY && !e.repeat && spot.current.shown && waveKeyFree() && !game.paused.peek()) wave();
     };
-    const untap = onTapOver(() => line.current, () => { if (!script && spot.current.shown && !game.paused.peek()) wave(); });
+    const untap = onTapOver(() => line.current, () => { if (spot.current.shown && !game.paused.peek()) wave(); });
     window.addEventListener('keydown', onKey, { passive: true });
-    const unpad = onPadWave(() => { if (!script && spot.current.shown && waveButtonFree() && !game.paused.peek()) wave(); });
+    const unpad = onPadWave(() => { if (spot.current.shown && waveButtonFree() && !game.paused.peek()) wave(); });
     // The preview is drawn before the next look at the HUD: without this the words lie over it for a frame or two.
     const slot = line.current?.closest('.hud')?.querySelector('.preview-slot');
     const drawn = slot && new MutationObserver(() => {
@@ -300,22 +260,22 @@ export function FightHints({ script }: { script?: Script }) {
       untap();
       unpad();
       drawn?.disconnect();
-      light(null, null);
+      marks.clear();
       coach.leave();
     };
   }, []);
 
   const touch = game.touch.value;
-  const said = text.value;
   const key = waveLabel(touch);
   return (
     <>
-      <i class="coach-ring" ref={ring} aria-hidden="true" hidden />
-      <p class="coach" ref={line} aria-hidden="true" hidden={!said}>
-        <span>{said}</span>
-        {!script && (touch ? <i>×</i> : key && <><kbd>{key}</kbd><i>close</i></>)}
+      <EnemyRing marks={marks} />
+      {/* Its words and whether it is there are written by hand, above. */}
+      <p class="coach" ref={line} aria-hidden="true" hidden>
+        <span ref={span} />
+        {touch ? <i>×</i> : key && <><kbd>{key}</kbd><i>close</i></>}
       </p>
-      <p class="coach-live" role="status">{said}</p>
+      <p class="coach-live" role="status">{text.value}</p>
     </>
   );
 }
