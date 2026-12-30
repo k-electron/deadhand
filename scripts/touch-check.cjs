@@ -320,6 +320,10 @@ const CASES = {
       await s.frames(10);
       want((await spot()) === before, 'moving behind the turn screen');
       await s.finger.up(1);
+      // A keyboard or a pad can be paired to a tablet held upright.
+      await s.page.keyboard.press('Escape');
+      await s.frames(10);
+      want((await s.state()).paused, 'Escape ran the fight on behind the turn screen');
       await s.page.setViewportSize(s.viewport);
       await s.frames(10);
       want(!(await s.page.locator('.turn').count()), 'still asked to turn once turned');
@@ -468,6 +472,23 @@ const LAPTOP_CASES = {
     await stillDriving(s);
     await s.finger.up(1);
     await stopped(s);
+  },
+  async 'the pause sheet says where a right thumb drags'(s) {
+    const was = await s.page.evaluate(() => localStorage.getItem('deadhand.access'));
+    const seat = async (access) => {
+      await s.page.evaluate((a) => (a ? localStorage.setItem('deadhand.access', a) : localStorage.removeItem('deadhand.access')), access);
+      await s.page.reload();
+      await s.page.waitForFunction(() => window.deadhand, null, { timeout: 40000 });
+    };
+    await seat(JSON.stringify({ thumb: 'right' }));
+    try {
+      await s.fight();
+      await s.page.locator('.pause-button').tap();
+      const says = await s.page.locator('.pause .ladder dl').textContent();
+      want(/anywhere on the table/.test(says), `it says: ${says}`);
+    } finally {
+      await seat(was);
+    }
   },
   async 'a mouse on the pause button still acts on the click'(s) {
     const b = await s.page.locator('.pause-button').boundingBox();

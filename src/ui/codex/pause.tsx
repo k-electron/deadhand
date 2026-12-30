@@ -4,6 +4,7 @@ import { context, HAND_DOES, SUIT_WORDS, tell } from '../../codex';
 import { device } from '../../game/input';
 import { HAND_ORDER, HAND_SPECS } from '../../sim/hands';
 import type { HandType } from '../../shared/types';
+import { comfort } from '../comfort';
 import { useUi } from '../context';
 import { useHintMode } from '../hints/prefs';
 import { waveLabel } from '../hints/fight';
@@ -42,7 +43,7 @@ export function PauseHands() {
       </p>
       <dl>
         <div><dt>Aim</dt><dd>{game.touch.value ? 'cards go at the nearest enemy by themselves' : device.value === 'pad' ? 'cards go at the nearest enemy, or where the right stick points' : 'cards go toward your mouse'}</dd></div>
-        {game.touch.value && <div><dt>Move</dt><dd>drag on the left half of the screen</dd></div>}
+        {game.touch.value && <div><dt>Move</dt><dd>{comfort.value.thumb === 'both' ? 'drag on the left half of the screen' : 'drag anywhere on the table'}</dd></div>}
         <div><dt>Tips</dt><dd>{game.touch.value ? 'tap one to close it' : key ? `press ${key} to close one` : 'they close by themselves'}</dd></div>
       </dl>
     </section>

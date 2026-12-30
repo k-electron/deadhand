@@ -17,7 +17,8 @@ const [ask, how, stuck] = isIos()
 
 export function Turn() {
   const { game } = useUi();
-  useSignalEffect(() => { if (tall.value && game.screen.value.id === 'combat') game.setPaused(true); });
+  // Held paused for as long as it is tall: a key or a pad button must not resume a fight that cannot be seen.
+  useSignalEffect(() => { if (tall.value && game.screen.value.id === 'combat' && !game.paused.value) game.setPaused(true); });
   if (!tall.value) return null;
   return (
     <div class="turn" role="alertdialog" aria-modal="true" aria-labelledby="turn-title">

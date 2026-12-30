@@ -294,7 +294,13 @@ function assert(ok, what) {
   // ---- Past the House: stay at the table, take a law, walk a floor's map, then get up.
   await button('Keep playing').click();
   await expectScreen('map');
-  await page.getByRole('button', { name: /Stay at the table/i }).click();
+  // The laws are drawn in the stairs' place: a second Enter must not take one unread.
+  await page.getByRole('button', { name: /Stay at the table/i }).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Enter');
+  assert(await ev(() => window.deadhand.run.value.beyond.choosing && window.deadhand.run.value.laws.length === 0), 'a second Enter took a House law unread');
+  await ready();
   await page.locator('button[data-law]').first().click();
   await page.locator('button.node.open').first().waitFor();
   assert(await ev(() => window.deadhand.run.value.laws.length === 1), 'one law is in force');

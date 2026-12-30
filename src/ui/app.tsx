@@ -1,4 +1,4 @@
-import { useComputed, useSignal, useSignalEffect } from '@preact/signals';
+import { computed, useComputed, useSignal, useSignalEffect } from '@preact/signals';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { useUi, type Overlay, type Ui } from './context';
 import type { Screen } from '../game/contracts';
@@ -120,7 +120,7 @@ function useInputGuard(): boolean {
   const { game } = useUi();
   const guarding = useSignal(false);
   useLayoutEffect(() => {
-    let last = game.screen.peek().id;
+    let last: string = game.screen.peek().id;
     let until = 0;
     let ms = 0;
     let latest = 0;
@@ -146,9 +146,16 @@ function useInputGuard(): boolean {
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     window.addEventListener('click', onClick, true);
-    const unsubscribe = game.screen.subscribe((s) => {
-      if (s.id === last) return;
-      last = s.id;
+    // The stairs and the laws are drawn in the map's place, so a second press could take one unread.
+    const where = computed(() => {
+      const { id } = game.screen.value;
+      void game.rev.value;
+      const up = game.run.value?.beyond;
+      return { id, at: id === 'map' && up ? `${id} ${up.mode} ${up.floor} ${up.choosing}` : id };
+    });
+    const unsubscribe = where.subscribe((s) => {
+      if (s.at === last) return;
+      last = s.at;
       ms = SETTLE_MS[s.id] ?? 0;
       clearTimeout(timer);
       cancelAnimationFrame(frame);
