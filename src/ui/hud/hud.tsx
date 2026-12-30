@@ -63,7 +63,7 @@ export function Hud() {
             <Hand onFull={() => toasts.push({ text: 'Five cards at most', tone: 'bad' })} />
           </div>
           <SortButtons />
-          <Actions touch={touch} />
+          <Actions touch={touch} best={!lesson || shown.split(' ').includes('best')} />
         </div>
       </div>
     </div>

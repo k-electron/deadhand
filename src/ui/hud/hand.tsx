@@ -241,7 +241,7 @@ export function SortButtons() {
  * Under a finger it acts on release, so the same press can be dragged out to aim: tap to throw at the nearest enemy,
  * drag and let go to throw that way, drag back to think better of it. Anything else acts on the press.
  */
-function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
+function PlayButton({ touch, picked, best }: { touch: boolean; picked: number; best: boolean }) {
   const { game } = useUi();
   const held = useRef<{ id: number; x: number; y: number; width: number } | null>(null);
   const aim = aimState.value;
@@ -267,7 +267,7 @@ function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
       type="button"
       data-term="play" data-full
       class={`act play${picked ? ' ready' : ' idle'}${aim === 'off' ? '' : ` aiming ${aim}`}`}
-      aria-label={picked ? `Play hand (${prompt('play')})` : `Pick your best hand (${prompt('play')}). Press again to play it.`}
+      aria-label={picked || !best ? `Play hand (${prompt('play')})` : `Pick your best hand (${prompt('play')}). Press again to play it.`}
       onPointerDown={(e) => {
         e.preventDefault();
         if (e.pointerType !== 'touch') { if (e.button === 0) game.playHand(); return; }
@@ -286,9 +286,9 @@ function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
       onLostPointerCapture={lost}
       onClick={(e) => { if (e.detail === 0) game.playHand(); }}
     >
-      <Cut text={aim === 'aim' ? 'Release' : aim === 'cancel' ? 'Cancel' : picked || touch ? 'Play' : 'Play best'} />
+      <Cut text={aim === 'aim' ? 'Release' : aim === 'cancel' ? 'Cancel' : picked || touch || !best ? 'Play' : 'Play best'} />
       {/* With nothing picked the first press only picks: say so, or it reads as the button beside it. */}
-      {!picked && !touch && aim === 'off' && <small aria-hidden="true">press twice</small>}
+      {!picked && !touch && best && aim === 'off' && <small aria-hidden="true">press twice</small>}
       <kbd aria-hidden="true">{playPrompt()}</kbd>
     </button>
   );
@@ -297,8 +297,8 @@ function PlayButton({ touch, picked }: { touch: boolean; picked: number }) {
 /** Real seconds the word of a discard come back stays up. */
 const BACK_S = 4;
 
-/** Desktop buttons with key hints, or the big thumb cluster on touch. */
-export function Actions({ touch }: { touch: boolean }) {
+/** Desktop buttons with key hints, or the big thumb cluster on touch. Without `best`, Play only plays what is picked. */
+export function Actions({ touch, best = true }: { touch: boolean; best?: boolean }) {
   const { game } = useUi();
   const picked = useHud((w) => w.hand.selected.length, 0).value;
   const discards = useHud((w) => w.hand.discardsLeft, 0).value;
@@ -309,7 +309,8 @@ export function Actions({ touch }: { touch: boolean }) {
   useHudEffect((w) => {
     const h = held.current;
     if (h.world !== w) h.until = 0;
-    else if (w.hand.discardsLeft > h.left) h.until = w.realTime + BACK_S;
+    // At the practice table they are handed out by the lesson, not earned by kills.
+    else if (w.hand.discardsLeft > h.left && !game.practice.peek()) h.until = w.realTime + BACK_S;
     h.world = w;
     h.left = w.hand.discardsLeft;
     got.value = w.realTime < h.until;
@@ -319,7 +320,7 @@ export function Actions({ touch }: { touch: boolean }) {
       <button type="button" class="act best" data-term="pick-best" data-full aria-label={`Pick best hand (${prompt('best')})`} {...press(() => game.bestHand())}>
         <Cut text="Pick best" /><Key action="best" />
       </button>
-      <PlayButton touch={touch} picked={picked} />
+      <PlayButton touch={touch} picked={picked} best={best} />
       <button type="button" class={`act discard${noDiscard ? ' off' : ''}${got.value ? ' got' : ''}`} data-term="discard" data-full data-idle={noDiscard || undefined} aria-disabled={noDiscard || undefined} aria-label={`Discard picked cards, ${discards} left (${prompt('discard')})`} {...press(() => game.discardHand())}>
         <Cut text="Discard" /><b>{discards}</b><Key action="discard" />
         {got.value && <em class="back" aria-hidden="true">+1 for {TUNING.hand.killsPerDiscard} kills</em>}

@@ -47,18 +47,19 @@ export function useToasts(): { list: Signal<readonly Toast[]>; push(t: Omit<Toas
     setTimeout(() => { list.value = list.peek().filter((x) => x.id !== id); }, LIFE_MS);
   };
 
-  // A discard that comes back is said as it comes, or its rule is never learned.
+  // A discard that comes back is said as it comes, or its rule is never learned. At the practice table the lesson's
+  // panel is the one thing that speaks, and discards are handed out there, not earned.
   const held = useRef({ world: null as World | null, left: 0 });
   useHudEffect((w) => {
     const h = held.current;
-    if (h.world === w && w.hand.discardsLeft > h.left) push({ text: `+1 discard: one for every ${TUNING.hand.killsPerDiscard} kills`, tone: 'good' });
+    if (!game.practice.peek() && h.world === w && w.hand.discardsLeft > h.left) push({ text: `+1 discard: one for every ${TUNING.hand.killsPerDiscard} kills`, tone: 'good' });
     h.world = w;
     h.left = w.hand.discardsLeft;
   });
 
   useSignalEffect(() => {
     const events = game.events.value;
-    if (events === stale.current) return;
+    if (events === stale.current || game.practice.peek()) return;
     for (const e of events) {
       const t = describe(e);
       if (t) push(t);
