@@ -52,7 +52,7 @@ export function layoutObstacles(w: World): Obstacle[] {
 
 const WEIGHT: Record<EnemyKind, number> = {
   chip: 5, die: 2.6, croupier: 2.8, cherry: 1.8, bouncer: 1.4, cutpurse: 0.6, shark: 1.8, roulette: 1.2, ante: 1.3, shill: 1.1,
-  collector: 1.2, cooler: 0.8, usher: 0.9, pitboss: 0.8,
+  collector: 1.2, cooler: 0.8, usher: 0.25, pitboss: 0.15,
 };
 /** Most of one kind in a single wave, so no wave turns into an unreadable pile. */
 const CAP: Partial<Record<EnemyKind, number>> = {
