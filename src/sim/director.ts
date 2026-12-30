@@ -137,6 +137,8 @@ function muster(w: World, crew: Crew): number {
       const x = p.x + Math.cos(axis + post.side) * post.far;
       const y = p.y + Math.sin(axis + post.side) * post.far;
       off += Math.hypot(Math.max(0, m - x, x - w.arena.w + m), Math.max(0, m - y, y - w.arena.h + m));
+      // The screen is wide and the cards lie along its foot: a post far above or below the player is hard to read.
+      off += Math.max(0, Math.abs(y - p.y) - CREW.reach);
       if (w.obstacles.some((o) => !o.dead && Math.hypot(o.x - x, o.y - y) < o.r + m)) off += m;
     }
     if (off < least) {

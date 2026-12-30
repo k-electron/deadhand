@@ -116,6 +116,8 @@ export const CREW = {
   /** A marked door's waves are bigger to begin with, and keep more of that. */
   doorChips: [0, 13, 13] as const,
   jitter: 45,
+  /** How far above or below the player a post reads well. */
+  reach: 260,
 };
 
 /** What a crew's elite carries: two that work with what it already does. A wheel that never moves is never swift. */
