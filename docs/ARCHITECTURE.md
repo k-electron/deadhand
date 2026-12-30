@@ -10,7 +10,7 @@ Strict one-way flow: `shared` <- `sim` / `run` <- `game` -> `render`, `ui`, `aud
 | `src/sim/config.ts` | all tuning numbers for player and world | `BASE_STATS`, `TUNING` |
 | `src/sim/combat.ts` (+ `attacks.ts`, `player.ts`, `handState.ts`, `collide.ts`) | the world | `createWorld(run, node) -> World`, `step(world, input, realDt)`, `api: CombatApi`, `finishRoom(world)` (writes hp, gold, blood, stats, shattered cards back to the run) |
 | `src/sim/enemies.ts` (+ `bosses.ts`, `enemyConfig.ts`) | AI | `enemies: EnemyModule`, `ENEMY_INFO: Record<kind,{name,hint}>` |
-| `src/sim/director.ts` | waves, arena layouts | `director: DirectorModule`, `layoutObstacles(w)` |
+| `src/sim/director.ts` (+ `crews.ts`) | waves, crews, arena layouts | `director: DirectorModule`, `layoutObstacles(w)` |
 | `src/run/vices.ts` | relics | `VICES: ViceDef[]`, `viceById(id)` |
 | `src/run/run.ts` (+ `map.ts`, `rewards.ts`, `shop.ts`, `events.ts`, `rest.ts`, `characters.ts`, `stakes.ts`, `perks.ts`, `stats.ts`) | run flow | see below |
 | `src/run/sidearms.ts`, `decks.ts`, `bar.ts` | what a run can bring: data tables | `SIDEARMS`, `EXTRA_DECKS`, `SIDEGRADES`, `DRINKS`, `GRIPS`, `ROOMS`, `served(meta)`, `restoreRoom` |

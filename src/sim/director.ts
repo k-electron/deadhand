@@ -1,8 +1,9 @@
 import type { Affix, Enemy, EnemyKind, MapNode, Obstacle, RunState, Vec, World } from '../shared/types';
 import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '../shared/rng';
 import type { CombatApi, DirectorModule } from './api';
-import { AFFIXES, AI, BOSS, BOSS_STATS, DOOR, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
-import { bossFor, clearRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
+import { AFFIXES, AI, BOSS, BOSS_STATS, CREW, DOOR, ELITE_PAIRS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
+import { CREWS, type Crew } from './crews';
+import { bossFor, clamp, clearRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
 /** A circle [x, y, r] in px from the middle of the arena. */
 type Stack = readonly [number, number, number];
@@ -103,24 +104,105 @@ function affixesFor(w: World): Affix[] {
   return shuffle(w, [...AFFIXES]).slice(0, n);
 }
 
+// ---------- Crews ----------
+
+/** For the crew table's own checks. */
+export { CAP as WAVE_CAP };
+
+/** Threat points of a crew. Elites it is led by come free, as a lone elite does. */
+const crewCost = (crew: Crew, elites: number): number =>
+  crew.posts.reduce((sum, p) => sum + ENEMY_STATS[p.kind].cost * ((p.n ?? 1) - (p.rank && p.rank <= elites ? 1 : 0)), 0);
+
+/**
+ * The crew this wave is, if it is one: never in the first act or a Hold room, and never the same one twice in a room.
+ * An elite room's elites always bring one, and so does every wave of a Debt after its first.
+ */
+function drawCrew(w: World, budget: number, elites: number): Crew | null {
+  const act = w.run.act;
+  if (act === 1 || plainDepth(w) < CREW.fromDepth || objectiveOf(w) === 'hold') return null;
+  const due = elites > 0 || (objectiveOf(w) === 'debt' && w.director.sent! > 0);
+  if (!due && !chance(w, CREW.chance[act - 1]!)) return null;
+  const open = CREWS.filter((c) => c.from <= w.depth && !w.director[`crew:${c.id}`] && crewCost(c, elites) <= budget);
+  if (!open.length) return null;
+  const crew = pick(w, open);
+  w.director[`crew:${crew.id}`] = (w.director[`crew:${crew.id}`] ?? 0) + 1;
+  return crew;
+}
+
+/** The heading from the player under which the crew's posts fit on the table with the least shuffling. */
+function muster(w: World, crew: Crew): number {
+  const p = w.player;
+  const m = 40;
+  const turn = range(w, 0, Math.PI * 2);
+  let best = turn;
+  let least = Infinity;
+  for (let i = 0; i < 12; i++) {
+    const axis = turn + (i / 12) * Math.PI * 2;
+    let off = 0;
+    for (const post of crew.posts) {
+      const x = p.x + Math.cos(axis + post.side) * post.far;
+      const y = p.y + Math.sin(axis + post.side) * post.far;
+      off += Math.hypot(Math.max(0, m - x, x - w.arena.w + m), Math.max(0, m - y, y - w.arena.h + m));
+      // The screen is wide and the cards lie along its foot: a post far above or below the player is hard to read.
+      off += Math.max(0, Math.abs(y - p.y) - CREW.reach);
+      if (w.obstacles.some((o) => !o.dead && Math.hypot(o.x - x, o.y - y) < o.r + m)) off += m;
+    }
+    if (off < least) {
+      least = off;
+      best = axis;
+    }
+  }
+  return best;
+}
+
+function spawnCrew(w: World, api: CombatApi, crew: Crew, elites: number): void {
+  const axis = muster(w, crew);
+  for (const post of crew.posts) {
+    const n = post.n ?? 1;
+    for (let i = 0; i < n && living(w) < WAVES.maxAlive; i++) {
+      const elite = i === 0 && !!post.rank && post.rank <= elites;
+      const a = axis + post.side;
+      const off = (i - (n - 1) / 2) * (post.gap ?? 0);
+      const at = spawnPoint(w, ENEMY_STATS[post.kind].r * (elite ? AI.elite.r : 1), {
+        x: w.player.x + Math.cos(a) * post.far - Math.sin(a) * off,
+        y: w.player.y + Math.sin(a) * post.far + Math.cos(a) * off,
+      }, CREW.jitter);
+      const affixes = elite ? [...pick(w, ELITE_PAIRS[post.kind]!)] : [];
+      api.spawnEnemy(w, post.kind, at.x, at.y, { elite, affixes, spawnT: AI.spawnT });
+    }
+  }
+}
+
 function spawnWave(w: World, api: CombatApi): void {
   w.wave++;
   const elite = w.kind === 'elite';
   const depth = plainDepth(w) + (w.marked ? DOOR.budgetShift : 0);
   const full = Math.min(WAVES.maxBudget, WAVES.budget + WAVES.budgetPerDepth * depth) * WAVES.actBudget[w.run.act - 1]!;
   let budget = (WAVES.opening[depth - 1]?.[1] ?? full) * (1 + SCALE.countPerStake * w.run.stake);
-  if (elite) budget *= WAVES.eliteBudget;
+  // The endless floors are hard enough on their own: their elite rooms stay as they were.
+  const endless = w.run.beyond?.mode === 'endless';
+  if (elite) budget *= WAVES.eliteBudget[endless ? 0 : w.run.act - 1]!;
   const objective = objectiveOf(w);
-  if (objective) budget *= OBJECTIVES[objective].budget;
+  if (objective) budget *= OBJECTIVES[objective].budget[w.run.act - 1]!;
   const before = living(w);
   // The second elite arrives with the second wave, deep enough into the run. A marked door sends one every time.
-  if (w.marked || w.run.laws.includes('company') || (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8)))) {
+  const elites = w.marked || w.run.laws.includes('company') || (elite && (w.wave === 1 || (w.wave === 2 && w.depth >= 8)));
+  // From act 2 an elite room's elites come at the head of a crew, two of them on the first wave of act 3.
+  const ranks = elite && elites && w.run.act > 1 && !endless ? (w.run.act === 3 && w.wave === 1 ? 2 : 1) : 0;
+  const crew = drawCrew(w, budget, ranks);
+  if (elites && !(crew && ranks)) {
     const kind = pick(w, ELITES.filter((k) => ENEMY_STATS[k].depth <= w.depth));
     spawnAdd(w, api, kind, ENEMY_STATS[kind].r * AI.elite.r, undefined, affixesFor(w));
   }
   let anchor: Vec | undefined;
   const turn = range(w, 0, Math.PI * 2);
-  compose(w, budget).slice(0, WAVES.maxAlive - living(w)).forEach((kind, i) => {
+  let rest: EnemyKind[];
+  if (crew) {
+    spawnCrew(w, api, crew, ranks);
+    const cap = (w.marked ? CREW.doorChips : CREW.chips)[w.run.act - 1]!;
+    rest = Array<EnemyKind>(Math.min(Math.floor(budget - crewCost(crew, ranks)), cap)).fill('chip');
+  } else rest = compose(w, budget);
+  rest.slice(0, WAVES.maxAlive - living(w)).forEach((kind, i) => {
     // Knots of four, each on its own side of the player.
     if (i % 4 === 0) {
       const a = turn + (i / 4) * 2.4;
@@ -230,8 +312,24 @@ function spawnMark(w: World, api: CombatApi): void {
   const p = spawnPoint(w, ENEMY_STATS.croupier.r * AI.elite.r, { x: w.arena.w - w.player.x, y: w.arena.h - w.player.y });
   const mark = api.spawnEnemy(w, 'croupier', p.x, p.y, { elite: true, hpScale: OBJECTIVES.hunt.hp, spawnT: AI.spawnT });
   mark.data.mark = 1;
-  mark.data.slips = OBJECTIVES.hunt.legs - 1;
+  mark.data.slips = w.director.slips = OBJECTIVES.hunt.legs - 1;
   w.director.mark = mark.id;
+}
+
+/** Each time the mark slips away, someone turns up between you and where it has gone. */
+function guardMark(w: World, api: CombatApi): void {
+  const mark = w.enemies.find((e) => e.id === w.director.mark && !e.dead);
+  if (!mark || !(mark.data.slips! < w.director.slips!)) return;
+  w.director.slips = mark.data.slips!;
+  const p = w.player;
+  const a = Math.atan2(mark.y - p.y, mark.x - p.x);
+  const out = clamp(Math.hypot(mark.x - p.x, mark.y - p.y) - 100, AI.spawnClear + 20, 420);
+  OBJECTIVES.hunt.guard[w.run.act - 1]!.forEach((kind, i) => {
+    if (living(w) >= WAVES.maxAlive) return;
+    const b = a + i * 0.5;
+    const at = spawnPoint(w, ENEMY_STATS[kind].r, { x: p.x + Math.cos(b) * out, y: p.y + Math.sin(b) * out }, CREW.jitter);
+    api.spawnEnemy(w, kind, at.x, at.y, { spawnT: AI.spawnT });
+  });
 }
 
 function objectiveRoom(w: World, api: CombatApi, dt: number): boolean {
@@ -250,6 +348,7 @@ function objectiveRoom(w: World, api: CombatApi, dt: number): boolean {
   }
   if (d.sent === 0) return false;
 
+  if (kind === 'hunt') guardMark(w, api);
   if (kind === 'debt') d.held! += dt;
   else if (kind === 'hold' && inHoldLight(w)) {
     d.held! += dt;
