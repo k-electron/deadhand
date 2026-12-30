@@ -36,6 +36,11 @@
 .deadhand .vice-strip li.r-uncommon { border-color: var(--red); }
 .deadhand .vice-strip li.r-rare { border-color: var(--gold); color: var(--gold); }
 .deadhand .vice-strip .icon { width: 18px; height: 18px; }
+/* A seventh shrinks them all into one row no wider than six: a second row runs a short screen's hand off the bottom. */
+.deadhand .vice-strip.tight { gap: 3px; max-width: calc(var(--strip) * 27px - 3px); }
+.deadhand .hud.coached .vice-strip.tight { max-width: calc(var(--strip) * 27px + 47px); }
+.deadhand .vice-strip.tight li { width: 24px; height: 24px; }
+.deadhand .vice-strip.tight .icon { width: 16px; height: 16px; }
 
 .deadhand .wave { display: flex; align-items: center; gap: 10px; padding: 6px 16px; background: var(--ink); border: 2px solid var(--bone-dim); border-radius: 3px; font-size: 20px; }
 .deadhand .wave > span:not(.cut) { font-size: 11px; font-weight: 900; letter-spacing: .24em; text-transform: uppercase; }

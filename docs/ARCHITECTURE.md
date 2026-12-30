@@ -43,7 +43,7 @@ canGoUpstairs(run); openStairs(run); climb(run, 'upstairs' | 'endless'); chooseL
 rollRewards(run, node): { gold: number; choices: Offer[] }   // 3 choices, none after a boss-less treasure edge case
 applyOffer(run, offer): { ok: boolean; reason?: string }     // reason when vice slots are full, etc.
 describeOffer(run, offer): { title: string; text: string; icon: string; rarity?: Rarity }
-rollShop(run): ShopState; buy(run, shop, i); buyRemoval(run, shop); rerollShop(run, shop); sellVice(run, i); sellPrice(run, i)
+rollShop(run): ShopState; buy(run, shop, i); buyRemoval(run, shop); rerollShop(run, shop); sellVice(run, i); moveVice(run, i, by); sellPrice(run, i)
 restOptions(run): EventChoice[]; rest(run, i): EventOutcome
 rollEvent(run): EventView; chooseEvent(run, ev, i): EventOutcome
 resolvePick(run, pick, cardId): void          // one card at a time

@@ -402,7 +402,9 @@
 /* With something to sell under each, every slot is the same width, so the gaps are too. */
 .deadhand .vicebar:has(.sell), .deadhand .receipt .vicebar { display: grid; grid-template-columns: repeat(var(--all), 74px); justify-items: center; align-items: start; }
 .deadhand .vicebar:has(.sell) .slot:not(.empty) { width: 100%; }
-.deadhand .receipt .vicebar { grid-template-columns: repeat(var(--all), 48px); justify-content: center; }
+.deadhand .receipt .vicebar { grid-template-columns: repeat(var(--all), minmax(0, 48px)); justify-content: center; }
+/* Seven are a squeeze beside the figures: they give up a little width before they push the screen sideways. */
+.deadhand .receipt .vicebar .vice { width: 100%; }
 /* One row across the shop, not a huddle on the left. */
 .deadhand.touch .shop-vices .vicebar:has(.sell) { grid-template-columns: repeat(var(--all), minmax(0, 1fr)); gap: 6px; }
 @media (max-width: 359px) { .deadhand.touch .shop-vices .vicebar:has(.sell) { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); } }
@@ -483,6 +485,8 @@
 .deadhand .choice > span { font-size: 15px; }
 .deadhand .choice em { font-size: 13px; font-weight: 700; color: var(--red-hi); }
 .deadhand .choice[aria-disabled] { background: var(--ink-2); color: var(--bone-dim); border-color: var(--ink-3); box-shadow: none; cursor: not-allowed; }
+/* A rest room's four, from act 2, go two by two where there is the width: in one column they run off a short screen. */
+@media (min-width: 600px) { .deadhand .screen-rest .choices:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } }
 .deadhand .outcome { display: flex; flex-direction: column; align-items: center; gap: 20px; }
 .deadhand .outcome p { padding: 14px 24px; border-block: 3px double var(--gold); font-size: 18px; font-weight: 650; }
 
@@ -821,6 +825,18 @@
 .deadhand .sheet .intro { background: var(--bone-2); color: var(--ink); margin-inline: auto; font-size: 12px; }
 .deadhand .dossier .door-line { margin: 0; font-size: 12px; font-weight: 700; line-height: 1.35; }
 .deadhand .ace-missed { align-self: center; margin: 0 auto; padding: 3px 10px; border-left: 4px solid var(--red); background: var(--ink-2); color: var(--bone); font-size: 13px; font-weight: 700; }
+.deadhand .tip .press { margin-top: 4px; font-weight: 800; }
+/* The vice being moved, among the others in the order they work. */
+.deadhand .vice-order { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.deadhand .vice-order li { display: grid; justify-items: center; gap: 2px; width: 40px; padding: 5px 0 1px; border: 2px solid var(--ink-3); border-radius: 3px; }
+.deadhand .vice-order li.r-uncommon { color: var(--red-deep); }
+.deadhand .vice-order li.r-rare { background: var(--gold); }
+.deadhand .vice-order li.this { border-color: var(--ink); box-shadow: 0 0 0 3px var(--red-deep); }
+.deadhand .vice-order .icon { width: 24px; height: 24px; }
+.deadhand .vice-order b { height: 16px; color: var(--ink); font-size: 16px; font-weight: 900; line-height: 1; }
+.deadhand .modal.vice-sheet .why { font-size: 13px; font-weight: 700; }
+.deadhand .vice-sheet .place { font-size: 12px; color: var(--mute); }
+.deadhand .vice-move { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .deadhand .stakes .intro, .deadhand .loadout .intro { margin-inline: 0; align-self: flex-start; }
 .deadhand .pick-lead { margin-bottom: 6px; font-size: 13px; color: var(--bone-dim); }
 .deadhand .note.more { text-align: center; }

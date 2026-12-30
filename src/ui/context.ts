@@ -14,6 +14,7 @@ export type Overlay =
   | { id: 'transfer' }
   | { id: 'codex'; view: CodexView }
   | { id: 'door'; node: number }
+  | { id: 'vice'; vice: string }
   | { id: 'confirm'; title: string; text: string; yes: string; onYes(): void };
 
 export interface Ui {

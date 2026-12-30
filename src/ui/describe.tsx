@@ -40,7 +40,8 @@ const point = (next: Open): void => {
   deeper.value = [];
   pointed.value = next;
 };
-const shut = (): void => {
+/** Puts away any note, as when a press opens a sheet of its own instead. */
+export const shut = (): void => {
   stay();
   pointed.value = null;
   focused.value = null;

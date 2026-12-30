@@ -195,6 +195,7 @@ const game: GameController = {
   },
   buyRemoval() { note('buyRemoval'); pick.value = { action: 'remove', count: 1 }; },
   sellVice(i) { runApi.sellVice(run.value!, i); rev.value++; },
+  moveVice(i, by) { if (runApi.moveVice(run.value!, i, by)) rev.value++; },
   restChoice(i) {
     const s = screen.value;
     if (s.id !== 'rest') return;

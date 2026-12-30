@@ -143,7 +143,7 @@ function ViceStrip() {
   });
 
   return (
-    <ul class="vice-strip" ref={ref} aria-label="Your vices" style={{ '--strip': columns(vices.length, 6) }}>
+    <ul class={vices.length > 6 ? 'vice-strip tight' : 'vice-strip'} ref={ref} aria-label="Your vices" style={{ '--strip': columns(vices.length, 7) }}>
       {vices.map((v) => {
         const def = viceById(v.id);
         if (!def) return null;

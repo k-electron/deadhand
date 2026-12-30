@@ -32,9 +32,9 @@ Protect this in every decision.
 | Flush | 46 x6 (+18,+2) | 60% | Expanding nova around you, clears bullets |
 | Full House | 54 x7 (+22,+2) | 12%, 27 shots | Drops a House turret for 8s |
 | Four of a Kind | 70 x10 (+26,+3) | 50%, 4 | Four meteors on the target area |
-| Straight Flush | 120 x14 (+36,+4) | 35%, 2 passes | Sweeping beam for 2.5s |
-| Royal Flush | 160 x20 (+45,+5) | 70% | Everything on screen is hit, bullets wiped |
-| Five of a Kind | 150 x20 (+40,+4) | 80% burst, and 8 pulls | Black hole that drags enemies in, then bursts |
+| Straight Flush | 120 x14 (+36,+4) | 75%, 2 passes | Sweeping beam for 2.5s |
+| Royal Flush | 160 x20 (+45,+5) | 125% | Everything on screen is hit, bullets wiped |
+| Five of a Kind | 150 x20 (+40,+4) | 100% burst, and 8 pulls | Black hole that drags enemies in, then bursts |
 
 The shares live in `HAND_SPECS`; `tests/preview.test.ts` holds every hand to the number shown.
 
@@ -100,9 +100,10 @@ server. Stake 0, nothing bought, ends at the House. The best result of each week
 one column at a time and never cross, so most rooms offer two or three ways on; the kinds are dealt so that those
 usually differ. Elites sit on the third and fifth rows and are never the only way forward.
 After a fight: gold plus choose 1 of 3 (vice / trick / card, weighted). Elites always give a vice. 20-30 minutes a run.
-- **Vices** (relics, max 6 slots; sell in shops): the build-defining part. 54, some locked behind contracts, plenty that change *how* you play.
+- **Vices** (relics, max 6 slots, 7 once the act 2 boss is beaten; sell in shops): the build-defining part. 54, some locked behind contracts, plenty that change *how* you play.
+  They work left to right, so an addition to the mult counts for more before a multiplication; outside a fight each can be moved earlier or later.
 - **Tricks**: level up one hand type.
-- **Shop**: vices, tricks, foiled cards, card removal, healing, reroll. **Rest**: heal 2 or remove/duplicate/foil a card.
+- **Shop**: vices, tricks, foiled cards, card removal, healing, reroll. **Rest**: pick one of heal 2, remove a card, foil one or, from act 2, copy one (foil and all).
 - **Characters**: Gunslinger (balanced), Card Counter (short deck: no 2-5, fewer hp), Widow (all hearts and spades),
   Cheat (starts with Wild cards, one fewer discard), and two who change the rules:
   - **Undertaker:** the deck barely deals (1 card per 1.6s). Kills draw a card; elites and bosses pay one for each

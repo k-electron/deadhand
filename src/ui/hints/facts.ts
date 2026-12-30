@@ -29,7 +29,7 @@ let last: Hand = { key: '', type: 'high', at: [] };
 /** The strongest hand held, as positions. Worked out again only when the cards change. */
 function strongest(w: World): Hand {
   const cards = w.hand.cards;
-  const key = `${w.run.seed}|${w.run.vices.length}|${w.rule?.id ?? ''}|${cards.map((c) => `${c.id}.${c.foil ?? ''}`).join()}`;
+  const key = `${w.run.seed}|${w.run.vices.map((v) => v.id).join()}|${w.rule?.id ?? ''}|${cards.map((c) => `${c.id}.${c.foil ?? ''}`).join()}`;
   if (key === last.key) return last;
   const ids = bestHand(cards, w.run, w);
   const picked: Card[] = cards.filter((c) => ids.includes(c.id));

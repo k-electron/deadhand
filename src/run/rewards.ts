@@ -9,6 +9,9 @@ import { playerStats } from './stats';
 import { deckOf } from './decks';
 import { VICES, viceById } from './vices';
 
+/** The vice slots a run has from the moment the act 2 boss is beaten: one more than it starts with. */
+export const LATE_SLOTS = 7;
+
 export const FOILS: readonly Foil[] = ['gilded', 'loaded', 'lead', 'wild', 'glass', 'ghost'];
 
 /** The foils this run may roll. */
@@ -130,6 +133,8 @@ function rollSlot(run: RunState, slot: Slot, weights: RarityWeights, taken: Set<
 
 /** Rolls the spoils of a room. The gold is returned, not added: the caller pays it out. */
 export function rollRewards(run: RunState, node: MapNode): { gold: number; choices: Offer[] } {
+  // The act 2 boss also pays a seventh vice slot, before the choices are rolled, so one of them can go straight in.
+  if (node.kind === 'boss' && run.act === 2 && !run.beyond) run.viceSlots = Math.max(run.viceSlots, LATE_SLOTS);
   let base: number;
   let slots: Slot[];
   let weights = viceWeights(run, 'normal');

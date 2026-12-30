@@ -34,9 +34,9 @@ export const HAND_SPECS: Record<HandType, HandSpec> = {
   flush: { name: 'Flush', chips: 46, mult: 6, levelChips: 18, levelMult: 2, share: 0.6, hits: 1, unit: 'blast', attack: 'An expanding nova that clears bullets.' },
   fullHouse: { name: 'Full House', chips: 54, mult: 7, levelChips: 22, levelMult: 2, share: 0.12, hits: TURRET_SHOTS, unit: 'shots', attack: 'Drops a House turret for 8 seconds.' },
   four: { name: 'Four of a Kind', chips: 70, mult: 10, levelChips: 26, levelMult: 3, share: 0.5, hits: A.four.count, unit: 'meteors', attack: 'Four meteors on the target area.' },
-  straightFlush: { name: 'Straight Flush', chips: 120, mult: 14, levelChips: 36, levelMult: 4, share: 0.35, hits: SWEEPS, unit: 'passes', attack: 'A sweeping beam for 2.5 seconds.' },
-  royal: { name: 'Royal Flush', chips: 160, mult: 20, levelChips: 45, levelMult: 5, share: 0.7, hits: 1, unit: 'strike', attack: 'Everything on screen is hit and bullets are wiped.' },
-  five: { name: 'Five of a Kind', chips: 150, mult: 20, levelChips: 40, levelMult: 4, share: 0.8, hits: 1, unit: 'burst', attack: 'A black hole that drags enemies in, then bursts.' },
+  straightFlush: { name: 'Straight Flush', chips: 120, mult: 14, levelChips: 36, levelMult: 4, share: 0.75, hits: SWEEPS, unit: 'passes', attack: 'A sweeping beam for 2.5 seconds.' },
+  royal: { name: 'Royal Flush', chips: 160, mult: 20, levelChips: 45, levelMult: 5, share: 1.25, hits: 1, unit: 'strike', attack: 'Everything on screen is hit and bullets are wiped.' },
+  five: { name: 'Five of a Kind', chips: 150, mult: 20, levelChips: 40, levelMult: 4, share: 1, hits: 1, unit: 'burst', attack: 'A black hole that drags enemies in, then bursts.' },
 };
 
 /** What one projectile or blow deals. Rounded here, once, so the number shown is the number that lands. */

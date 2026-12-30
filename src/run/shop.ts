@@ -98,3 +98,13 @@ export function sellVice(run: RunState, i: number): void {
   run.gold += sellPrice(run, i);
   run.vices.splice(i, 1);
 }
+
+/** Moves a vice one place earlier or later. The object goes whole, so its counter goes with it. */
+export function moveVice(run: RunState, i: number, by: -1 | 1): boolean {
+  const a = run.vices[i];
+  const b = run.vices[i + by];
+  if (!a || !b) return false;
+  run.vices[i] = b;
+  run.vices[i + by] = a;
+  return true;
+}

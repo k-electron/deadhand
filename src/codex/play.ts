@@ -199,7 +199,7 @@ const HANDS_TEXT: HandText[] = [
   { id: 'four-of-a-kind', type: 'four', does: `${A.four.count} big rocks fall where you aim.` },
   { id: 'straight-flush', type: 'straightFlush', does: `A beam that turns ${SWEEPS} full circles around you.`, hidden: true },
   { id: 'royal-flush', type: 'royal', does: 'Hits every enemy at once and destroys their shots.', hidden: true },
-  { id: 'five-of-a-kind', type: 'five', does: `A black hole pulls enemies in, hurts them ${HOLE_BITES} times, then explodes.`, more: 'Only possible with repeated or Wild cards in your deck.' },
+  { id: 'five-of-a-kind', type: 'five', does: `A black hole pulls enemies in, hurts them ${HOLE_BITES} times, then explodes.`, more: 'It needs five cards of one rank. From act 2, a rest room can copy a card.' },
 ];
 
 const KINDS: Entry = {

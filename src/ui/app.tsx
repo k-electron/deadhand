@@ -13,7 +13,7 @@ import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
 import { AppButtons, InstallModal } from './install';
 import { useSystemBack } from './system-back';
 import { TransferModal } from './transfer';
-import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal } from './screens/overlays';
+import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal, ViceModal } from './screens/overlays';
 import { Board } from './screens/board';
 import { Parlour } from './screens/parlour';
 import { Bar, Gunsmith } from './screens/upstairs';
@@ -221,6 +221,7 @@ function OverlayView({ overlay }: { overlay: Overlay }) {
     case 'transfer': return <TransferModal />;
     case 'codex': return <Codex view={overlay.view} />;
     case 'door': return <DoorModal node={overlay.node} />;
+    case 'vice': return <ViceModal vice={overlay.vice} />;
   }
 }
 

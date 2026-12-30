@@ -528,6 +528,9 @@ async function toasts() {
   return [...new Set(out)];
 }
 
+/** Seven, as after the act 2 boss, with an addition and a multiplication among them so their order can be changed. */
+const FULL_HOUSE_OF_VICES = ['cold_sweat', 'burn_evidence', 'gravedigger', 'nine_fingers', 'body_count', 'heart_on_back', 'borrowed_time'].map((id) => ({ id, n: 12 }));
+
 /** Each entry puts the game on a screen; `press` then clicks buttons by their text, for the layers over it. */
 function scenes(fresh, touch) {
   const run = (patch = {}) => `d.startRun({ character: 'gunslinger', stake: 0, seed: 'layout' }); const r = d.run.value; ${fresh ? '' : `
@@ -535,7 +538,7 @@ function scenes(fresh, touch) {
     for (const [i, foil] of ['gilded', 'loaded', 'lead', 'wild', 'glass', 'ghost'].entries()) {
       for (const rank of [14, 10, 12]) { const c = r.deck.find((x) => x.rank === rank && !x.foil); if (c) c.foil = foil; }
     }
-    r.vices = ${JSON.stringify(['cold_sweat', 'burn_evidence', 'gravedigger', 'nine_fingers', 'body_count', 'heart_on_back'].map((id) => ({ id, n: 12 })))};`} ${JSON.stringify(patch) === '{}' ? '' : `Object.assign(r, ${JSON.stringify(patch)});`}`;
+    r.viceSlots = 7; r.vices = ${JSON.stringify(FULL_HOUSE_OF_VICES)};`} ${JSON.stringify(patch) === '{}' ? '' : `Object.assign(r, ${JSON.stringify(patch)});`}`;
   const enter = (kind) => `${run()} const first = r.map.nodes.filter((n) => n.row === 0); first.forEach((n) => { n.kind = '${kind}'; }); d.chooseNode(first[0].id);`;
   const to = (screen) => `d.goto('${screen}');`;
   const end = (won, extra) => `${run()} r.stats.bestHit = 123456; r.stats.handCounts = { high: 89, straightFlush: 3 }; r.stats.goldEarned = 66300; r.stats.worldTime = 1390;
@@ -581,11 +584,18 @@ function scenes(fresh, touch) {
     ['confirm', run(), ['Menu', 'Abandon']],
     ['reward', reward('r.vices.length = 2;')],
     ['reward-full', reward(''), ['Cutthroat']],
+    // The act 2 boss's reward, with the line about the seventh slot.
+    ['reward-slot', reward("r.act = 2; r.map.act = 2; r.nodeId = r.map.nodes.find((n) => n.kind === 'boss').id; r.vices.length = 6;")],
+    // A vice opened to be moved, from the map and from the stall.
+    ['vice', run(), ['Borrowed Time']],
+    ['vice-shop', enter('shop'), ['Body Count']],
     // The fullest a stall gets: eight tickets, and then one sold and the rest too dear.
     ['shop', `${enter('shop')} const s = d.screen.value.shop; while (s.items.length < 8) s.items.splice(3, 0, { offer: { kind: 'trick', hand: 'pair' }, price: 35, sold: false });`],
     ['shop-short', `${enter('shop')} const s = d.screen.value.shop; r.gold = 12; s.items[1].sold = true;`],
     ['pick', `${enter('shop')} d.buyRemoval();`],
     ['rest', enter('rest')],
+    // From act 2 there is a fourth choice.
+    ['rest-late', `${enter('rest').replace('const first', 'r.act = 2; r.map.act = 2; r.hp = 3; const first')}`],
     ['event', enter('event')],
     ['victory', end(true, {
       stairs: true, unlocked: ['Stake 8 for The Undertaker', 'The Card Counter'], done: CONTRACT_IDS.slice(0, 5),
@@ -656,7 +666,7 @@ function hudBoxes() {
   return [...new Set(out)];
 }
 
-/** A boss up, with the fullest HUD there is: four figures of gold, eight hearts, six vices. */
+/** A boss up, with the fullest HUD there is: four figures of gold, eight hearts, seven vices. */
 async function bossSweep(browser, [width, height], touch, fresh, problems) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce' });
   await context.addInitScript((meta) => {
@@ -680,11 +690,11 @@ async function bossSweep(browser, [width, height], touch, fresh, problems) {
       const d = window.deadhand;
       d.startRun({ character, stake: 0, seed: 'layout' });
       const r = d.run.value;
-      Object.assign(r, { gold: 9999, hp: 8, maxHp: 8, viceSlots: 6, vices });
+      Object.assign(r, { gold: 9999, hp: 8, maxHp: 8, viceSlots: 7, vices });
       const first = r.map.nodes.filter((n) => n.row === 0);
       for (const n of first) n.kind = 'boss';
       d.chooseNode(first[0].id);
-    }, { character: fresh ? 'gunslinger' : 'heiress', vices: ['cold_sweat', 'burn_evidence', 'gravedigger', 'nine_fingers', 'body_count', 'heart_on_back'].map((id) => ({ id, n: 12 })) });
+    }, { character: fresh ? 'gunslinger' : 'heiress', vices: FULL_HOUSE_OF_VICES });
     await page.waitForSelector('.hud .boss');
     // A card picked, so the line that adds the hand up is there too.
     await page.keyboard.press('1');
@@ -786,6 +796,8 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
           if (!hit) throw new Error(`no button "${label}"`);
           window.__press = hit;
         }, label);
+        // A screen just arrived at ignores presses for a moment, and may not yet be marked as doing so.
+        await page.waitForTimeout(500);
         await page.waitForFunction(() => !document.querySelector('.deadhand.guarding'));
         await page.evaluate(() => window.__press.click());
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));

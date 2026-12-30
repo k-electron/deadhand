@@ -580,6 +580,12 @@ export function createController(deps: {
       if (s.id === 'reward' || s.id === 'shop') screen.value = { ...s, message: undefined };
       persist();
     },
+    moveVice(i, by) {
+      const r = held();
+      if (!r || world || !runApi.moveVice(r, i, by)) return;
+      audio.ui('click');
+      persist();
+    },
     restChoice(i) {
       const s = screen.value;
       const r = held();

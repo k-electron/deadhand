@@ -3,7 +3,7 @@ import { DRINKS, ROOMS } from '../run/bar';
 import { CHARACTERS } from '../run/characters';
 import { EXTRA_DECKS, SIDEGRADES } from '../run/decks';
 import { LEVEL_XP, SIDEGRADE_LEVEL } from '../run/mastery';
-import { REST_HEAL } from '../run/rest';
+import { COPY_FROM_ACT, REST_HEAL } from '../run/rest';
 import { ACES, BOSS_BREATHER, VICE_SLOTS } from '../run/run';
 import { REROLL } from '../run/shop';
 import { SIDEARMS } from '../run/sidearms';
@@ -24,7 +24,7 @@ const UPGRADES: Entry[] = [
   {
     id: 'vice', name: 'Vice', group: 'vices', known: 'start', words: ['vice', 'vices'],
     short: 'A useful power you keep until the run ends. It works by itself.',
-    long: `In this game a vice is a good thing. You win vices as rewards or buy them in shops, and you can hold ${VICE_SLOTS}. You can sell one for half its price in a shop, or when a reward comes and all your places are full.`,
+    long: `In this game a vice is a good thing. You win vices as rewards or buy them in shops, and you can hold ${VICE_SLOTS}. Beating the act 2 [boss] makes room for one more. You can sell one for half its price in a shop, or when a reward comes and all your places are full.`,
     see: ['rarity'],
   },
   {
@@ -97,7 +97,10 @@ const MAP: Entry[] = [
   },
   {
     id: 'rest', name: 'Rest room (candle)', group: 'map', known: 'start',
-    short: (c) => `A candle room. Pick one: heal ${rest(c)} health, remove a card, or add a foil band.`,
+    short: (c) => (act(c) >= COPY_FROM_ACT
+      ? `A candle room. Pick one: heal ${rest(c)} health, or remove, copy or foil a card.`
+      : `A candle room. Pick one: heal ${rest(c)} health, remove a card, or add a foil band.`),
+    long: `From act ${COPY_FROM_ACT} you can copy a card instead: a second one, foil and all, goes into your deck.`,
     see: ['remove-card', 'foil'],
   },
   {

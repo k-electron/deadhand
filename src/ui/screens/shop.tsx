@@ -77,7 +77,7 @@ export function Shop({ screen }: { screen: Extract<ScreenState, { id: 'shop' }> 
       </div>
       <section class="shop-vices">
         <h2><Say text="Your [vice|vices]" /> {run.vices.length}/{run.viceSlots}</h2>
-        <ViceBar run={run} onSell={(i) => game.sellVice(i)} />
+        <ViceBar run={run} onSell={(i) => game.sellVice(i)} movable />
       </section>
     </Screen>
   );

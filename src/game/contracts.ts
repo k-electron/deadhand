@@ -117,6 +117,8 @@ export interface GameController {
   reroll(): void;
   buyRemoval(): void;
   sellVice(index: number): void;
+  /** Moves a vice one place earlier or later in the order they work in. Outside a fight only. */
+  moveVice(index: number, by: -1 | 1): void;
   restChoice(index: number): void;
   eventChoice(index: number): void;
   pickCard(cardId: number): void;

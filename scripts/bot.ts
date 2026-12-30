@@ -28,7 +28,7 @@ import * as enemyConfig from '../src/sim/enemyConfig';
 import { bestHand, HAND_ORDER, scoreHand } from '../src/sim/hands';
 import * as runApi from '../src/run/run';
 import { loadMeta } from '../src/run/save';
-import { viceById } from '../src/run/vices';
+import { TIMES_MULT, viceById } from '../src/run/vices';
 
 const { AI, BOSS, tempo } = enemyConfig;
 
@@ -776,6 +776,13 @@ function offerValue(run: RunState, o: Offer, policy: Policy): number {
   }
 }
 
+/** Which card to have twice: a foiled one first, then the rank there is most of, towards Five of a Kind. */
+function toCopy(run: RunState, sorted: readonly Card[]): Card | undefined {
+  const copies = (c: Card): number => run.deck.filter((o) => o.rank === c.rank).length;
+  const foiled = (c: Card): number => (c.foil && c.foil !== 'gilded' ? 1 : 0);
+  return [...sorted].sort((a, b) => foiled(b) - foiled(a) || copies(b) - copies(a) || b.rank - a.rank)[0];
+}
+
 /** Expert only: trade a weak vice for a clearly better one. */
 function makeRoom(run: RunState, offer: Offer, policy: Policy): boolean {
   if (policy !== 'expert' || offer.kind !== 'vice' || run.vices.length < run.viceSlots) return false;
@@ -927,10 +934,11 @@ function playRun(seed: string, job: Job, out: Out): void {
   const run = runApi.newRun({ character: job.character, stake: job.stake, seed, daily: false, meta, week: job.week });
   const { policy } = job;
   const fights = [0, 0, 0];
+  const sharp = policy === 'smart' || policy === 'expert';
   const settlePick = (o: { pick?: { action: 'remove' | 'duplicate' | 'foil'; count: number } }): void => {
     for (let i = 0; o.pick && i < o.pick.count; i++) {
       const sorted = [...run.deck].sort((a, b) => a.rank - b.rank);
-      const card = o.pick.action === 'remove' ? sorted[0] : o.pick.action === 'foil' ? sorted.reverse().find((c) => !c.foil) : sorted[sorted.length - 1];
+      const card = o.pick.action === 'remove' ? sorted[0] : o.pick.action === 'foil' ? sorted.reverse().find((c) => !c.foil) : toCopy(run, sorted);
       if (card) runApi.resolvePick(run, o.pick, card.id);
     }
   };
@@ -955,6 +963,8 @@ function playRun(seed: string, job: Job, out: Out): void {
     if (law) runApi.chooseLaw(run, law.id);
   };
   for (;;) {
+    // A player who knows left from right puts the additions first. Stable, so counters stay with their vices.
+    if (sharp) run.vices.sort((a, b) => Number(TIMES_MULT.has(a.id)) - Number(TIMES_MULT.has(b.id)));
     const open = opens(run, policy, doors, whim);
     const node = runApi.enterNode(run, whim ? pick(whim, runApi.reachable(run)) : chooseNode(run, open).id, open);
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
@@ -982,7 +992,9 @@ function playRun(seed: string, job: Job, out: Out): void {
         for (let i = 0; i < shop.items.length; i++) if (chance(whim, 0.4)) runApi.buy(run, shop, i);
       } else if (visitShop(run, policy)) settlePick({ pick: { action: 'remove', count: 1 } });
     } else if (node.kind === 'rest') {
-      settlePick(runApi.rest(run, run.hp <= run.maxHp - 2 ? 0 : 2));
+      // Healthy, and with a foiled card worth having twice: copy it rather than add a foil.
+      const copy = sharp && runApi.restOptions(run).length > 3 && run.deck.some((c) => c.foil && c.foil !== 'gilded');
+      settlePick(runApi.rest(run, run.hp <= run.maxHp - 2 ? 0 : copy ? 3 : 2));
     } else {
       const ev = runApi.rollEvent(run);
       let i = whim ? int(whim, 0, ev.choices.length - 1) : eventChoice(run, ev.id);

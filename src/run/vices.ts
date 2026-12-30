@@ -1,7 +1,7 @@
 // Vices: the relics that make a build. Data first: add an entry to VICES and it is live everywhere.
 // Score hooks run for previews too, so they only read. Per-room memory lives in WeakMaps keyed by
 // the World (it dies with the room); `self.n` is the one counter that is saved with the run.
-import type { Card, HandScore, Rank, Suit, World } from '../shared/types';
+import type { Card, HandScore, Rank, RunState, Suit, World } from '../shared/types';
 import type { Rarity, ScoreCtx, ViceDef, ViceHooks } from '../sim/api';
 import { TUNING } from '../sim/config';
 
@@ -86,17 +86,26 @@ const COMMON: Vice[] = [
   vice('gravedigger', 'The Gravedigger', 'common', 'S', 'Each [scoring] [spades|Spade] gives +4 [mult].', {
     score(c) { c.mult += 4 * suited(c, 'S'); },
   }),
-  vice('sweetheart', 'Sweetheart Deal', 'common', 'H', 'Each [scoring] [hearts|Heart] gives +30 [chips].', {
-    score(c) { c.chips += 30 * suited(c, 'H'); },
+  vice('sweetheart', 'Sweetheart Deal', 'common', 'H',
+    'Each [scoring] Heart gives +30 [chips]. If one does: +1 [mult] for each heart of health you have.', {
+    score(c) {
+      const n = suited(c, 'H');
+      c.chips += 30 * n;
+      if (n && c.world) c.mult += c.world.player.hp;
+    },
   }),
-  vice('pawned_ring', 'Pawned Ring', 'common', 'D', 'Each [scoring] [diamonds|Diamond] gives +20 [chips] and +1 gold.', {
-    score(c) { const n = suited(c, 'D'); c.chips += 20 * n; c.gold += n; },
+  vice('pawned_ring', 'Pawned Ring', 'common', 'D',
+    'Each [scoring] [diamonds|Diamond] gives +20 [chips] and +1 gold. Each one you score adds 1 chip to that for good, up to +80. Now +{n}.', {
+    score(c, self) { const n = suited(c, 'D'); c.chips += (20 + self.n) * n; c.gold += n; },
+    handPlayed(_w, _api, score, self) {
+      self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D')).length);
+    },
   }),
   vice('nightstick', 'Nightstick', 'common', 'C', 'Each [scoring] [clubs|Club] gives +4 [mult].', {
     score(c) { c.mult += 4 * suited(c, 'C'); },
   }),
-  vice('court_bribe', 'Court Bribe', 'common', 'crown', 'Each [scoring] Jack, Queen or King gives +30 [chips].', {
-    score(c) { c.chips += 30 * ranked(c, 11, 13); },
+  vice('court_bribe', 'Court Bribe', 'common', 'crown', 'Each [scoring] Jack, Queen or King gives +30 [chips], times the [act] number.', {
+    score(c) { c.chips += 30 * (c.world?.run.act ?? 1) * ranked(c, 11, 13); },
   }),
   vice('boot_ace', 'Ace in the Boot', 'common', 'boot', 'If an Ace [scoring|scores]: +40 [chips] and +6 [mult].', {
     score(c) { if (ranked(c, 14, 14) > 0) { c.chips += 40; c.mult += 6; } },
@@ -218,9 +227,9 @@ const STYLE: Vice[] = [
   vice('fat_wallet', 'Fat Wallet', 'uncommon', 'coin', '+1 [mult] for every 10 [gold] you have, up to +25.', {
     score(c) { if (c.world) c.mult += Math.min(25, Math.floor((c.world.run.gold + c.world.goldEarned) / 10)); },
   }),
-  vice('body_count', 'Body Count', 'uncommon', 'skull', 'Permanently +1 [mult] for every 8 enemies killed. Kills so far: {n}.', {
+  vice('body_count', 'Body Count', 'uncommon', 'skull', 'Permanently +1 [mult] for every 8 enemies killed, up to +40. Kills so far: {n}.', {
     kill(_w, _api, _e, self) { self.n += 1; },
-    score(c, self) { c.mult += Math.floor(self.n / 8); },
+    score(c, self) { c.mult += Math.min(40, Math.floor(self.n / 8)); },
   }),
   vice('broken_record', 'Broken Record', 'uncommon', 'record', 'Play the same hand type as your last one this room: x1.8 [mult].', {
     roomStart(_w, _api, self) { self.n = 0; },
@@ -375,6 +384,30 @@ const RARE: Vice[] = [
 ];
 
 export const VICES: Vice[] = [...COMMON, ...STYLE, ...RARE];
+
+// ---------- Order ----------
+
+// Vices work left to right, so an addition to the mult counts for more before a multiplication than after it.
+// tests/late-build.test.ts holds these two lists to what the hooks do.
+
+/** Vices that add to the mult. */
+export const ADDS_MULT: ReadonlySet<string> = new Set([
+  'knuckles', 'sawed_off', 'razor', 'rotgut', 'gravedigger', 'nightstick', 'boot_ace', 'small_fry', 'short_stack', 'hot_feet',
+  'long_con', 'cold_sweat', 'sunk_cost', 'slow_burn', 'deep_pockets', 'fat_wallet', 'body_count', 'variety_act', 'last_call',
+  'transfusion', 'skeleton_key', 'needle', 'sweetheart',
+]);
+/** Vices that multiply it. Last Call does too, when the card it is paid by is Glass. */
+export const TIMES_MULT: ReadonlySet<string> = new Set([
+  'poker_face', 'close_talker', 'cornered_rat', 'grudge', 'broken_record', 'hot_streak', 'stopped_watch', 'borrowed_time',
+  'empty_chair', 'death_mark', 'aces_eights',
+]);
+
+/** Whether moving a vice could ever change a score: one held adds to the mult and another multiplies it. */
+export function orderMatters(run: Pick<RunState, 'vices' | 'deck'>): boolean {
+  const glass = run.deck.some((c) => c.foil === 'glass');
+  const times = (id: string): boolean => TIMES_MULT.has(id) || (glass && id === 'last_call');
+  return run.vices.some((a) => ADDS_MULT.has(a.id) && run.vices.some((b) => b.id !== a.id && times(b.id)));
+}
 
 let byId: Map<string, Vice> | null = null;
 export function viceById(id: string): Vice | undefined {

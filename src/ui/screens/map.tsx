@@ -294,7 +294,7 @@ export function MapScreen() {
         {showVices && (
           <div class="dossier-vices">
             <h2><Say text="[vice|Vices]" /> {run.vices.length}/{run.viceSlots}</h2>
-            <ViceBar run={run} />
+            <ViceBar run={run} movable />
           </div>
         )}
         {/* What needs reading gives way and scrolls; what needs pressing never moves off the panel. */}

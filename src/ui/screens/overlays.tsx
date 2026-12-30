@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { plain } from '../../codex';
 import { foilName, foilText } from '../../run/rewards';
-import { viceById } from '../../run/vices';
+import { ADDS_MULT, TIMES_MULT, viceById } from '../../run/vices';
 import type { Card, CardPick, Settings, Suit } from '../../shared/types';
 import { CardFace, cardLabel } from '../card';
 import { CodexDoor } from '../codex/door';
@@ -106,6 +106,43 @@ export function DeckModal() {
           ? <li key={c.id} tabIndex={0} aria-label={cardLabel(c)} {...describes(aboutCard(c, false))}><CardFace card={c} /></li>
           : <li key={c.id} aria-label={cardLabel(c)} title={cardLabel(c)}><CardFace card={c} /></li>)}
       </Suits>
+    </Modal>
+  );
+}
+
+/** One vice up close, with its place among the others to change. Only opened where the order can matter. */
+export function ViceModal({ vice }: { vice: string }) {
+  const { game, close } = useUi();
+  void game.rev.value;
+  const run = game.run.value;
+  const at = run?.vices.findIndex((v) => v.id === vice) ?? -1;
+  const owned = run?.vices[at];
+  const def = owned && viceById(owned.id);
+  if (!run || !owned || !def) return null;
+  const last = run.vices.length - 1;
+  return (
+    <Modal title={def.name} onClose={close} class="list vice-sheet">
+      <p><Say text={viceText(owned)} /></p>
+      <ol class="vice-order" aria-label="Your vices, left to right">
+        {run.vices.map((v) => {
+          const d = viceById(v.id);
+          if (!d) return null;
+          // What it does to the mult is what its place matters for.
+          const sign = ADDS_MULT.has(v.id) ? '+' : TIMES_MULT.has(v.id) ? '×' : '';
+          return (
+            <li key={v.id} data-vice={v.id} class={`r-${d.rarity}${v.id === vice ? ' this' : ''}`} aria-current={v.id === vice || undefined} aria-label={d.name}>
+              <ViceIcon icon={d.icon} rarity={d.rarity} />
+              <b aria-hidden="true">{sign}</b>
+            </li>
+          );
+        })}
+      </ol>
+      <p class="why">Vices work from left to right. Additions before multipliers hit harder.</p>
+      <p class="place" role="status">Place {at + 1} of {last + 1}</p>
+      <div class="vice-move">
+        <Button off={at === 0} autofocus={at > 0} onClick={() => game.moveVice(at, -1)}>Earlier</Button>
+        <Button off={at === last} autofocus={at === 0} onClick={() => game.moveVice(at, 1)}>Later</Button>
+      </div>
     </Modal>
   );
 }
