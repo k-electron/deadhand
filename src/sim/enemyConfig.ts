@@ -17,8 +17,8 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   collector: { r: 16, hp: 34, speed: 90, cost: 4, depth: 10 },
   cooler: { r: 20, hp: 55, speed: 78, cost: 5, depth: 11 },
   // Act 3 only, marked doors included (see `capFor` in the director).
-  usher: { r: 17, hp: 55, speed: 70, cost: 1, depth: 15 },
-  pitboss: { r: 23, hp: 80, speed: 55, cost: 1, depth: 16 },
+  usher: { r: 17, hp: 55, speed: 70, cost: 4, depth: 15 },
+  pitboss: { r: 23, hp: 80, speed: 55, cost: 5, depth: 16 },
 };
 
 export const SCALE = {

@@ -99,4 +99,33 @@ export const CREWS: readonly Crew[] = [
       { kind: 'die', n: 2, gap: 200, side: 0, far: 340 },
     ],
   },
+  // The usher's light keeps the clock running while the lasers behind it line you up.
+  {
+    id: 'curtain-up', from: 15,
+    posts: [
+      { kind: 'usher', side: 0, far: 290 },
+      { kind: 'collector', side: -0.8, far: 430, rank: 1 },
+      { kind: 'collector', side: 0.8, far: 430 },
+      { kind: 'die', n: 4, gap: 120, side: 0, far: 380, rank: 2 },
+    ],
+  },
+  // The pit boss behind his doormen: vary what you throw until you get past them to him.
+  {
+    id: 'the-pit', from: 16,
+    posts: [
+      { kind: 'bouncer', n: 2, gap: 170, side: 0, far: 300, rank: 1 },
+      { kind: 'pitboss', side: 0, far: 440 },
+      { kind: 'croupier', n: 3, gap: 200, side: 0, far: 430, rank: 2 },
+    ],
+  },
+  // Both rules at once, with a shark to keep you moving. Late, and thin: the rules are the fight.
+  {
+    id: 'management', from: 17,
+    posts: [
+      { kind: 'usher', side: -0.5, far: 290 },
+      { kind: 'pitboss', side: 0.4, far: 430 },
+      { kind: 'shark', n: 2, gap: 200, side: 0, far: 350, rank: 1 },
+      { kind: 'die', n: 3, gap: 120, side: 0, far: 400, rank: 2 },
+    ],
+  },
 ];

@@ -122,7 +122,9 @@ function drawCrew(w: World, budget: number, elites: number): Crew | null {
   if (act === 1 || plainDepth(w) < CREW.fromDepth || objectiveOf(w) === 'hold') return null;
   const due = elites > 0 || (objectiveOf(w) === 'debt' && w.director.sent! > 0);
   if (!due && !chance(w, CREW.chance[act - 1]!)) return null;
-  const open = CREWS.filter((c) => c.from <= w.depth && !w.director[`crew:${c.id}`] && crewCost(c, elites) <= budget);
+  // `capFor` keeps to one Usher and one Pit Boss on the floor: a crew that brings a second waits.
+  const alone = (c: Crew): boolean => c.posts.every((p) => (p.kind !== 'usher' && p.kind !== 'pitboss') || capFor(w, p.kind) > 0);
+  const open = CREWS.filter((c) => c.from <= plainDepth(w) && alone(c) && !w.director[`crew:${c.id}`] && crewCost(c, elites) <= budget);
   if (!open.length) return null;
   const crew = pick(w, open);
   w.director[`crew:${crew.id}`] = (w.director[`crew:${crew.id}`] ?? 0) + 1;
