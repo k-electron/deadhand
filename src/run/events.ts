@@ -365,7 +365,9 @@ function eventFor(run: RunState): EventDef {
   const open = EVENTS.filter((e) => !run.locked.includes(`event:${e.id}`));
   const order = shuffle({ rng: hashSeed(`${run.seed}:events`) }, open);
   const seen = run.visited.filter((id) => run.map.nodes.find((n) => n.id === id)?.kind === 'event').length;
-  return order[((run.act - 1) * 4 + Math.max(0, seen - 1)) % order.length]!;
+  // Past the House the act stays at three, so the floor moves the order on.
+  const before = (run.act - 1) * 4 + (run.beyond ? 4 + run.beyond.floor : 0);
+  return order[(before + Math.max(0, seen - 1)) % order.length]!;
 }
 
 const viewOf = (def: EventDef, run: RunState): EventView => ({

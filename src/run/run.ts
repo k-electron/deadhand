@@ -55,7 +55,8 @@ export function newRun(o: {
   const side = sidegrade ? SIDEGRADES[character.id] : null;
   const deck = chosen.build();
   const { drink, grip } = shared ? { drink: null, grip: null } : served(o.meta);
-  const hp = character.hp - (stake >= 4 ? 1 : 0) + chosen.hp + (side?.hp ?? 0) + (drink?.hp ?? 0);
+  // Stake, side-grade and drink can together take more than a character has: one heart is the least anyone sits down with.
+  const hp = Math.max(1, character.hp - (stake >= 4 ? 1 : 0) + chosen.hp + (side?.hp ?? 0) + (drink?.hp ?? 0));
   const sidearm = SIDEARMS.find((g) => !table && g.id === o.sidearm && ownsSidearm(o.meta, g.id))?.id ?? 'peacemaker';
   const seed = table?.seed ?? o.seed;
   const run: RunState = {
@@ -211,18 +212,18 @@ function lossOf(run: RunState): Pick<RunRecord, 'how'> {
   return run.hp > 0 ? { how: 'walked' } : {};
 }
 
-/** Books a finished run into the meta progress. Abandoning before the first room pays nothing. */
+/** Books a finished run into the meta progress. Walking out before a fight is won pays nothing. */
 export function settle(run: RunState, meta: MetaState, won: boolean): Settlement {
   if (run.beyond) return settleBeyond(run, meta, won);
   const rooms = (run.act - 1) * run.map.rows + run.visited.length;
-  const earned = rooms === 0 ? 0 : 5 + 2 * rooms + 8 * (run.act - 1) + (won ? 40 : 0);
+  const sat = rooms > 0 && played(run);
+  const earned = sat ? 5 + 2 * rooms + 8 * (run.act - 1) + (won ? 40 : 0) : 0;
   const markers = Math.round(earned * (1 + 0.15 * run.stake));
   const unlocked: string[] = [];
 
   // Judged before the run joins the career totals, which the contracts add it to themselves.
   if (rooms > 0) judge({ meta, run, room: null, end: won ? 'won' : 'lost' });
 
-  const sat = rooms > 0 && played(run);
   const mastery = sat ? addMastery(meta, run.character, xpFor(run, won)) : null;
   if (rooms > 0) {
     meta.history = [{

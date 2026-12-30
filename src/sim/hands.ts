@@ -132,6 +132,21 @@ export function evaluate(cards: Card[], rules: HandRules = {}): { type: HandType
   return { type: 'high', scoring: [groups[0]![0]!] };
 }
 
+/** Whether a deck holds the cards for this kind of hand at all, under the run's rules. */
+export function deckCanMake(type: HandType, deck: Card[], rules: HandRules): boolean {
+  const size = rules.shortStraight ? 4 : 5;
+  const gap = rules.gapStraight ? 2 : 1;
+  const bySuit = (): Card[][] => SUITS.map((s) => deck.filter((c) => countsAs(c, s, rules)));
+  const suitedSize = Math.max(size, rules.shortFlush ? 4 : 5);
+  switch (type) {
+    case 'five': return deck.some((c) => deck.filter((o) => o.rank === c.rank).length >= 5);
+    case 'straight': return !!findRun(deck, size, gap);
+    case 'straightFlush': return bySuit().some((cards) => !!findRun(cards, suitedSize, gap));
+    case 'royal': return bySuit().some((cards) => !!findRun(cards.filter((c) => c.rank >= 10), suitedSize, gap));
+    default: return true;
+  }
+}
+
 const cardChips = (rank: Rank): number => (rank === 14 ? 11 : Math.min(rank, 10));
 
 interface ScoreEnv { rules: HandRules; stats: PlayerStats }
@@ -201,6 +216,7 @@ function scoreWith(env: ScoreEnv, played: Card[], held: Card[], run: RunState, w
   return {
     type,
     scoring,
+    ...(banned ? { bannedSuit: banned } : {}),
     chips: ctx.chips,
     mult: ctx.mult,
     damage,

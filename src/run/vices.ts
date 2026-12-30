@@ -24,7 +24,9 @@ const highestKept = (held: readonly Card[]): Card | undefined =>
   held.reduce<Card | undefined>((best, c) =>
     (!best || (c.rank - best.rank || worth(c) - worth(best) || best.id - c.id) > 0 ? c : best), undefined);
 const isSuit = (c: Card, s: Suit): boolean => c.foil === 'wild' || c.suit === s;
-const suited = (c: ScoreCtx, s: Suit): number => c.scoring.filter((x) => isSuit(x, s)).length;
+/** A wild card is every suit at once, minus the one the House has banned. */
+const suited = (c: ScoreCtx, s: Suit): number =>
+  (c.world?.rule?.bannedSuit === s ? 0 : c.scoring.filter((x) => isSuit(x, s)).length);
 const ranked = (c: ScoreCtx, lo: Rank, hi: Rank): number => c.scoring.filter((x) => x.rank >= lo && x.rank <= hi).length;
 
 const distTo = (w: World, o: { x: number; y: number; r: number }): number =>
@@ -42,8 +44,8 @@ const HUSH_SHOVE = 520;
 
 export const HEARTS_THROWN = 5;
 /** What each of Heart on Your Back's hearts deals for this hand, or 0 when it throws none. The preview shows it. */
-export const heartDamage = (score: Pick<HandScore, 'scoring' | 'damage'>): number =>
-  (score.scoring.some((c) => isSuit(c, 'H')) ? Math.round(score.damage * 0.4) : 0);
+export const heartDamage = (score: Pick<HandScore, 'scoring' | 'damage' | 'bannedSuit'>): number =>
+  (score.bannedSuit !== 'H' && score.scoring.some((c) => isSuit(c, 'H')) ? Math.round(score.damage * 0.4) : 0);
 
 const HAND_BIT = {
   high: 0, pair: 1, twoPair: 2, three: 3, straight: 4, flush: 5, fullHouse: 6, four: 7, straightFlush: 8, royal: 9, five: 10,
@@ -99,8 +101,7 @@ const COMMON: Vice[] = [
     score(c, self) { const n = suited(c, 'D'); c.chips += (20 + self.n) * n; c.gold += n; },
     handPlayed(w, _api, score, self) {
       // A Diamond the House has banned scores nothing, so it adds nothing.
-      const banned = w.rule?.bannedSuit === 'D';
-      self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D') && (!banned || x.foil === 'wild')).length);
+      if (w.rule?.bannedSuit !== 'D') self.n = Math.min(80, self.n + score.scoring.filter((x) => isSuit(x, 'D')).length);
     },
   }),
   vice('nightstick', 'Nightstick', 'common', 'C', 'Each [scoring] [clubs|Club] gives +4 [mult].', {
@@ -248,8 +249,13 @@ const STYLE: Vice[] = [
     score(c) {
       const card = highestKept(c.held);
       if (!card) return;
-      c.chips += 2 * cardChips(card.rank) + (card.foil === 'lead' ? TUNING.score.leadChips : 0);
-      c.mult += 4 + (card.foil === 'loaded' ? TUNING.score.loadedMult : 0);
+      // As for a card played: one of a banned suit does not score, but its foil still works.
+      if (card.foil === 'wild' || card.suit !== c.world?.rule?.bannedSuit) {
+        c.chips += 2 * cardChips(card.rank);
+        c.mult += 4;
+      }
+      c.chips += card.foil === 'lead' ? TUNING.score.leadChips : 0;
+      c.mult += card.foil === 'loaded' ? TUNING.score.loadedMult : 0;
       if (card.foil === 'glass') c.mult *= TUNING.score.glassMult;
     },
   }),

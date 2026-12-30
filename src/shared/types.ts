@@ -17,6 +17,8 @@ export interface HandScore {
   type: HandType;
   /** Subset of the played cards that score. */
   scoring: Card[];
+  /** The suit the House had banned as it was thrown: cards of it are in `scoring` but count for nothing but their foil. */
+  bannedSuit?: Suit;
   chips: number;
   mult: number;
   /** chips * mult * the run's damage multiplier: the hand's score, before crit. */

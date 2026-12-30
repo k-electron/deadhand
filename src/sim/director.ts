@@ -3,7 +3,7 @@ import { chance, hashSeed, int, pick, random, range, shuffle, weighted } from '.
 import type { CombatApi, DirectorModule } from './api';
 import { AFFIXES, AI, BOSS, BOSS_STATS, CREW, DOOR, ELITE_PAIRS, ENEMY_STATS, OBJECTIVES, SCALE, WAVES } from './enemyConfig';
 import { CREWS, type Crew } from './crews';
-import { bossFor, clamp, clearRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
+import { bossFor, clamp, clearRule, lawRule, living, setRule, spawnAdd, spawnPoint, stepBlasts } from './bosses';
 
 /** A circle [x, y, r] in px from the middle of the arena. */
 type Stack = readonly [number, number, number];
@@ -302,10 +302,12 @@ function banner(w: World): void {
   const kind = objectiveOf(w)!;
   const left = Math.max(0, Math.ceil(w.director.goal! - w.director.held!));
   const { name, text } = BANNERS[kind];
-  const line = text(left);
+  // A law's banned suit stays banned under the banner, and the banner goes on saying so.
+  const law = lawRule(w.run);
+  const line = law ? `${text(left)} ${law.text}` : text(left);
   if (w.rule?.text === line) return;
-  const first = !w.rule;
-  w.rule = { id: `obj:${kind}`, name, text: line, t: left };
+  const first = w.rule?.id !== `obj:${kind}`;
+  w.rule = { id: `obj:${kind}`, name, text: line, t: left, ...(law?.bannedSuit ? { bannedSuit: law.bannedSuit } : {}) };
   // Announced once; after that only the count changes.
   if (first) w.events.push({ t: 'rule', rule: w.rule });
 }
