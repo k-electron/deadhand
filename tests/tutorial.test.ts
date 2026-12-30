@@ -859,7 +859,7 @@ describe('nothing saved changes', () => {
     expect(dump(storage)).toBe(before);
   });
 
-  it('goes on to the run that was waiting, or to the choice of a new one', () => {
+  it('goes on to the run that was waiting, or starts a newcomer on their first one', () => {
     const { g } = withSavedRun();
     g.startPractice();
     g.endPractice(true);
@@ -868,7 +868,35 @@ describe('nothing saved changes', () => {
     const fresh = open(memory());
     fresh.startPractice();
     fresh.endPractice(true);
-    expect(fresh.screen.value.id).toBe('setup');
-    expect(fresh.run.value).toBeNull();
+    expect(fresh.screen.value.id).toBe('map');
+    expect(fresh.run.value).toMatchObject({ character: 'gunslinger', stake: 0, sidearm: 'peacemaker' });
+    // Someone who has finished a run knows the words of the screen that chooses one.
+    const storage = memory();
+    storage.setItem('deadhand.meta', JSON.stringify({ version: 3, runs: 1, tutorialDone: true }));
+    const veteran = open(storage);
+    veteran.startPractice();
+    veteran.endPractice(true);
+    expect(veteran.screen.value.id).toBe('setup');
+    expect(veteran.run.value).toBeNull();
+  });
+
+  it('takes no press for a part that has not been brought in', () => {
+    const g = open(memory());
+    g.startPractice();
+    g.skipStep();
+    g.skipStep();
+    for (let f = 0; f < 60; f++) g.frame(0.05);
+    const w = g.world!;
+    const dealt = w.hand.cards.map(nameOf);
+    expect([g.practice.value!.step, dealt.length]).toEqual(['pair', 8]);
+    // Cards are in, "best" and sorting are not.
+    g.bestHand();
+    g.sortHand('suit');
+    for (let f = 0; f < 4; f++) g.frame(0.05);
+    expect(w.hand.selected).toEqual([]);
+    expect(w.hand.cards.map(nameOf)).toEqual(dealt);
+    g.toggleCard(w.hand.cards[0]!.id);
+    for (let f = 0; f < 4; f++) g.frame(0.05);
+    expect(w.hand.selected).toHaveLength(1);
   });
 });
