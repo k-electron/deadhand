@@ -1,7 +1,7 @@
 // What a player is told, and when. Pure, so the rules about it can be tested.
 import { WEEKLY_AFTER } from '../run/weekly';
 import { define, HAND_DOES } from '../codex';
-import type { CharacterId, MetaState, Suit } from '../shared/types';
+import type { CharacterId, MetaState, RunState, Suit } from '../shared/types';
 
 export { WEEKLY_AFTER };
 export const weeklyOpen = (meta: MetaState): boolean => meta.runs >= WEEKLY_AFTER || Object.keys(meta.weekly).length > 0;
@@ -12,6 +12,10 @@ export const newcomer = (meta: MetaState): boolean => meta.runs === 0;
 /** A meter, rack or door is drawn once it holds something, or once there has been a run to meet it in. */
 export const worthShowing = (meta: MetaState, learned: ReadonlySet<string>, id: string, holds: boolean): boolean =>
   holds || !newcomer(meta) || learned.has(id);
+
+/** A marked door has been one step away on this walk: once a first run has been shown the doors, they stay. */
+export const doorSighted = (run: Pick<RunState, 'map' | 'visited'>, doors: readonly number[]): boolean =>
+  run.visited.some((id) => !!run.map.nodes.find((n) => n.id === id)?.next.some((x) => doors.includes(x)));
 
 /** The things a first run is told once. Each is a Codex entry, and the words are that entry's. */
 export type Concept = 'blood' | 'vices' | 'trick' | 'markers' | 'aces' | 'sidegrade' | 'contracts' | 'stake';

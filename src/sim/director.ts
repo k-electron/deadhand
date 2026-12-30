@@ -437,7 +437,10 @@ export const director: DirectorModule = {
     const pending = stepBlasts(w, api, dt);
     if (w.kind === 'boss') return bossRoom(w, api, dt);
     if (w.director.objective) return objectiveRoom(w, api, dt);
-    if (w.marked && !w.rule) setRule(w, { id: 'obj:door', name: 'Marked door', text: 'This is the Ace room. Clear it and the Ace is yours.', t: 0 });
+    if (w.marked && !w.rule) {
+      const text = w.run.aces.includes(w.run.act) ? 'You already hold this act’s Ace.' : 'This is the Ace room. Clear it and the Ace is yours.';
+      setRule(w, { id: 'obj:door', name: 'Marked door', text, t: 0 });
+    }
     // Elites that mend faster than a thin hand can cut would otherwise hold a player here for good.
     lastOrders(w);
     const alive = living(w);

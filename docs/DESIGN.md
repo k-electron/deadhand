@@ -91,6 +91,10 @@ guard each time it slips away, and from its third row every wave of a Debt after
   on the map as an ace beside the room. They are never forced: the room itself still gives the ordinary table. Behind
   the door: faster staff from higher up, three waves each led by a marked elite. It pays a vice of your choice, double
   gold and the act's **Ace**. The dialog says plainly that it is far above the usual fight.
+- One Ace an act: with it in hand, the act's other door still opens for the vice and gold, and says it holds no Ace.
+- Every act has a door some way from the start leads to; which way you go decides whether you pass one. A first run is
+  shown the doors from the moment one is a step away, and they stay; later runs see them from the start of the act.
+- The double press that opens the room can never take the door. The weekly table ends at the House: no stairs.
 - **Last orders:** after 195s of world time in one room, hands and vices hit 25% harder for each further second, and the
   table says so. It only shortens fights that had stalled. It depends on nothing but that room's clock, and it is off
   in the endless game.

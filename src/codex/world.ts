@@ -118,13 +118,13 @@ const MAP: Entry[] = [
   {
     id: 'marked-door', name: 'Marked door (red A)', group: 'map', known: 'met', shroud: 'Something that can show up on the map.', words: ['marked door'],
     short: 'A second, harder way into a room (red A). Prize: an [ace-prize|Ace].',
-    long: `The game asks which fight you want, and the ordinary one is still there. Behind the red A are ${DOOR.waves} waves led by elites. Winning gives a vice you pick, ${DOOR.gold} times the gold and this act’s [ace-prize|Ace].`,
+    long: `The game asks which fight you want, and the ordinary one is still there. Behind the red A are ${DOOR.waves} waves led by elites. Winning gives a vice you pick, ${DOOR.gold} times the gold and this act’s [ace-prize|Ace]. An act’s Ace is won once: a second door pays the rest.`,
     see: ['ace-prize', 'elite'],
   },
   {
     id: 'ace-prize', name: 'Ace (the prize)', group: 'map', known: 'met', shroud: 'A prize from a harder fight.',
     short: 'A prize you win at a marked door. Each act has one.',
-    long: `Hold all ${ACES} when the last boss falls and something waits upstairs.`,
+    long: `Hold all ${ACES} when the last boss falls and something waits upstairs. Never at the weekly table, which ends at the last boss.`,
     see: ['marked-door'],
   },
   {
