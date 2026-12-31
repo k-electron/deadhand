@@ -49,9 +49,9 @@ function fatal(message: string): void {
 }
 
 async function boot(): Promise<void> {
+  // First: a token is out of the address before anything can copy it, and in hand before an update reloads the page.
+  if (import.meta.env.VITE_PUTER_APP) await takeLaunch();
   if (await updateAtLaunch()) return;
-  // After the update, whose reload needs the address whole; before anything that could copy a token out of it.
-  if (import.meta.env.VITE_PUTER_APP) void takeLaunch();
   initPwa();
   const stage = document.getElementById('stage')!;
   const storage = safeStorage();

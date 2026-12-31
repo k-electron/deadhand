@@ -57,11 +57,15 @@ describe('a launch in Puter\'s window', () => {
     expect(await takeLaunch(APP, framed(undefined, { ancestors: false }).w)).toEqual({ state: 'taken' });
   });
 
-  it('keeps the token through a reload of the window, in the same frame only', async () => {
+  it('keeps the token through a reload of the window, whichever referrer the browser then gives', async () => {
     const p = framed();
     await takeLaunch(APP, p.w);
     expect(await takeLaunch(APP, framed(p.at()).w)).toEqual({ state: 'taken' });
+    // Chromium: the frame that reloads itself is its own referrer.
+    expect(await takeLaunch(APP, framed(p.at(), { referrer: p.at() }).w)).toEqual({ state: 'taken' });
     expect(token()).toBe('tok.en.x');
+    expect(await takeLaunch(APP, framed(p.at(), { parent: 'https://evil.test' }).w)).toEqual({ state: 'none' });
+    expect(await takeLaunch(APP, framed(p.at(), { referrer: 'https://evil.test/' }).w)).toEqual({ state: 'none' });
   });
 
   it('comes before a sign-in kept from earlier, until the player signs in again', async () => {
@@ -93,6 +97,7 @@ describe('a link that carries a token', () => {
     ['framed by a look-alike', { href: link, parent: 'https://puter.com.evil.test' }, 'elsewhere'],
     ['framed with no referrer', { href: link, parent: 'https://evil.test', referrer: '', ancestors: false }, 'elsewhere'],
     ['sent into Puter\'s frame by another app', { href: link, parent: 'https://puter.com', referrer: 'https://evil.puter.site/' }, 'elsewhere'],
+    ['with our own address as referrer', { href: link, parent: 'https://puter.com', referrer: GAME }, 'elsewhere'],
     ['with no launch id', { href: `${GAME}?puter.auth.token=tok.en.x`, parent: 'https://puter.com' }, 'elsewhere'],
     ['for another app', { href: link.replace(APP, 'app-other'), parent: 'https://puter.com' }, 'other-app'],
     ['under the other name', { href: `${GAME}?auth_token=tok.en.x` }, 'elsewhere'],

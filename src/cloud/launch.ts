@@ -25,11 +25,11 @@ const GUI = ['https://puter.com', 'https://desktop.puter.com'];
 const SECRET = ['puter.auth.token', 'auth_token', 'puter.auth.username', 'puter.app_instance_id'];
 const ASK_MS = 5000;
 
-let launch: Promise<Launch> = Promise.resolve({ state: 'none' });
+let launch: Promise<Launch> | undefined;
 
 /** How this page was opened. Waits only for a tab launch, and not for long. */
 export function launched(): Promise<Launch> {
-  return launch;
+  return launch ?? Promise.resolve({ state: 'none' });
 }
 
 /** The address without them, the rest left as it was written. */
@@ -49,16 +49,17 @@ const originOf = (address: string): string => {
   }
 };
 
+/** Where the parent can be read (not in every browser), it has to be Puter. */
+const underPuter = (w: Window): boolean => {
+  const parent = w.location.ancestorOrigins?.[0];
+  return parent === undefined || GUI.includes(parent);
+};
+
 /**
- * Framed by Puter itself. The browser writes both of these. The referrer is also asked where the parent can be read,
+ * Framed by Puter itself. The browser writes both of these. The referrer is asked even where the parent can be read,
  * because another Puter app could send its own frame here with a token: then the parent is Puter and the referrer not.
  */
-function framedByPuter(w: Window): boolean {
-  if (w.parent === w) return false;
-  const parent = w.location.ancestorOrigins?.[0];
-  if (parent !== undefined && !GUI.includes(parent)) return false;
-  return GUI.includes(originOf(w.document.referrer));
-}
+const framedByPuter = (w: Window): boolean => w.parent !== w && underPuter(w) && GUI.includes(originOf(w.document.referrer));
 
 function askOpener(w: Window, opener: Window, instance: string): Promise<Launch> {
   // Sent to one address: nobody else is told the instance id.
@@ -107,15 +108,18 @@ function read(app: string, w: Window): Launch | Promise<Launch> {
   }
   if (!ours) return { state: 'none' };
   if (instance && !framed && w.opener) return askOpener(w, w.opener as Window, instance);
-  // Loaded again after the address was cleaned, as an update does.
-  return (!framed || framedByPuter(w)) && restoreLaunch() ? { state: 'taken' } : { state: 'none' };
+  // Loaded again after the address was cleaned, as an update does: the token kept then, which only the checks above
+  // could have put there. A frame that reloads itself names itself as the referrer.
+  const again = !framed || framedByPuter(w) || (underPuter(w) && originOf(w.document.referrer) === url.origin);
+  return again && restoreLaunch() ? { state: 'taken' } : { state: 'none' };
 }
 
 /**
- * Call once, at boot, before anything else can copy the address. The address is clean when this returns. Without an app
- * id it does nothing at all.
+ * Call once, first thing at boot, before anything can copy the address or load the page again. The address is clean when
+ * this returns; what it returns waits only in a tab launch, for the Puter tab's answer. Without an app id it does
+ * nothing at all.
  */
 export function takeLaunch(app: string = APP_ID, w: Window = window): Promise<Launch> {
   if (app) launch = Promise.resolve(read(app, w));
-  return launch;
+  return launched();
 }

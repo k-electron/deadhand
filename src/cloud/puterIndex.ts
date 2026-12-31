@@ -1,10 +1,7 @@
-// The Puter half of cloud saves, for screens to load when they need it:
-//   const cloud = await import('../cloud/lazy');
+// The index of the Puter half of cloud saves, for screens to load when they need it:
+//   const cloud = await import('../cloud/puterIndex');
 // Loading it sends nothing. Do not load it at the tap that signs in: have it in hand first, then call `signIn` from the
 // handler with nothing awaited before it.
-//
-// Not named `index`: a chunk loaded this way is named after its file, and the offline copy takes the first
-// `assets/index-*.js` for the game itself.
 
 export * from './store';
 export { puterStore, type PuterOptions } from './puter';
