@@ -1,0 +1,446 @@
+// A cloud that misbehaves on request, and devices that play real careers against it.
+import { expect } from 'vitest';
+import { CloudSync, type Choice, type Question, type Status, type Why } from '../src/cloud/sync';
+import { StoreError, type Account, type Store } from '../src/cloud/store';
+import { decodeDoc, type CloudDoc } from '../src/cloud/doc';
+import { restoreRoom, ROOMS, type RoomId } from '../src/run/bar';
+import { shelf, type Bundle } from '../src/run/bundle';
+import { CONTRACTS, judge, togglePin } from '../src/run/contracts';
+import { addMastery } from '../src/run/mastery';
+import { buyPerk, PERKS } from '../src/run/perks';
+import { completeNode, enterNode, newRun, openStairs, climb, reachable, settle, type Settlement } from '../src/run/run';
+import { claimRun, clearRun, loadMeta, loadRun, saveMeta, saveRun, saveSession } from '../src/run/save';
+import type { UpgradeStep } from '../src/run/steps';
+import { gather } from '../src/run/transfer';
+import { readNotes, upgrade, upgradeStored } from '../src/run/upgrade';
+import type { CharacterId, MetaState, RunState } from '../src/shared/types';
+
+export function memory(init: Record<string, string> = {}): Storage & { all(): Record<string, string>; full: boolean; quota: number; used(): number } {
+  const data = new Map(Object.entries(init));
+  return {
+    full: false,
+    quota: Infinity,
+    used: () => [...data].reduce((n, [k, v]) => n + k.length + v.length, 0),
+    get length() { return data.size; },
+    clear: () => data.clear(),
+    getItem: (k) => data.get(k) ?? null,
+    key: (i) => [...data.keys()][i] ?? null,
+    removeItem: (k) => void data.delete(k),
+    setItem(k, v) {
+      const grows = k.length + v.length - (data.has(k) ? k.length + data.get(k)!.length : 0);
+      if (this.full || (grows > 0 && this.used() + grows > this.quota)) throw new Error('QuotaExceededError');
+      data.set(k, v);
+    },
+    all: () => Object.fromEntries([...data].sort(([a], [b]) => (a < b ? -1 : 1))),
+  };
+}
+
+/** A repeatable source of chance. */
+export function dice(seed: number) {
+  let s = seed >>> 0;
+  const next = (): number => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    int: (n: number): number => Math.floor(next() * n),
+    chance: (p: number): boolean => next() < p,
+    pick: <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]!,
+  };
+}
+
+/** What one account keeps. */
+export class Cloud {
+  doc: string | null = null;
+  before: string | null = null;
+  /** Every value the document has had, for reads that lag behind. */
+  past: (string | null)[] = [null];
+  put(doc: string | null): void {
+    this.doc = doc;
+    this.past.push(doc);
+  }
+}
+
+export class FakeStore implements Store {
+  account: Account = { id: 'ann', name: 'Ann', guest: false };
+  offline = false;
+  signedOut = false;
+  wrongApp = false;
+  /** How many writes behind the next read is. */
+  stale = 0;
+  /** The write arrives and the reply does not. */
+  loseReply = false;
+  /** The write is said to have worked and did not. */
+  loseWrite = false;
+  /** The document is stored cut short. */
+  cut = false;
+  /** Calls left before the allowance is spent. */
+  allowance = Infinity;
+  /** Ticks each call takes. */
+  slow = 0;
+  calls: string[] = [];
+  /** What the reads of this round returned. */
+  reads: string[] = [];
+  private readonly clouds: Map<string, Cloud>;
+  constructor(clouds: Map<string, Cloud>) { this.clouds = clouds; }
+
+  get cloud(): Cloud {
+    let c = this.clouds.get(this.account.id);
+    if (!c) this.clouds.set(this.account.id, (c = new Cloud()));
+    return c;
+  }
+
+  private async call(name: string): Promise<void> {
+    this.calls.push(name);
+    for (let i = 0; i < this.slow; i++) await new Promise((r) => setTimeout(r, 0));
+    if (this.wrongApp) throw new StoreError('wrong-app');
+    if (this.signedOut) throw new StoreError('signed-out');
+    if (this.offline) throw new StoreError('offline');
+    if (this.allowance-- <= 0) throw new StoreError('allowance-spent');
+  }
+
+  async who(): Promise<Account> {
+    await this.call('who');
+    return { ...this.account };
+  }
+
+  async read(): Promise<string | null> {
+    await this.call('read');
+    const { past, doc } = this.cloud;
+    const got = this.stale ? past[Math.max(0, past.length - 1 - this.stale)]! : doc;
+    if (got) this.reads.push(got);
+    return got;
+  }
+
+  async write(doc: string): Promise<void> {
+    await this.call('write');
+    if (this.loseWrite) return;
+    this.cloud.put(this.cut ? doc.slice(0, Math.floor(doc.length / 2)) : doc);
+    if (this.loseReply) throw new StoreError('offline');
+  }
+
+  async writeBefore(doc: string): Promise<void> {
+    await this.call('writeBefore');
+    this.cloud.before = doc;
+  }
+
+  async remove(): Promise<void> {
+    await this.call('remove');
+    this.cloud.put(null);
+    this.cloud.before = null;
+  }
+}
+
+/** What one booking of a run was worth, as the game reported it. */
+export interface Payment { key: string; character: CharacterId; markers: number; xp: number; runs: number; wins: number; kills: number }
+
+/** The test's own book of what was paid, kept apart from the code under test. */
+export class Ledger {
+  readonly paid = new Map<string, Payment[]>();
+  /** Runs seen in progress past their first door. */
+  readonly begun = new Set<string>();
+  /** The most levels of each perk and every room anyone bought. */
+  readonly perks = new Map<string, number>();
+  readonly rooms = new Set<string>();
+  readonly contracts = new Set<string>();
+
+  book(run: RunState, got: Settlement, won: boolean): void {
+    const beyond = !!run.beyond;
+    const key = `${run.id}${beyond ? '+' : ''}`;
+    const rooms = beyond ? run.stats.roomsCleared - run.beyond!.counted.rooms : (run.act - 1) * run.map.rows + run.visited.length;
+    // A climb that got nowhere is closed and counts for nothing.
+    const nothing = beyond && rooms <= 0 && run.visited.length === 0;
+    const p: Payment = {
+      key, character: run.character, markers: got.markers, xp: got.mastery?.gained ?? 0, runs: beyond ? 0 : 1,
+      wins: !beyond && won ? 1 : 0, kills: nothing ? 0 : run.stats.kills - (beyond ? run.beyond!.counted.kills : 0),
+    };
+    this.paid.set(key, [...(this.paid.get(key) ?? []), p]);
+  }
+
+  /** What each run is worth: the larger of each figure over its bookings. */
+  best(): Payment[] {
+    return [...this.paid.values()].map((all) => all.reduce((a, b) => ({
+      ...a, markers: Math.max(a.markers, b.markers), xp: Math.max(a.xp, b.xp), runs: Math.max(a.runs, b.runs),
+      wins: Math.max(a.wins, b.wins), kills: Math.max(a.kills, b.kills),
+    })));
+  }
+}
+
+let runs = 0;
+let ids = 0;
+export const CHARACTERS_HERE: CharacterId[] = ['gunslinger', 'counter'];
+
+export class Device {
+  readonly storage: ReturnType<typeof memory>;
+  readonly store: FakeStore;
+  readonly name: string;
+  private readonly world: World;
+  /** Its clock is off by this much. */
+  skew: number;
+  playing = false;
+  fighting = false;
+  steps: readonly UpgradeStep[] = [];
+  applied = 0;
+  sync!: CloudSync;
+
+  constructor(world: World, name: string, skew = 0, storage = memory()) {
+    this.world = world;
+    this.storage = storage;
+    this.name = name;
+    this.skew = skew;
+    this.store = new FakeStore(world.clouds);
+    this.reload();
+  }
+
+  get version(): number { return Math.max(3, ...this.steps.map((s) => s.to)); }
+  now = (): number => this.world.time + this.skew;
+
+  /** The game is opened afresh. */
+  reload(): void {
+    this.sync = new CloudSync({
+      storage: this.storage, store: this.store, now: this.now,
+      random: () => `${this.name}-${++ids}`,
+      calm: () => !this.fighting,
+      idle: () => !this.playing,
+      applied: () => { this.applied++; },
+      steps: this.steps,
+    });
+  }
+
+  // ---------- Playing, as the controller does it ----------
+
+  get meta(): MetaState { return loadMeta(this.storage); }
+  get run(): RunState | null { return loadRun(this.storage); }
+  get status(): Status { return this.sync.status.value; }
+  get question(): Question | null { return this.status.state === 'ask' ? this.status.question : null; }
+
+  private saveMeta(meta: MetaState): void {
+    saveMeta(this.storage, meta);
+    this.stamp();
+  }
+  /** An older build writes its own version number, whatever the loader in this test says. */
+  private stamp(): void {
+    for (const k of ['deadhand.meta', 'deadhand.meta.bak']) {
+      const raw = this.storage.getItem(k);
+      if (raw) this.storage.setItem(k, JSON.stringify({ ...JSON.parse(raw), version: this.version }));
+    }
+  }
+  private note(meta: MetaState): void {
+    for (const c of meta.contracts) this.world.ledger.contracts.add(c);
+  }
+
+  change(f: (meta: MetaState) => void): void {
+    const meta = this.meta;
+    f(meta);
+    this.note(meta);
+    this.saveMeta(meta);
+  }
+
+  private finish(run: RunState, won: boolean): void {
+    this.change((m) => this.world.ledger.book(run, settle(run, m, won, { at: this.now() }), won));
+    clearRun(this.storage);
+    this.storage.removeItem('deadhand.screen');
+  }
+
+  startRun(o: { character?: CharacterId; seed?: string; daily?: boolean } = {}): RunState {
+    const old = this.run;
+    if (old && old.visited.length + old.act > 1) this.finish(old, false);
+    const run = newRun({
+      character: o.character ?? 'gunslinger', stake: 0, seed: o.seed ?? `s${++runs}`, daily: !!o.daily, meta: this.meta,
+      id: `run${++runs}`,
+    });
+    claimRun(this.storage, this.name);
+    this.change((m) => { m.last = { character: run.character, sidearm: 'peacemaker', deckId: 'standard', sidegrade: false }; });
+    saveRun(this.storage, run);
+    return run;
+  }
+
+  /** Walks through one door and wins what is behind it. */
+  playRoom(kills = 7, won = true): void {
+    const run = this.run ?? this.startRun();
+    if (run.beyond?.mode === 'stairs') { climb(run, 'endless'); run.beyond.choosing = false; }
+    const doors = reachable(run);
+    if (!doors.length) return;
+    const node = enterNode(run, doors[0]!);
+    this.world.ledger.begun.add(run.id!);
+    if (!won) {
+      run.hp = 0;
+      this.finish(run, false);
+      return;
+    }
+    run.stats.roomsCleared++;
+    run.stats.kills += kills;
+    run.stats.realTime += 30;
+    run.stats.handCounts.flush = (run.stats.handCounts.flush ?? 0) + 1;
+    this.change((m) => {
+      judge({ meta: m, run, end: null, room: {
+        kind: node.kind, act: run.act, hands: ['pair', 'flush'], discards: 0, bigDiscard: 0, discardsLeft: 1, hits: 2, dashes: 2,
+        bestMulti: 2, multi: 0, handAt: 0, seconds: 40, hp: run.hp, gold: run.gold, cleared: true,
+      } });
+    });
+    if (node.kind === 'boss' && run.act === 3 && run.beyond?.mode !== 'endless') {
+      completeNode(run);
+      if (run.beyond) { this.finish(run, true); return; }
+      this.change((m) => this.world.ledger.book(run, settle(run, m, true, { at: this.now() }), true));
+      openStairs(run);
+    } else {
+      completeNode(run);
+    }
+    saveRun(this.storage, run);
+    saveSession(this.storage, run, { id: 'rest' }, null);
+    this.stamp();
+  }
+
+  abandon(): void {
+    const run = this.run;
+    if (run) this.finish(run, false);
+  }
+
+  buy(perk: string): boolean {
+    let ok = false;
+    this.change((m) => {
+      ok = buyPerk(m, perk);
+      if (ok) this.world.ledger.perks.set(perk, Math.max(this.world.ledger.perks.get(perk) ?? 0, m.perks[perk]!));
+    });
+    return ok;
+  }
+
+  restore(room: RoomId): boolean {
+    let ok = false;
+    this.change((m) => { ok = restoreRoom(m, room); if (ok) this.world.ledger.rooms.add(room); });
+    return ok;
+  }
+
+  pin(): void { this.change((m) => togglePin(m, this.world.dice.pick(CONTRACTS).id)); }
+
+  /** The app is updated: the next start runs the steps. */
+  upgrade(steps: readonly UpgradeStep[]): void {
+    const run = this.run;
+    if (run && run.visited.length + run.act > 1 && steps.some((s) => s.resets?.includes('run'))) {
+      this.world.ledger.book(run, settle(structuredClone(run), this.meta, false, { closed: true }), false);
+    }
+    this.steps = steps;
+    upgradeStored(this.storage, steps);
+    this.reload();
+  }
+
+  // ---------- Syncing ----------
+
+  async go(why: Why = 'button'): Promise<Status> {
+    this.store.reads = [];
+    if (!this.sync.on) await this.sync.start();
+    else await this.sync.sync(why);
+    await this.arrivals();
+    return this.status;
+  }
+
+  private receipt(run: RunState, pays: number): boolean {
+    const key = `${run.id}${run.beyond ? '+' : ''}`;
+    return !!this.meta.ended?.some((e) => e.id === key && (e.paid.markers ?? 0) >= pays);
+  }
+
+  /** A run that this build's update closes on its way in from the cloud was paid for as it arrived. */
+  private async arrivals(): Promise<void> {
+    if (!this.steps.some((s) => s.resets?.includes('run'))) return;
+    for (const raw of this.store.reads) {
+      const read = await decodeDoc(raw, 99);
+      if (read.state !== 'ok') continue;
+      const bundle = read.doc.bundle;
+      const run = loadRun(shelf(bundle));
+      if (!run || run.visited.length + run.act <= 1 || JSON.parse(bundle['deadhand.meta']!).version >= this.version) continue;
+      const got = settle(structuredClone(run), loadMeta(shelf(bundle)), false, { closed: true });
+      if (this.receipt(run, got.markers)) this.world.ledger.book(run, got, false);
+    }
+  }
+
+  /** Answers the question on screen, noting what that pays. */
+  async answer(choice: Choice): Promise<Status> {
+    const q = this.question;
+    if (!q) throw new Error(`${this.name}: no question, ${JSON.stringify(this.status)}`);
+    this.store.reads = [];
+    const mine = this.progress();
+    const had = new Set(this.meta.ended?.map((e) => e.id));
+    await q.answer(choice);
+    if (q.kind === 'runs' && choice !== 'stop') {
+      // Whichever run the round walked away from: what it read may be older than what is there now.
+      const read = await decodeDoc(this.store.reads.at(-1) ?? null, 99);
+      const side = choice === 'here' && read.state === 'ok' ? upgrade(read.doc.bundle, this.steps) : mine;
+      const loser = loadRun(shelf(side));
+      // Booked only if the answer was acted on: it may have been out of date, or have to wait.
+      const key = loser ? `${loser.id}${loser.beyond ? '+' : ''}` : '';
+      if (loser && !had.has(key) && this.meta.ended?.some((e) => e.id === key)) {
+        // Walked away from in the career that holds it, since what that career has done decides what it pays.
+        this.world.ledger.book(loser, settle(structuredClone(loser), loadMeta(shelf(side)), false, { at: this.now() }), false);
+      }
+    }
+    await this.arrivals();
+    return this.status;
+  }
+
+  async doc(): Promise<CloudDoc | null> {
+    const d = await decodeDoc(this.store.cloud.doc, 99);
+    return d.state === 'ok' ? d.doc : null;
+  }
+
+  /** The progress stored here, as strings. */
+  progress(): Bundle {
+    const out = gather(this.storage);
+    for (const k of ['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints']) delete out[k];
+    return out;
+  }
+}
+
+export class World {
+  readonly clouds = new Map<string, Cloud>();
+  readonly ledger = new Ledger();
+  time = 1_900_000_000_000;
+  readonly dice: ReturnType<typeof dice>;
+  constructor(seed = 1) { this.dice = dice(seed); }
+  device(name: string, skew = 0): Device { return new Device(this, name, skew); }
+  /** A second tab of the game on the same device. */
+  tab(of: Device, name: string): Device { return new Device(this, name, of.skew, of.storage); }
+  pass(minutes: number): void { this.time += minutes * 60_000; }
+}
+
+export const masteryPay = (xp: number): number => {
+  const m = { ...loadMeta(shelf({})), mastery: {} };
+  addMastery(m, 'gunslinger', xp);
+  return m.markers;
+};
+const costOf = (m: MetaState): number =>
+  PERKS.reduce((n, p) => n + p.costs.slice(0, m.perks[p.id] ?? 0).reduce((a, b) => a + b, 0), 0)
+  + m.rooms.reduce((n, r) => n + ROOMS[r as RoomId].cost, 0);
+
+/** The test's own account of the career against what the devices ended with. */
+export function audit(w: World, d: Device, bonus = 0, reset: readonly string[] = [], label = d.name): void {
+  const meta = d.meta;
+  const best = w.ledger.best();
+  const sum = (f: (p: (typeof best)[number]) => number, over = best): number => over.reduce((n, p) => n + f(p), 0);
+  const xp = (id: CharacterId): number => sum((p) => p.xp, best.filter((p) => p.character === id));
+
+  const contractPay = meta.contracts.reduce((n, id) => n + CONTRACTS.find((c) => c.id === id)!.markers, 0);
+  const levels = CHARACTERS_HERE.reduce((n, id) => n + masteryPay(xp(id)), 0);
+  expect(meta.markers, `${label}: markers`).toBe(sum((p) => p.markers) + contractPay + levels + bonus - costOf(meta));
+  expect(meta.markers, label).toBeGreaterThanOrEqual(0);
+  expect(meta.runs, `${label}: runs`).toBe(sum((p) => p.runs));
+  expect(meta.wins, `${label}: wins`).toBe(sum((p) => p.wins));
+  for (const id of CHARACTERS_HERE) expect(meta.mastery[id] ?? 0, `${label}: xp of ${id}`).toBe(xp(id));
+  expect(meta.totals.kills ?? 0, `${label}: kills`).toBe(sum((p) => p.kills));
+
+  for (const c of w.ledger.contracts) expect(meta.contracts, `${label}: contract`).toContain(c);
+  const told = readNotes(d.storage.getItem('deadhand.notes')).filter((n) => n.id.startsWith('undo:')).map((n) => n.text).join(' ');
+  for (const [perk, level] of w.ledger.perks) {
+    if (reset.includes(perk) || (meta.perks[perk] ?? 0) >= level) continue;
+    expect(told, `${label}: ${perk} gone without a word`).toContain(PERKS.find((p) => p.id === perk)!.name);
+  }
+  for (const room of w.ledger.rooms) if (!meta.rooms.includes(room)) expect(told, `${label}: ${room}`).toContain(ROOMS[room as RoomId].name);
+  // No run that got past its first door just vanished.
+  const now = d.run?.id;
+  for (const id of w.ledger.begun) if (id !== now) expect(w.ledger.paid.has(id), `${label}: run ${id} lost`).toBe(true);
+}
+
+export { shelf };
