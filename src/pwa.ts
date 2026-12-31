@@ -19,6 +19,9 @@ const standalone = (): boolean =>
   (navigator as { standalone?: boolean }).standalone === true ||
   window.matchMedia('(display-mode: standalone)').matches;
 
+/** Another site shows the game inside its own page, as puter.com does: there is no home screen to add that to. */
+const framed = (): boolean => window.self !== window.top;
+
 /** iPads call themselves Macs, but no Mac has a touch screen. */
 export const isIos = (): boolean =>
   /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -97,7 +100,9 @@ function watch(reg: ServiceWorkerRegistration): void {
   });
 }
 
-export function initPwa(): void {
+/** Which way to the home screen to offer, and the browser's own word on it. */
+function offerInstall(): void {
+  if (framed()) return;
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   install.value = standalone() ? 'installed' : isIos() ? 'ios' : coarse ? 'menu' : 'none';
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -108,6 +113,10 @@ export function initPwa(): void {
     install.value = 'prompt';
   });
   window.addEventListener('appinstalled', () => { install.value = 'installed'; });
+}
+
+export function initPwa(): void {
+  offerInstall();
   if (supported()) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(watch).catch((err: unknown) => {
       console.warn('No offline copy:', err);
