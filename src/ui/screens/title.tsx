@@ -85,10 +85,11 @@ export function Title() {
           {game.outdated.value ? <Outdated /> : <>
           {game.notice.value && <p class="notice" role="alert">{game.notice.value}</p>}
           {game.message.value && (
-            <>
+            // In one row, so that the menu under it still fits a phone on its side.
+            <div class="told">
               <p class="notice" role="alert">{game.message.value}</p>
               <Button onClick={() => game.closeMessage()}>Got it</Button>
-            </>
+            </div>
           )}
           {saved ? (
             // Side by side, so that the whole menu still shows with everything else on it.

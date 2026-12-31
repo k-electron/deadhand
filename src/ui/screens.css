@@ -74,6 +74,8 @@
 .deadhand .fan-card:nth-child(5) { rotate: 16deg; translate: 0 12px; }
 .deadhand .menu { display: flex; flex-direction: column; gap: 12px; padding: 22px; }
 .deadhand .menu .btn.daily small { letter-spacing: 0; }
+.deadhand .told { display: flex; align-items: center; gap: 8px; }
+.deadhand .told .notice { flex: 1; }
 .deadhand .menu-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .deadhand .menu-row .btn { flex: 1 1 auto; padding-inline: 8px; }
 .deadhand .record { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; border-top: 2px dashed var(--ink); padding-top: 10px; font-size: 13px; color: var(--mute); }
