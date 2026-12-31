@@ -1,0 +1,169 @@
+# Cloud saves (optional, by way of the player's own Puter account)
+
+The save on the device is the save. The cloud holds a copy, so that another device can pick it up. Play never waits
+for it, nothing in a fight touches it, and without it the game is exactly what it was.
+
+**Built so far: the engine** (`src/cloud/`). The Puter store and the screens are not built, `src/main.ts` does not load
+any of it, and so no player can turn it on yet. Sections marked "to build" are still the design for them.
+
+## Ground rules
+1. Off until the player turns it on. No Puter code is fetched before that (inside puter.com it is on, since the player is
+   signed in there; see "Where it runs"). The engine makes no call and writes nothing until `start()`.
+2. A device's save is never replaced without a copy that can be put back (`deadhand.before-move`, as in "Move your save").
+3. "I could not read it" is never "there is nothing there". Empty, damaged and newer are told apart, and only a clear
+   answer is acted on.
+4. Whatever is unknown stops syncing with a plain reason; it never guesses and never interrupts play.
+5. To build: hidden entirely while the build has no app id (`VITE_PUTER_APP`), and the store reports `wrong-app` if Puter
+   says we are another app than that one, since data is kept per app and the wrong one would split saves.
+
+## The document
+One key, `save`, in the player's key-value store: gzip+base64 of
+`{ format: 1, schema, career, epoch, seen: { device: n }, by, at, bundle }` (`src/cloud/doc.ts`).
+- `bundle` is what "Move your save" carries, less what belongs to a device (settings, controls, access, hints).
+  `deadhand.ended` in it lists the newest 100 runs that are over: id, what each paid, and a sequence number.
+- `career`: made when a save is first uploaded. Two saves with the same career share a past.
+- `seen`: a version vector. Each device counts its own uploads. A document includes a write if its count is at least that
+  write's.
+- `epoch` goes up when progress is deliberately replaced (a wipe, a save moved here and then sent, a first link over the
+  cloud's). A higher epoch wins over any merge.
+- `schema` is the save version inside. A higher one, or a higher `format`, is `newer` and is left alone.
+
+A career with every list full packs to under 50,000 characters. Writes over 200,000 are refused; Puter takes 399 KB.
+
+A second key, `save.before`, keeps the previous document when it is about to be replaced for good: an epoch going up, a
+first link over it, a damaged one, or one written by an older version.
+
+## On the device
+- `deadhand.sync`: device id, account, career, epoch, own counter, state, and the bases. A base is a state this device and
+  the cloud have both held: `{ seen, bundle }`. The last three are kept, plus `sent`: what was last uploaded and not yet
+  known to have arrived. Written with one setItem and read back; if there is no room, syncing stops and says so.
+- `deadhand.sync.lease`: one tab syncs at a time. A lease left behind by a closed tab runs out after a minute.
+
+## One sync
+1. Read the document. Validate it. Upgrade it, the local save and the bases with the same upgrade steps.
+2. If its `seen` includes `sent`, that becomes a base. Take the newest base that the document's `seen` covers. If none
+   does but the career and epoch are ours (a read older than all we remember), a stand-in base is made from what both
+   sides hold.
+3. Compare content, never counters (an old tab counts nothing).
+   - neither changed since the base: nothing to do
+   - only here: upload
+   - only there: take it, but never while a run is being played; it waits for the title
+   - both: merge (below), save here, upload
+4. Upload: raise own counter, remember it as `sent`, write. A reply that is lost, a stale read or two devices writing at
+   once all come out in a later round, because `seen` shows whose write is missing, and that device still has its base and
+   its own changes.
+
+There is no compare-and-swap in Puter's store and reads can be stale. The scheme does not need either.
+
+## Merging two saves with a common base (`src/cloud/merge.ts`)
+
+| What | Rule |
+|---|---|
+| Runs, wins, upstairs wins, totals, mastery | base + both changes; what one run paid twice is taken off once, by its receipt |
+| Markers | earned on both sides, less what one run, contract or mastery level paid twice, plus levels only the two together reach, less the price of everything owned. Earned never drops below either side's |
+| Overspent | two devices spent the same markers: the cheapest purchase new since the base that covers it is sold back, else the dearest, until it balances, and the player is told |
+| Perk levels | the changed side; the higher if both changed |
+| Contracts, unlocks, characters, vices met, Codex | joined; goal progress is the higher, and dropped once done |
+| Rooms, "heard" lines | three-way per item, so that a removal stands |
+| Pins, drink, grip, last setup | the changed side; the later of the two if both changed |
+| History | joined by run id, newest first, 30 kept |
+| Stakes, bests, endless, daily and weekly boards | the better of each |
+| Upgrade messages | joined, less those closed on either side |
+| Receipts | joined by id, the larger of each figure, newest 100 |
+
+Runs in progress: the same run on both, the one further on; a run with a receipt is gone, and the device that held it is
+told; a run that never got past its first door gives way; two different runs: ask which to keep, and the other is settled
+once as walked away from, exactly as starting a new run does.
+
+Merging gives the same result whichever side is which, and repeating it adds nothing. Devices end equal because they all
+take the one cloud copy. Which of two rival purchases is the one sold back can depend on the order devices arrive in.
+
+## First link (no shared career)
+| here | cloud | what happens |
+|---|---|---|
+| progress | empty | upload |
+| nothing | progress | take it |
+| only the tutorial or less | progress | take it, joining what has been explained and met |
+| progress | only the tutorial or less | keep ours, joining the same, and upload |
+| the same | the same | nothing to ask |
+| progress | progress | ask. The one not chosen is kept as the copy that can be put back; what was unlocked, met and read is joined from both, markers are not |
+| anything | damaged, newer | change nothing, say which, offer what can be done |
+
+"The tutorial or less": no run finished, no perk or room bought, no run past its first door.
+
+## Questions
+Nothing changes until one is answered, and an answer to a question that has gone out of date asks again.
+
+| Kind | When | Choices |
+|---|---|---|
+| `first` | two careers meet | `here`, `cloud`, `stop` |
+| `runs` | two different runs in progress | `here`, `cloud`, `stop` |
+| `account` | another account is signed in | `theirs`, `bring`, `stop` |
+| `moved` | a code was loaded here, or a move undone, while linked | `replace`, `cloud`, `stop` |
+| `gone` | the cloud copy is no longer there (after a second read a minute later) | `upload`, `stop` |
+| `damaged` | the cloud copy cannot be read | `replace`, `stop` |
+
+`stop` turns syncing off and touches neither copy.
+
+## Schema upgrades
+The same steps run for the device, the cloud, a base and an imported code (see "Saves" in ARCHITECTURE.md). An upgrade
+that resets raises the version, so an older build does not read a newer copy; it says that the game needs updating and
+syncs nothing. An older build that reads a stale copy can still write over the newer one, since the store cannot refuse
+it: the next newer device upgrades what it finds, merges and puts it back. A build that finds an older cloud save upgrades
+it before comparing. The message about a reset stays until it is closed, and once closed travels with the career, so a
+device that has synced since does not show it.
+
+## Accounts
+The sync state is tied to one account. Another account signing in: ask; never merged by itself. Signing out keeps the
+save here and stops syncing; the same account later goes on from where it was. To build: guests on puter.com lose their
+data when the session ends, so say so (`account.guest`) and do not call it safe.
+
+Turning it off: "Stop syncing" (keeps both copies) and "Delete the cloud copy" (removes both keys; another linked device
+is then asked, it does not write the copy back).
+
+## When it syncs
+At launch and when the page comes back into view; on progress (a room booked, a purchase, the end of a run, the title);
+when the page is hidden (a small write that may fail); and by the button. Changes made elsewhere are read at launch, on
+coming back into view, by the button, and whenever this device has something to send. At most one write every two minutes
+except by the button or an answer, none if nothing changed. Failures back off: 1, 5, 30 minutes (at once 30 when the
+allowance is spent). Never during a fight. An empty cloud where there was one is read again before it is believed.
+
+## For the screens
+- `connect(game, { storage, store, random })` in `src/cloud/index.ts`: load it with a dynamic import. It returns a
+  `CloudSync`.
+- `status`: `off`, `working`, `saved(at)`, `waiting(reason)`, `ask(question)`, `stopped(reason)`. `account`: who.
+- `start()`, `sync('button')`, `stop()`, `remove()`, `signedOut()`, `wiped()` (only if the game ever gets a wipe button).
+- `question.answer(choice)`; `question.here` and `question.cloud` summarise each side.
+- Upgrade messages and "sold back" notices already show on the title (`game.message`, `closeMessage`).
+
+## Known limits
+- Receipts cover 100 runs. A device that stays offline for longer than that may count a shared run twice.
+- A build from before receipts settles runs without them, so a run finished on it and on another can pay twice.
+- Every cloud take writes the copy that "Undo" puts back, so it holds the state before the last take, not before the last
+  move by the player.
+- `deadhand.sync` holds up to four copies of the career.
+- Replacing the progress here is not noted and finished like an upgrade is. A page closed in the middle of it is asked
+  about at the next sync (`moved`), where the cloud copy puts it right.
+- "A run is being played" is known per tab: with two tabs, the one on the title can replace a run the other is playing,
+  with the same effect as loading a code there.
+- The store must time its own calls out: the engine waits as long as it does.
+
+## Where it runs (to build)
+- The website and the home-screen app: a tap signs in through Puter's window. Whether iOS lets a home-screen app finish
+  that is unproven; when it does not come back, say so and offer the code from "Move your save".
+- puter.com: the app loads the same address, so it is the same app and the same data. The launch address carries the
+  player's token: it is taken out of the address bar at once and never logged or stored by us beyond what Puter's own
+  library does.
+- Never change the app's address once saves exist: Puter keeps data by address, and changing it can remove data.
+
+## Talking to Puter (to build)
+Sign-in uses Puter's own library, bundled at a fixed version, loaded on the tap that needs it and left out of the offline
+copy. Reading and writing goes through one small file, an implementation of `Store` (`src/cloud/store.ts`), with plain
+requests and its own time limits: the library opens windows by itself when a session has expired, the network is down or
+the allowance is spent, which must never happen in a game. Errors come out as one of: `offline`, `signed-out`,
+`allowance-spent`, `refused`, `damaged`, `wrong-app`. A read that fails is an error, never "nothing there".
+
+## Tests
+`tests/cloud-chaos.test.ts` plays seeded devices through a store that is offline, stale, lossy and out of allowance, and
+checks the end against its own account of what was paid (`CLOUD_LONG=1` for hundreds of worlds).
+`cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one.

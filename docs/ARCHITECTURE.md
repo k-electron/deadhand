@@ -72,7 +72,11 @@ version 2 code). A withdrawn perk drops out of `meta.perks` on load and its mark
 | `deadhand.career` | the fields version 1 does not know, so an old tab writing `meta` cannot erase them |
 | `deadhand.meta.v1`, `deadhand.meta.v2` | the career as it was before each upgrade |
 | `deadhand.before.v<N>` | all progress as it was before upgrade steps ran on version N, to be got back by hand |
-| `deadhand.notes` | what an upgrade step has to tell the player and has not yet |
+| `deadhand.notes` | what the player is to be told and has not closed yet, as `{ id, text }` |
+| `deadhand.learned` | what has been explained, and as `note:<id>` the messages closed |
+| `deadhand.ended` | receipts: what each of the newest 100 runs that are over paid |
+| `deadhand.upgrading` | what an upgrade is in the middle of writing |
+| `deadhand.sync`, `deadhand.sync.lease` | cloud saves: what was synced, and which tab is syncing |
 | `deadhand.screen`, `deadhand.tab` | where a reload lands; which tab may write the run |
 | `deadhand.controls` | key and pad bindings, stick dead zone, swapped sticks (`src/game/bindings.ts`); not versioned: anything missing or unusable falls back to the default for that action |
 | `deadhand.access` | text size and thumb side (`src/ui/comfort.tsx`); unreadable values fall back to the defaults |
@@ -88,9 +92,12 @@ drop to the player's loss needs a new version, so add a step with nothing but it
 5. In `tests/upgrade.test.ts`, run `upgrade` on a real save from the version before, twice, and check what is left.
 
 `upgrade` (`src/run/upgrade.ts`) is the one function that runs steps: pure, over a bundle of the stored strings, in order
-while the stored version is below `to`. Boot (`upgradeStored`, which first keeps the copy) and a pasted code use it, and
+while the stored version is below `to`. Boot (`upgradeStored`, which first keeps the copy, then notes in
+`deadhand.upgrading` what it is about to write, so that a start cut off half way is finished at the next) and a pasted
+code use it, and
 anything else that brings progress in must call it before reading or comparing. A blank career starts at the newest
 version. A run closed by a step is paid as walking away pays, counts as no loss and shows as "Closed by an update".
+A step's `message` stays on the title until the player closes it (`game.message`), once per career.
 
 **Newer versions.** When the stored career or run says a higher version than this build's (`newerStored`), the controller
 can write no `deadhand.` key but the device's own (settings, controls, access, hints): its storage is wrapped in `guard`,
@@ -101,13 +108,18 @@ from before the gate still remove a run they cannot read.
 
 **Identity.** The controller gives each run a random `id` (never from its seed or rng); one saved without gets one when
 continued. The history record holds it and `at` (epoch milliseconds, passed in). `settle` pays nothing for an id the
-history already holds; the House and the floors above share one record. A saved screen belongs to the run with its id.
+history already holds; the House and the floors above share one record. A saved screen belongs to the run with its id. Every booking also leaves a
+receipt in `deadhand.ended` (the climb's under `id+`), which `settle` asks first: it is what lets two careers be joined
+without paying one run twice.
 
 `readBundle` (`src/run/bundle.ts`) judges a whole set of stored strings as `empty`, `ok`, `newer` or `damaged` without
 guessing or throwing; use it, not `loadMeta`, on anything that did not come from this device's own storage.
 `meta.daily` keeps the newest 400 days.
 
 If the browser refuses storage, `main.ts` keeps the game in memory and the title screen says so.
+
+**Cloud saves** are optional and not yet turned on anywhere: the engine is in `src/cloud/`, and [CLOUD-SAVES.md](CLOUD-SAVES.md)
+says how it behaves. It reads the save through `readBundle` and `upgrade`, and replaces it through `applyBundle`.
 
 ## Installed app
 A plain web page the browser can add to a home screen; no store, no wrapper. `vite.config.ts` writes `sw.js` from
