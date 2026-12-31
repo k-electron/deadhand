@@ -431,7 +431,7 @@ export function CloudMoment() {
     <>
       {/* The styles travel with this, so that a build without cloud save carries none of them. */}
       <style>{styles}</style>
-      {/* In a corner with nothing in it: under the name on the title, beside the heading elsewhere. */}
+      {/* In a corner with nothing in it: above the name on the title, beside the heading elsewhere. */}
       <div class={screen === 'title' ? 'invite-moment on-title' : 'invite-moment'} role="status">
         {text && !fighting && (
           <div class="sheet">
