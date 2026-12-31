@@ -10,7 +10,7 @@ import { useUi } from '../context';
 import { Button, Modal } from '../widgets';
 import { declined, live } from './live';
 import { Steady } from './parts';
-import { shortName, when, wordsFor } from './words';
+import { shortName, stop, when, wordsFor } from './words';
 
 interface Pick { choice: Choice; label: string; then: string }
 interface Page { title: string; lead: string; also?: string; here?: Pick; cloud?: Pick; none?: string }
@@ -47,7 +47,7 @@ function page(q: Question, keeps: boolean): Page {
     };
     case 'account': return {
       title: 'A different Puter account',
-      lead: `Nothing changes until you choose. Last time you were signed in to Puter as ${was}. You are now signed in as ${now}`,
+      lead: `Nothing changes until you choose. Last time you were signed in to Puter as ${was}. You are now signed in as ${now}${stop(now)}`,
       here: {
         choice: 'bring', label: 'Copy this save to that account',
         then: q.cloud ? 'The save already in that account is replaced, and the game cannot bring it back.' : 'That account has no save yet, so nothing is replaced.',

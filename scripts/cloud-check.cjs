@@ -536,7 +536,7 @@ const JOURNEYS = {
       ok((await d.meta()).runs === 57, 'signing out keeps the save');
       await d.signIn('bob');
       await d.says('A different Puter account');
-      await d.says(/Last time you were signed in to Puter as ann\. You are now signed in as Robert-with-a-very-long…/);
+      await d.says(/Last time you were signed in to Puter as ann\. You are now signed in as Robert-with-a-very-long…(?!\.)/);
       ok(await d.page.locator('.modal img').count() === 0, "an account's name is shown as text");
       if (hasSave) await d.says(/12 runs/); else await d.says('No save yet.');
       await d.shot(hasSave ? 'question-account' : 'question-account-empty');
@@ -575,6 +575,7 @@ const JOURNEYS = {
     await d.page.evaluate(() => localStorage.setItem('deadhand.before-move', JSON.stringify({ 'deadhand.meta': '{"version":3,"runs":9}' })));
     await d.signIn('bob');
     await d.says('A different Puter account');
+    await d.says(/You are now signed in as bob\./);
     await d.says(/This device has no finished run or purchase yet, so no copy of it is kept/);
     await d.press(/^Use that account/);
     await d.page.waitForFunction(() => JSON.parse(localStorage.getItem('deadhand.meta')).runs === 12);
@@ -648,7 +649,7 @@ const JOURNEYS = {
     await d.shot('newer');
     ok(world.accounts.ann.store.save === newer, 'the newer copy is left alone');
     await d.home();
-    await d.signSays('Cloud save: stopped: update the game');
+    await d.signSays('Cloud save: stopped until the game is updated');
     await d.shot('title-newer');
     world.accounts.ann.store.save = keep;
     await d.done('troubles');

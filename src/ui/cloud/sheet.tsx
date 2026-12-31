@@ -8,7 +8,7 @@ import {
   cancelSignIn, changed, deleteCopy, leave, leftSheet, live, pressSignIn, removal, signedIn, signing, stored, syncNow, tried, turnOff, turnOn, wanted,
 } from './live';
 import { CloudMark, Steady } from './parts';
-import { shortName, wordsFor } from './words';
+import { shortName, stop, wordsFor } from './words';
 
 const homeScreenApple = (): boolean =>
   isIos() && ((navigator as { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone)').matches);
@@ -30,7 +30,7 @@ function Kept() {
     <p class="cloud-warn" role="alert">
       {why === 'tab' ? 'Another tab of the game is using cloud save, so nothing was deleted. Try again in a minute.'
         : why === 'account'
-          ? <>Nothing was deleted. This copy is in another Puter account than the one you are signed in to. To delete it, sign out, then sign in{name ? <> as <bdi>{name}</bdi></> : ' to that one'}.</>
+          ? <>Nothing was deleted. This copy is in another Puter account than the one you are signed in to. To delete it, sign out, then sign in{name ? <> as <bdi>{name}</bdi></> : ' to that one'}{stop(name)}</>
           : 'The cloud copy was not deleted. Try again later.'}
     </p>
   );
@@ -116,7 +116,7 @@ function On({ token }: { token: boolean }) {
         <CloudMark tone={words.tone} />
         <p>{removal.value === 'busy' ? 'Deleting the cloud copy…' : words.long}</p>
       </div>
-      {token && name && <p>Signed in to Puter as <b><bdi>{name}</bdi></b>.</p>}
+      {token && name && <p>Signed in to Puter as <b><bdi>{name}</bdi></b>{stop(name)}</p>}
       {token && account?.guest && (
         <p class="cloud-warn" role="alert">
           You are a guest at Puter. This cloud copy is lost when your guest visit ends. To keep it, finish making a full account at puter.com.

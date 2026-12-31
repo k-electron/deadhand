@@ -13,7 +13,7 @@ export interface Words {
 const bad = (short: string, long: string): Words => ({ short, long, tone: 'bad' });
 const busy = (short: string, long: string): Words => ({ short, long, tone: 'busy' });
 
-const WRONG_APP = bad('Stopped: sign in again', 'Puter says this sign-in is for a different app, so nothing is being copied. Sign out, then sign in again.');
+const WRONG_APP = bad('Stopped until you sign in again', 'Puter says this sign-in is for a different app, so nothing is being copied. Sign out, then sign in again.');
 
 const WAITING: Record<Waiting, Words> = {
   offline: busy('Waiting for a connection', 'Puter cannot be reached just now. Your progress is saved on this device and will be copied when it can.'),
@@ -29,11 +29,11 @@ const WAITING: Record<Waiting, Words> = {
 };
 
 const STOPPED: Record<Stopped, Words> = {
-  newer: bad('Stopped: update the game', 'This copy of Deadhand is older than your save. Close every Deadhand tab and open it again to update it. Cloud save then carries on.'),
+  newer: bad('Stopped until the game is updated', 'This copy of Deadhand is older than your save. Close every Deadhand tab and open it again to update it. Cloud save then carries on.'),
   'wrong-app': WRONG_APP,
-  'damaged-here': bad('Stopped: save unreadable', 'The save on this device cannot be read, so nothing is being copied and the cloud copy is left alone.'),
-  'no-room': bad('Stopped: no storage room', 'This device has run out of storage room, so nothing is being copied. Free some space, then press Sync now.'),
-  'too-big': bad('Stopped: save too big', 'Your save has grown too big for cloud save. It stays on this device.'),
+  'damaged-here': bad('Stopped, this save cannot be read', 'The save on this device cannot be read, so nothing is being copied and the cloud copy is left alone.'),
+  'no-room': bad('Stopped, no storage room', 'This device has run out of storage room, so nothing is being copied. Free some space, then press Sync now.'),
+  'too-big': bad('Stopped, the save is too big', 'Your save has grown too big for cloud save. It stays on this device.'),
   unknown: bad('Stopped by a fault', 'Something went wrong, so cloud save has stopped. Press Sync now to try again.'),
 };
 
@@ -74,3 +74,6 @@ export function shortName(name: string, most = 24): string {
   const letters = [...name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim()];
   return letters.length > most ? `${letters.slice(0, most - 1).join('')}…` : letters.join('');
 }
+
+/** What ends a sentence that ends in `name`: one cut short already ends in its own dots. */
+export const stop = (name: string): string => (name.endsWith('…') ? '' : '.');
