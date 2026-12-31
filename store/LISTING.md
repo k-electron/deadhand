@@ -34,7 +34,13 @@ Games
   that gold or of the character's health, including a game of Russian roulette.
 - **Violence and other content:** cartoon shooting in a flat printed style, without gore. The hero is a skeleton, the
   enemies are casino staff, dice and chips. The story speaks of death and debt. There is a bar that pours drinks.
-- **Data:** no sign-in is needed on the website, and there is no tracking. Progress is stored in the browser. A player
-  can turn on "Cloud save" in Settings, which keeps one copy of it in the player's own Puter key-value store. Opened
-  from Puter, where the player is signed in already, it is on by itself; Settings turns it off or deletes the copy.
+- **Data:** there is no tracking, and no sign-in is needed to play. On the website a first-time visitor is offered
+  "Sign in and play", which opens Puter's own sign-in window (Puter is a separate company, and someone with no account
+  there is shown its sign-up form). "Play on this device only", right under it, and "Learn to play" need no account.
+  Nothing is sent to Puter unless the player presses a button that signs in. Without signing in, progress stays in the
+  browser, and the game asks again: a card on the first screen each time it loads, and one under the result of a first
+  run, a first win or a new character. Signed in, the browser keeps the sign-in token, the game reads the account's name
+  to show it, and one copy of the save is kept in the player's own Puter key-value store. An iPhone or iPad home-screen
+  app is not asked to sign in. Opened from Puter, where the player is signed in already, none of this is asked: cloud
+  save is on by itself, and Settings turns it off or deletes the copy.
 - **Third-party code:** the notices of the libraries used are in `licenses.txt`, served with the game.

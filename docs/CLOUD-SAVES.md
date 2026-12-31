@@ -7,8 +7,9 @@ for it, nothing in a fight touches it, and without it the game is exactly what i
 build with an app id (`VITE_PUTER_APP`); without one the game is exactly as before.
 
 ## Ground rules
-1. Off until the player turns it on. No call is made to Puter before that (inside puter.com it is on, since the player is
-   signed in there; see "Where it runs"). The engine makes no call and writes nothing until `start()`.
+1. Off until the player turns it on, which the game asks them to do up front (see "Asking the player"). No call is made
+   to Puter before they press a button that signs in (inside puter.com it is on, since the player is signed in there; see
+   "Where it runs"). The engine makes no call and writes nothing until `start()`.
 2. What a player chooses away, or what a question replaces, is kept and can be put back (`deadhand.before-move`, as in
    "Move your save"). A routine take or merge loses nothing and leaves that copy alone, so Undo goes back to before the
    last choice, not before the last sync.
@@ -152,9 +153,38 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
   another tab.
 - `question.answer(choice)`; `question.here` and `question.cloud` summarise each side.
 
+## Asking the player
+Playing with cloud save is the main way in; playing on one device is there, plainly worded, and smaller. `rules.ts` holds
+who is asked what and the words, `invite.tsx` draws it.
+
+| Who | What they meet |
+|---|---|
+| New: nothing saved here, no answer yet, signed out | The title's first button is **Sign in and play**, with a line saying it is free, that Puter is a separate company and that progress can be picked up on any device. Under it, **Play on this device only**. "Learn to play" needs no answer. Daily run and the lesson's "Play for real" put the same question first, once a visit |
+| Local: something saved here, or chose this device; cloud save off | A card on the title, on **every load** (not on each return to it), with their runs, wins and markers, **Move to the cloud** and **Not now**. It is part of the page, not over it: Continue or Play keep their place and the focus. After "Not now" the quiet **Keep your progress safe** stays in its place |
+| Local, at the end of a run | A card under the result for a first finished run, a first win or a new character, unless they said "Not now" this visit. It never has the focus |
+| Signed out: cloud save on, session over | The title's card, saying **Sign in again to keep saving to the cloud** |
+| Signed in, or opened inside Puter | Nothing. The usual title |
+
+- "Turn cloud save off" does not silence the card: its words then say that new progress stays in this browser.
+- "Play on this device only" is remembered in `puter.deadhand.choice` (a key no save carries). It is an answer, so they
+  count as local from then on.
+- Nobody is locked out. Play is the first button, as ever, when offline, when the window is refused or cannot open (a
+  controller), when sign-in times out, when the chunk fails or takes more than two seconds, when the browser keeps nothing
+  and when the save is from a newer version. A closed window goes back to the same choice. No button is swapped while a
+  finger or key is down.
+- After a sign-in from the first button the game goes on to the run that was wanted, unless a save came down (they get
+  their own title), a question has to be answered, or the answer took more than eight seconds.
+- A sign-in that ends in a copy shows a short note: saved, and how to pick it up elsewhere.
+- One offer at a time: while cloud save has something to offer, the title does not also offer "Add to home screen" (it
+  stays in Settings). "Move progress" and, off iOS, "Add to home screen" carry a line pointing to cloud save.
+- `ON_IOS_APP` (in `rules.ts`) is false: an iPhone or iPad home-screen app is not asked, since nobody has seen Puter's
+  window answer there. It keeps the usual Play, and the quiet button opens the sheet, which says so.
+
 ## The screens (`src/ui/cloud/`)
-- `gate.tsx` is all that the first load carries. The rest is one chunk, fetched when cloud saves are on, when Puter
-  opened the game, or when the row in Settings shows. A chunk that cannot be fetched leaves the game as it is.
+- The first load carries `gate.tsx` and what asks the player (`invite.tsx`, `rules.ts`, `visit.ts`), so that nothing
+  moves when the rest arrives. The rest is one chunk, fetched when cloud saves are on, when Puter opened the game, when
+  the row in Settings shows, or when something is offered, and before any button that signs in is enabled. Fetching it
+  sends nothing to Puter. A chunk that cannot be fetched leaves the game as it is.
 - **Settings, Cloud save**, beside Move progress and like it only from the title: sign in, the state in words, the
   account, Sync now, Sign out, turn off, and delete the cloud copy.
 - **A sign on the title** while cloud saves are on: saved, or not and why. Nothing shows in a fight.
@@ -184,7 +214,8 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
 
 ## Where it runs
 - The website and the home-screen app: a tap signs in through Puter's window. Whether iOS lets a home-screen app finish
-  that is unproven; when it does not come back, say so and offer "Move progress".
+  that is unproven; when it does not come back, say so and offer "Move progress". Until it is proven the home-screen app
+  is not asked to sign in (`ON_IOS_APP`).
 - puter.com: the app loads the same address, so it is the same app and the same data. The launch address carries the
   player's token: it is taken out of the address bar at once and never logged or stored by us beyond the token it signs in with.
 - Never change the app's address once saves exist: Puter keeps data by address, and changing it can remove data.
@@ -202,4 +233,6 @@ checks the end against its own account of what was paid (`CLOUD_LONG=1` for hund
 `cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one,
 `cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `node scripts/cloud-tabs-check.cjs`
 runs the engine in a real browser with a pretend store (two devices, two tabs, hidden, offline, a count of requests).
-The screens are checked in a browser against a pretend Puter by `scripts/cloud-check.cjs`.
+Who is asked, and the words, are tested in `tests/cloud-rules.test.ts`. The screens are checked in a browser against a
+pretend Puter by `scripts/cloud-check.cjs`. The other browser checks start on a fresh profile and press "Play on this
+device only" where it shows (`scripts/device-only.cjs`).
