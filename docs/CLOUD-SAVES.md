@@ -129,10 +129,10 @@ device that has synced since does not show it.
 
 ## Accounts
 The sync state is tied to one account. Another account signing in: ask; never merged by itself. Signing out keeps the
-save here and stops syncing; the same account later goes on from where it was. To build: guests on puter.com lose their
-data when the session ends, so say so (`account.guest`) and do not call it safe.
+save here and stops syncing; the same account later goes on from where it was. Guests on puter.com lose their
+data when the session ends, so the screens say so (`account.guest`) and do not call it safe.
 
-Turning it off: "Stop syncing" (keeps both copies) and "Delete the cloud copy" (removes both keys; another linked device
+Turning it off: "Turn cloud save off" (keeps both copies) and "Delete the cloud copy" (removes both keys; another linked device
 is then asked, it does not write the copy back).
 
 ## When it syncs
@@ -151,7 +151,20 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
   signed in (which is then asked about). `status.waiting` with `play`: a cloud copy is waiting for the title, here or in
   another tab.
 - `question.answer(choice)`; `question.here` and `question.cloud` summarise each side.
-- Upgrade messages and "sold back" notices already show on the title (`game.message`, `closeMessage`).
+
+## The screens (`src/ui/cloud/`)
+- `gate.tsx` is all that the first load carries. The rest is one chunk, fetched when cloud saves are on, when Puter
+  opened the game, or when the row in Settings shows. A chunk that cannot be fetched leaves the game as it is.
+- **Settings, Cloud save**, beside Move progress and like it only from the title: sign in, the state in words, the
+  account, Sync now, Sign out, turn off, and delete the cloud copy.
+- **A sign on the title** while cloud saves are on: saved, or not and why. Nothing shows in a fight.
+- **The question**, one design for all six kinds: the two sides side by side, what each choice does to the other, and
+  "Decide later". It is opened from the sign, or at once after the player's own sign-in or Sync now. A copy is promised
+  only where the engine keeps one for the player (the one "Undo the last move" puts back).
+- Turning it off is remembered (`deadhand.cloud`), so that opening from Puter does not turn it on again.
+- `src/cloud/peek.ts` reads what the screens show beyond `Summary`: unlocked characters, the last run's end, and
+  Puter's code for a refusal (`email_confirmation_required`).
+- Upgrade messages and "sold back" notices show on the title (`game.message`, `closeMessage`).
 
 ## Known limits
 - Receipts cover 100 runs. When one side has booked more than that since the last shared copy and there is no such copy
@@ -166,20 +179,20 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
 - Undo holds one copy. Two choices in a row keep only the save from before the second.
 - `deadhand.sync` holds up to four copies of the career.
 - The store must time its own calls out: the engine waits as long as it does.
+- A page that closes as a round starts would leave its tab lease behind for a minute; the screens drop it (`live.ts`).
 
-## Where it runs (to build)
+## Where it runs
 - The website and the home-screen app: a tap signs in through Puter's window. Whether iOS lets a home-screen app finish
-  that is unproven; when it does not come back, say so and offer the code from "Move your save".
+  that is unproven; when it does not come back, say so and offer "Move progress".
 - puter.com: the app loads the same address, so it is the same app and the same data. The launch address carries the
-  player's token: it is taken out of the address bar at once and never logged or stored by us beyond what Puter's own
-  library does.
+  player's token: it is taken out of the address bar at once and never logged or stored by us beyond the token it signs in with.
 - Never change the app's address once saves exist: Puter keeps data by address, and changing it can remove data.
 
-## Talking to Puter (to build)
-Sign-in uses Puter's own library, bundled at a fixed version, loaded on the tap that needs it and left out of the offline
-copy. Reading and writing goes through one small file, an implementation of `Store` (`src/cloud/store.ts`), with plain
-requests and its own time limits: the library opens windows by itself when a session has expired, the network is down or
-the allowance is spent, which must never happen in a game. Errors come out as one of: `offline`, `signed-out`,
+## Talking to Puter
+Puter's library is not used. Sign-in opens Puter's window itself (`signin.ts`), and reading and writing goes through one
+small file (`puter.ts`), an implementation of `Store` (`src/cloud/store.ts`), with plain requests and its own time limits:
+the library opens windows by itself when a session has expired, the network is down or the allowance is spent, which must
+never happen in a game. Errors come out as one of: `offline`, `signed-out`,
 `allowance-spent`, `refused`, `damaged`, `wrong-app`. A read that fails is an error, never "nothing there".
 
 ## Tests
@@ -188,3 +201,4 @@ checks the end against its own account of what was paid (`CLOUD_LONG=1` for hund
 `cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one,
 `cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `node scripts/cloud-tabs-check.cjs`
 runs the engine in a real browser with a pretend store (two devices, two tabs, hidden, offline, a count of requests).
+The screens are checked in a browser against a pretend Puter by `scripts/cloud-check.cjs`.

@@ -118,8 +118,8 @@ guessing or throwing; use it, not `loadMeta`, on anything that did not come from
 
 If the browser refuses storage, `main.ts` keeps the game in memory and the title screen says so.
 
-**Cloud saves** are optional and not yet turned on anywhere: the engine is in `src/cloud/`, and [CLOUD-SAVES.md](CLOUD-SAVES.md)
-says how it behaves. It reads the save through `readBundle` and `upgrade`, and replaces it through `applyBundle`.
+**Cloud saves** are optional, and only in a build with a Puter app id: the engine is in `src/cloud/`, its screens in
+`src/ui/cloud/`, and [CLOUD-SAVES.md](CLOUD-SAVES.md) says how it behaves. It reads the save through `readBundle` and `upgrade`, and replaces it through `applyBundle`.
 
 ## Installed app
 A plain web page the browser can add to a home screen; no store, no wrapper. `vite.config.ts` writes `sw.js` from
