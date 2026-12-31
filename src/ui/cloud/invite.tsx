@@ -12,7 +12,7 @@ import { focusFirst, topLayer } from '../nav';
 import { Button, Modal } from '../widgets';
 import { chunk, failed, held, launch, load } from './gate';
 import styles from './invite.css?inline';
-import { anything, cardWords, endWords, goodMoment, ON_IOS_APP, opening, standing, type Opening, type Standing } from './rules';
+import { anything, cardWords, CLEARED, CLEARED_APP, endWords, goodMoment, ON_IOS_APP, opening, standing, type Opening, type Standing } from './rules';
 import { arriving, asked, choseDevice, chooseDevice, notNow, offered, putAway, slow } from './visit';
 
 /** How long the title waits for the rest before it offers the usual Play instead, and then keeps to it. */
@@ -338,7 +338,8 @@ export function TitleCloud() {
 
   const meta = game.meta.value;
   const words = card ? cardWords(kind === 'signed-out' ? 'signed-out' : now!.linked ? 'off' : 'local',
-    { runs: meta.runs, wins: meta.wins, markers: meta.markers, savedRun: game.hasSavedRun.value }) : null;
+    { runs: meta.runs, wins: meta.wins, markers: meta.markers, savedRun: game.hasSavedRun.value },
+    homeScreenApple() ? CLEARED_APP : CLEARED) : null;
   return (
     <>
       {words && (

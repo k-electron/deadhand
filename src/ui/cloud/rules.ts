@@ -84,29 +84,32 @@ const single = (parts: readonly string[]): boolean => parts.length === 1 && part
 export const COMPANY = 'Free and optional. It uses your account at Puter, a separate company.';
 export const CLEARED = 'A browser can clear saved games, for example when you clear site data, or in Safari after a while without playing.';
 
+/** For a home-screen app, whose save goes with it. */
+export const CLEARED_APP = 'Removing this app from your home screen can take your saved game with it.';
+
 export interface Card { lead: string; more: string; action: string }
 
 /** The title's card. `off`: there is a copy in the cloud from before, so "only here" is true of what is new alone. */
-export function cardWords(kind: 'local' | 'off' | 'signed-out', n: Counts): Card {
+export function cardWords(kind: 'local' | 'off' | 'signed-out', n: Counts, cleared = CLEARED): Card {
   const parts = career(n);
   const has = parts.length ? joined(parts) : '';
   if (kind === 'signed-out') {
     return {
       lead: 'Sign in again to keep saving to the cloud.',
-      more: `${has ? `You have ${has}. ` : ''}Until you sign in, new progress is kept only in this browser.`,
+      more: `${has ? `You have ${has}. ` : ''}Until you sign in, new progress is kept only on this device.`,
       action: 'Sign in again',
     };
   }
   if (kind === 'off') {
     return {
-      lead: 'Cloud save is off, so new progress is kept only in this browser.',
-      more: has ? `You have ${has} here. ${CLEARED}` : CLEARED,
+      lead: 'Cloud save is off, so new progress is kept only on this device.',
+      more: has ? `You have ${has} here. ${cleared}` : cleared,
       action: 'Move to the cloud',
     };
   }
-  const lead = has ? `${has} ${single(parts) ? 'is' : 'are'} kept only in this browser.`
-    : `Your ${n.savedRun ? 'run' : 'progress'} is kept only in this browser.`;
-  return { lead, more: CLEARED, action: 'Move to the cloud' };
+  const lead = has ? `${has} ${single(parts) ? 'is' : 'are'} kept only on this device.`
+    : `Your ${n.savedRun ? 'run' : 'progress'} is kept only on this device.`;
+  return { lead, more: cleared, action: 'Move to the cloud' };
 }
 
 /** The end screen's card, under the good news. */
@@ -117,7 +120,7 @@ export function endWords(n: { wins: number; markers: number; characters: number;
   ];
   const they = single(parts) ? 'it lives' : 'they live';
   const has = parts.length ? `You have ${joined(parts)}. ` : 'Your first run is done. ';
-  const where = n.off ? 'Cloud save is off, so anything new stays only in this browser.'
-    : parts.length ? `Right now ${they} only in this browser.` : 'Right now your progress lives only in this browser.';
+  const where = n.off ? 'Cloud save is off, so anything new stays only on this device.'
+    : parts.length ? `Right now ${they} only on this device.` : 'Right now your progress lives only on this device.';
   return { lead: has + where, more: COMPANY, action: 'Move to the cloud' };
 }

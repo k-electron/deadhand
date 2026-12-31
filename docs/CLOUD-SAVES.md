@@ -165,7 +165,7 @@ who is asked what and the words, `invite.tsx` draws it.
 | Signed out: cloud save on, session over | The title's card, saying **Sign in again to keep saving to the cloud** |
 | Signed in, or opened inside Puter | Nothing. The usual title |
 
-- "Turn cloud save off" does not silence the card: its words then say that new progress stays in this browser.
+- "Turn cloud save off" does not silence the card: its words then say that new progress stays on this device.
 - "Play on this device only" is remembered in `puter.deadhand.choice` (a key no save carries). It is an answer, so they
   count as local from then on.
 - Nobody is locked out. Play is the first button, as ever, when offline, when the window is refused or cannot open (a

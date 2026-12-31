@@ -151,8 +151,6 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
             </div>
           )}
           <div class="news">
-            {/* A phone on its side has no room between: there it heads this column. Only one of the two shows. */}
-            {import.meta.env.VITE_PUTER_APP && <EndCard screen={screen} at="news" />}
             <Tip at="end" />
             {screen.done.length > 0 && (
               <section class="done-list" aria-label="Contracts completed">
@@ -188,6 +186,8 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
               {screen.unlocked.map((u) => <span key={u} class="stamp">{u} unlocked</span>)}
             </div>
             {screen.markers > 0 && <Intro id="markers" />}
+            {/* A phone on its side has no room between: there it ends this column, under what the run gave. Only one of the two shows. */}
+            {import.meta.env.VITE_PUTER_APP && <EndCard screen={screen} at="news" />}
             {screen.unlocked.some((u) => u.startsWith('Stake')) && <Intro id="stake" />}
           </div>
           <dl>

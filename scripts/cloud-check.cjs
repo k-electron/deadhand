@@ -359,8 +359,16 @@ class Device {
       }
       for (const card of document.querySelectorAll('.invite-card.end-card')) {
         if (!card.getClientRects().length) continue;
+        // On a phone what the run gave comes first, and the card may be a scroll away: it has to be whole once there.
+        const done = document.querySelector('.screen-end .done-list');
+        if (done && done.getBoundingClientRect().bottom > card.getBoundingClientRect().top + 1) out.push('the end card stands before what the run gave');
+        let box = card.parentElement;
+        while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+        const from = box?.scrollTop ?? 0;
+        if (card.matches('.at-news')) card.scrollIntoView({ block: 'center', behavior: 'instant' });
         const c = card.getBoundingClientRect();
-        if (c.bottom > innerHeight + 1) out.push('the end card is below the fold');
+        if (box) setTimeout(() => { box.scrollTop = from; });
+        if (c.bottom > innerHeight + 1) out.push('the end card cannot be reached');
         for (const other of document.querySelectorAll('.screen-end .end-actions, .screen-end .killer, .screen-end h1')) {
           if (!apart(c, other.getBoundingClientRect())) out.push(`the end card lies on ${other.className || other.tagName}`);
         }
@@ -845,7 +853,7 @@ const JOURNEYS = {
     await d.page.waitForTimeout(600);
     ok(world.calls.length === calls && await d.page.locator('.cloud-sign').count() === 0, 'off stays off, and asks nothing');
     // Turning it off does not silence the card, and what it says is true of a copy left in the account.
-    await d.cardSays('Cloud save is off, so new progress is kept only in this browser.');
+    await d.cardSays('Cloud save is off, so new progress is kept only on this device.');
     await d.cardSays(/You have 57 runs, 9 wins and 4321 markers here/);
     await d.shot('card-off');
     await d.sheet();
@@ -941,7 +949,7 @@ const JOURNEYS = {
 
     const w2 = puter();
     const d = await (await device(browser, dist, w2, { meta: career(), ...app })).open();
-    await d.cardSays('57 runs, 9 wins and 4321 markers are kept only in this browser.');
+    await d.cardSays('57 runs, 9 wins and 4321 markers are kept only on this device.');
     await d.ready('Move to the cloud');
     await d.shot('iphone-card');
     // A window the player closes is a change of mind, not a failure.
@@ -978,7 +986,7 @@ const JOURNEYS = {
 
     const e = await (await device(browser, dist, puter(), { meta: career({ runs: 0, wins: 0, markers: 5 }), ...app })).open();
     await e.die();
-    await e.cardSays(/only in this browser/);
+    await e.cardSays(/only on this device/);
     await e.shot('iphone-end');
     await e.done('iphone, the end of a first run');
   },
@@ -1006,7 +1014,7 @@ const JOURNEYS = {
     };
     const key = (k) => d.page.keyboard.press(k);
     // Keyboard alone, from the title to signed in and a question answered.
-    await d.cardSays('3 runs, 9 wins and 77 markers are kept only in this browser.');
+    await d.cardSays('3 runs, 9 wins and 77 markers are kept only on this device.');
     await reach(key, /^Not now$/, ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp']);
     await reach(key, /^Settings$/, ['ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
     await key('Enter');
@@ -1159,7 +1167,7 @@ const JOURNEYS = {
     await d.says(/keeps a copy of your save in your own free Puter account/);
     await d.press('Close');
     await d.reload();
-    await d.cardSays('Your progress is kept only in this browser.');
+    await d.cardSays('Your progress is kept only on this device.');
     await d.shot('device-only-next-visit');
     ok(!world.calls.length && d.windows() === 0, 'and nothing went to Puter');
     await d.done('new: this device only');
@@ -1281,7 +1289,7 @@ const JOURNEYS = {
     await d.done('offline');
 
     const e = await (await device(browser, dist, puter(), { meta: career() })).open();
-    await e.cardSays(/are kept only in this browser/);
+    await e.cardSays(/are kept only on this device/);
     await e.ctx.setOffline(true);
     await e.cardSays('You are offline. Signing in needs a connection.');
     ok(await e.button('Move to the cloud').evaluate((b) => b.classList.contains('off')), 'the card says so and waits');
@@ -1350,7 +1358,7 @@ const JOURNEYS = {
     const d = await (await device(browser, dist, world, { meta: career() })).open();
     const play = () => d.button('Play').boundingBox();
     const before = await play();
-    await d.cardSays('57 runs, 9 wins and 4321 markers are kept only in this browser.');
+    await d.cardSays('57 runs, 9 wins and 4321 markers are kept only on this device.');
     await d.cardSays('Free and optional. It uses your account at Puter, a separate company.');
     await d.cardSays(/A browser can clear saved games/);
     await d.ready('Move to the cloud');
@@ -1380,7 +1388,7 @@ const JOURNEYS = {
     await d.reload();
     await d.run('gunslinger', 'HELD');
     await d.reload();
-    await d.cardSays(/are kept only in this browser/);
+    await d.cardSays(/are kept only on this device/);
     ok(await d.has('Continue'), 'with a run waiting');
     if (!phone) ok(/Continue/.test(await d.focus()), `the ring is on Continue: ${await d.focus()}`);
     await d.shot('card-saved-run');
@@ -1430,7 +1438,7 @@ const JOURNEYS = {
     world.revoke();
     await d.reload();
     await d.cardSays('Sign in again to keep saving to the cloud.');
-    await d.cardSays(/You have 57 runs, 9 wins and 4321 markers. Until you sign in, new progress is kept only in this browser./);
+    await d.cardSays(/You have 57 runs, 9 wins and 4321 markers. Until you sign in, new progress is kept only on this device./);
     await d.cardSays('Signing in uses Puter, a separate company.');
     ok(await d.has('Play') && await d.has('Not now'), 'and Play is as it was');
     await d.shot('signed-out');
@@ -1453,7 +1461,7 @@ const JOURNEYS = {
     await d.ready('Sign in and play');
     await d.tapName('Play on this device only');
     await d.die();
-    await d.cardSays(/only in this browser/);
+    await d.cardSays(/only on this device/);
     await d.cardSays('Free and optional. It uses your account at Puter, a separate company.');
     await d.ready('Move to the cloud');
     ok(await d.has('Not now'), 'with a way to say no');
@@ -1480,7 +1488,7 @@ const JOURNEYS = {
     const e = await (await device(browser, dist, puter(), { meta: career({ runs: 12, wins: 0, characters: ['gunslinger'] }) })).open();
     await e.die('d.run.value.stats.goldEarned = 500;');
     await e.says(/Dealer.s Daughter/);
-    await e.cardSays(/only in this browser/);
+    await e.cardSays(/only on this device/);
     await e.shot('end-character');
     await e.ready('Move to the cloud');
     await e.tapName('Move to the cloud');
@@ -1490,7 +1498,7 @@ const JOURNEYS = {
 
     // "Not now" on the title holds for the visit.
     const f = await (await device(browser, dist, puter(), { meta: career({ runs: 0, wins: 0, markers: 5 }) })).open();
-    await f.cardSays('5 markers are kept only in this browser.');
+    await f.cardSays('5 markers are kept only on this device.');
     await f.tapName('Not now');
     await f.die();
     await f.page.waitForTimeout(500);
@@ -1500,7 +1508,7 @@ const JOURNEYS = {
     // "Not now" on the end screen.
     const g = await (await device(browser, dist, puter(), { meta: career({ runs: 0, wins: 0, markers: 5 }) })).open();
     await g.die();
-    await g.cardSays(/only in this browser/);
+    await g.cardSays(/only on this device/);
     await g.tapName('Not now');
     await g.noCard('not now on the end screen');
     await g.page.evaluate(() => window.deadhand.goto('title'));
@@ -1513,7 +1521,7 @@ const JOURNEYS = {
     const world = puter();
     const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36';
     const d = await (await device(browser, dist, world, { meta: career(), userAgent: phone ? android : undefined })).open();
-    await d.cardSays(/are kept only in this browser/);
+    await d.cardSays(/are kept only on this device/);
     const home = () => d.page.locator('.screen-title').getByRole('button', { name: 'Add to home screen' }).count();
     ok(await home() === 0, 'one offer at a time: no home screen on the title beside the card');
     await d.tapName('Not now');

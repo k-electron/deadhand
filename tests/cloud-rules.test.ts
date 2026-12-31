@@ -86,16 +86,16 @@ describe('what the cards say', () => {
   const n = { runs: 57, wins: 9, markers: 4321, savedRun: false };
 
   it('names the numbers that are kept only here', () => {
-    expect(cardWords('local', n).lead).toBe('57 runs, 9 wins and 4321 markers are kept only in this browser.');
-    expect(cardWords('local', { ...n, runs: 1, wins: 0, markers: 0 }).lead).toBe('1 run is kept only in this browser.');
-    expect(cardWords('local', { ...n, runs: 2, wins: 0, markers: 1 }).lead).toBe('2 runs and 1 marker are kept only in this browser.');
-    expect(cardWords('local', { runs: 0, wins: 0, markers: 0, savedRun: true }).lead).toBe('Your run is kept only in this browser.');
-    expect(cardWords('local', { runs: 0, wins: 0, markers: 0, savedRun: false }).lead).toBe('Your progress is kept only in this browser.');
+    expect(cardWords('local', n).lead).toBe('57 runs, 9 wins and 4321 markers are kept only on this device.');
+    expect(cardWords('local', { ...n, runs: 1, wins: 0, markers: 0 }).lead).toBe('1 run is kept only on this device.');
+    expect(cardWords('local', { ...n, runs: 2, wins: 0, markers: 1 }).lead).toBe('2 runs and 1 marker are kept only on this device.');
+    expect(cardWords('local', { runs: 0, wins: 0, markers: 0, savedRun: true }).lead).toBe('Your run is kept only on this device.');
+    expect(cardWords('local', { runs: 0, wins: 0, markers: 0, savedRun: false }).lead).toBe('Your progress is kept only on this device.');
   });
 
   it('does not say "only here" of what is also in the cloud', () => {
     const off = cardWords('off', n);
-    expect(off.lead).toBe('Cloud save is off, so new progress is kept only in this browser.');
+    expect(off.lead).toBe('Cloud save is off, so new progress is kept only on this device.');
     expect(off.more).toContain('You have 57 runs, 9 wins and 4321 markers here.');
   });
 
@@ -108,12 +108,12 @@ describe('what the cards say', () => {
 
   it('names what was gained, and says the service is free, optional and another company', () => {
     const end = endWords({ wins: 0, markers: 34, characters: 2, off: false });
-    expect(end.lead).toBe('You have 34 markers and 2 characters. Right now they live only in this browser.');
+    expect(end.lead).toBe('You have 34 markers and 2 characters. Right now they live only on this device.');
     expect(end.more).toBe('Free and optional. It uses your account at Puter, a separate company.');
-    expect(endWords({ wins: 0, markers: 1, characters: 1, off: false }).lead).toBe('You have 1 marker. Right now it lives only in this browser.');
-    expect(endWords({ wins: 0, markers: 0, characters: 1, off: false }).lead).toBe('Your first run is done. Right now your progress lives only in this browser.');
+    expect(endWords({ wins: 0, markers: 1, characters: 1, off: false }).lead).toBe('You have 1 marker. Right now it lives only on this device.');
+    expect(endWords({ wins: 0, markers: 0, characters: 1, off: false }).lead).toBe('Your first run is done. Right now your progress lives only on this device.');
     expect(endWords({ wins: 1, markers: 90, characters: 1, off: true }).lead)
-      .toBe('You have 1 win and 90 markers. Cloud save is off, so anything new stays only in this browser.');
+      .toBe('You have 1 win and 90 markers. Cloud save is off, so anything new stays only on this device.');
   });
 
   it('keeps to plain words', () => {

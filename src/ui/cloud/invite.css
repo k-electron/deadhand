@@ -59,6 +59,8 @@
   .deadhand .end-card .invite-buttons .btn { padding-inline: 8px; font-size: 13px; white-space: nowrap; }
   /* So that the card shows without scrolling, the news starts at the top of its column. */
   .deadhand .screen-end:has(.end-card) .news { justify-content: flex-start; }
+  /* What the run gave, then the card, then any tip about the screen. */
+  .deadhand .screen-end:has(.end-card) .news > .coach-screen { order: 1; }
   .deadhand .invite-new { gap: 4px; }
   .deadhand .invite-line { font-size: 12px; line-height: 1.3; }
   .deadhand .menu .btn.invite-device { font-size: 13px; }
