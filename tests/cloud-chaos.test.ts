@@ -22,6 +22,7 @@ vi.mock('../src/run/transfer', async (original) => {
 
 import { keyOf, sideOf } from '../src/cloud/side';
 import { PERKS } from '../src/run/perks';
+import { resetBarred } from '../src/run/reset';
 import { finishWrites } from '../src/run/save';
 import { readNotes } from '../src/run/upgrade';
 import { audit, CHARACTERS_HERE, cut, Device, memory, World } from './cloud-kit';
@@ -162,4 +163,107 @@ describe('devices that sync through a bad network', () => {
   it('three agree in the end, with nothing made or lost', () => many({ devices: 3, rounds, upgrade: false, copied: true }, seeds, 1001), 600_000);
   it('a reset arriving at one first ends the same everywhere', () => many({ devices: 2, rounds, upgrade: true, copied: true }, seeds, 2001), 600_000);
   it('so does it with three, one of them late', () => many({ devices: 3, rounds, upgrade: true }, seeds, 3001), 600_000);
+});
+
+// ---------- With "Reset progress" ----------
+
+/** What a device has in its career and nowhere else: one word each time anything is played on it. */
+const word = (n: number): string => `word${n}~`;
+
+/** Everything stored anywhere that could hold progress. */
+async function anywhere(w: World, devices: Device[]): Promise<string> {
+  const zlib = await import('node:zlib');
+  const unpack = (raw: string | null): string => {
+    try { return raw === null ? '' : zlib.gunzipSync(Buffer.from(raw, 'base64')).toString(); } catch { return ''; }
+  };
+  return [
+    ...devices.map((d) => JSON.stringify(d.storage.all())),
+    ...[...w.clouds.values()].flatMap((c) => [unpack(c.doc), unpack(c.before)]),
+  ].join('\n');
+}
+
+interface Resets { seed: number; devices: number; rounds: number; resets: number; upgrade?: boolean; copied?: boolean }
+
+async function resetWorld({ seed, devices: count, rounds, resets, upgrade, copied }: Resets): Promise<{ kept: number; erased: number }> {
+  const w = new World(seed);
+  // Two resets that knew nothing of each other are settled by the clocks that pressed them, so with more than one the
+  // clocks here are right. With one reset they may be as wrong as anywhere.
+  const skew = (i: number): number => (resets === 1 ? [0, -36 * 3600_000, 400 * 24 * 3600_000][i]! : 0);
+  const devices = Array.from({ length: count }, (_, i) => w.device(`d${i}`, skew(i)));
+  devices[0]!.playRoom();
+  devices[0]!.playRoom(5);
+  for (const d of devices) await d.go();
+  const asked = new Set<string>();
+  /** Words and runs that were anywhere when a reset was made. */
+  const erased = new Set<string>();
+  const words = new Set<string>();
+  /** Words written since the one reset, by a device that had it. */
+  const since = new Set<string>();
+  const due = new Set(Array.from({ length: resets }, () => Math.floor(rounds * (0.15 + w.dice.next() * 0.7))));
+  let done = 0;
+  for (let i = 0; i < rounds; i++) {
+    if (upgrade && i === Math.floor(rounds * 0.4)) devices[0]!.upgrade([STEP]);
+    if (upgrade && count > 2 && i === Math.floor(rounds * 0.7)) devices[1]!.upgrade([STEP]);
+    if (copied && i === Math.floor(rounds * 0.5)) {
+      const twin = new Device(w, 'copy', devices[0]!.skew, memory(devices[0]!.storage.all()));
+      twin.steps = devices[0]!.steps;
+      twin.reload();
+      devices.push(twin);
+    }
+    const d = w.dice.pick(devices);
+    // Not offered over a save from a newer version, as on a device still to be updated.
+    if (due.has(i) && resetBarred(d.storage)) due.add(i + 1);
+    else if (due.has(i)) {
+      for (const x of words) erased.add(x);
+      for (const id of w.ledger.begun) erased.add(`"${id}"`);
+      // Now and then the page is closed, or out of room, in the middle of it.
+      if (w.dice.chance(0.3)) {
+        const was = d.storage.getItem('deadhand.sync');
+        cut(d, w.dice.int(12), w.dice.pick(['closed', 'full', 'stuck'] as const));
+        try { d.reset(); } catch { /* says so, or is gone */ }
+        d.storage.trip = null;
+        finishWrites(d.storage);
+        d.reload();
+        // Whole or not at all: if not at all, it is pressed again.
+        if (d.storage.getItem('deadhand.sync') === was) d.reset();
+      } else {
+        d.reset();
+      }
+      done++;
+    }
+    const x = word(i);
+    d.change((m) => { m.seenVices = [...m.seenVices, x]; });
+    words.add(x);
+    if (done && resets === 1 && (d.storage.getItem('deadhand.learned') ?? '').includes('reset:')) since.add(x);
+    await act(w, devices, d, asked);
+  }
+  if (upgrade) for (const d of devices) if (!d.steps.length) d.upgrade([STEP]);
+  await quiet(w, devices, asked);
+  const label = `seed ${seed}`;
+  expect(done, label).toBeGreaterThan(0);
+  const all = await anywhere(w, devices);
+  for (const x of erased) expect(all.includes(x), `${label}: ${x} is back`).toBe(false);
+  for (const x of since) expect(devices[0]!.meta.seenVices, `${label}: lost, played after the reset`).toContain(x);
+  return { kept: since.size, erased: erased.size };
+}
+
+async function resetWorlds(plan: Omit<Resets, 'seed'>, seeds: number, from: number): Promise<void> {
+  let kept = 0;
+  let erased = 0;
+  for (let seed = from; seed < from + seeds; seed++) {
+    const got = await resetWorld({ ...plan, seed });
+    kept += got.kept;
+    erased += got.erased;
+  }
+  expect(erased).toBeGreaterThan(seeds * 3);
+  if (plan.resets === 1) expect(kept).toBeGreaterThan(seeds * 3);
+  if (LONG) console.log(`${seeds} worlds with ${plan.resets} resets: ${erased} things erased, ${kept} kept from after`);
+}
+
+describe('resets among devices that sync through a bad network', () => {
+  const [seeds, rounds] = LONG ? [200, 150] : [12, 70];
+  it('after one reset nothing from before it is seen again, and everything since is kept', () => resetWorlds({ devices: 2, rounds, resets: 1 }, seeds, 4001), 600_000);
+  it('with three devices and a copied profile', () => resetWorlds({ devices: 3, rounds, resets: 1, copied: true }, seeds, 5001), 600_000);
+  it('with several resets crossing', () => resetWorlds({ devices: 3, rounds, resets: 4, copied: true }, seeds, 6001), 600_000);
+  it('with an upgrade on the way', () => resetWorlds({ devices: 3, rounds, resets: 2, upgrade: true }, seeds, 7001), 600_000);
 });

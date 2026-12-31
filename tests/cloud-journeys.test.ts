@@ -579,24 +579,6 @@ describe('the audit journeys', () => {
     expect(a.meta.runs).toBe(2);
     expect(a.question).toBeNull();
   });
-
-  it('journey 29: a wipe while linked replaces the cloud copy and reaches the other device, with the old one kept', async () => {
-    const { w, a, b } = await linked();
-    const doc = cloudOf(a).doc;
-    for (const k of Object.keys(a.progress())) a.storage.removeItem(k);
-    a.storage.removeItem('deadhand.meta.bak');
-    a.sync.wiped();
-    w.pass(3);
-    await a.go('auto');
-    saved(a);
-    expect(a.meta.runs).toBe(0);
-    expect((await a.doc())!.epoch).toBe(2);
-    expect(cloudOf(a).before).toBe(doc);
-    await b.go();
-    expect(b.meta.runs).toBe(0);
-    expect(notes(b)).toContain('epoch:2');
-    expect(loadMeta(shelf(JSON.parse(b.storage.getItem(BEFORE)!) as Record<string, string>)).runs).toBe(2);
-  });
 });
 
 describe('when it runs', () => {
@@ -605,7 +587,6 @@ describe('when it runs', () => {
     const all = a.storage.all();
     for (const why of ['launch', 'auto', 'button'] as const) await a.sync.sync(why);
     await a.sync.tick();
-    a.sync.wiped();
     a.sync.signedOut();
     expect(a.status).toEqual({ state: 'off' });
     expect(a.store.calls).toEqual([]);

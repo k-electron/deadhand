@@ -9,6 +9,7 @@ import { shelf, type Bundle } from '../src/run/bundle';
 import { CONTRACTS, judge, togglePin } from '../src/run/contracts';
 import { addMastery } from '../src/run/mastery';
 import { buyPerk, PERKS } from '../src/run/perks';
+import { resetId, resetProgress } from '../src/run/reset';
 import { completeNode, enterNode, newRun, openStairs, climb, reachable, settle, type Settlement } from '../src/run/run';
 import { claimRun, clearRun, loadMeta, loadRun, saveMeta, saveRun, saveSession } from '../src/run/save';
 import type { UpgradeStep } from '../src/run/steps';
@@ -303,6 +304,12 @@ export class Device {
     saveRun(this.storage, run);
     saveSession(this.storage, run, { id: 'rest' }, null);
     this.stamp();
+  }
+
+  /** "Reset progress": the game is opened afresh straight after. */
+  reset(): void {
+    resetProgress(this.storage, resetId(this.now(), `${this.name}-${++ids}`));
+    this.reload();
   }
 
   abandon(): void {

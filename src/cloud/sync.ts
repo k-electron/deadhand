@@ -4,6 +4,7 @@ import { signal, type Signal } from '@preact/signals';
 import { ROOMS, type RoomId } from '../run/bar';
 import { readBundle, type Bundle } from '../run/bundle';
 import { PERKS } from '../run/perks';
+import { erasedKeys, hasReset, MARKS_KEPT, markFor, marksOf, newcomerHints, newest, RESET_JUMP, resetId } from '../run/reset';
 import { finishWrites, KEY, newerStored, RUN_VERSION, saveRun, versionIn, writeTogether } from '../run/save';
 import { STEPS, type UpgradeStep } from '../run/steps';
 import { BEFORE, changesFor, gather, MOVED } from '../run/transfer';
@@ -141,9 +142,14 @@ interface State {
   empty: number;
   /** Progress here was wiped on purpose. */
   wiped: boolean;
+  /** Resets this device has had, as their marks, and those an account's cloud copy has yet to get. */
+  resets: string[];
+  owed: Owed[];
   /** Counts the times syncing was told to leave off, so that a round under way, in any tab, does. */
   cut: number;
 }
+
+interface Owed { account: string; id: string }
 
 interface Decision { kind: Kind; choice: Choice; shown: string }
 
@@ -198,6 +204,9 @@ function stateOf(v: unknown): State | null {
     pending: v.pending === 'play' || v.pending === 'do' ? v.pending : '',
     halt: HALTS.includes(v.halt as State['halt']) ? (v.halt as State['halt']) : '',
     empty: num(v.empty), wiped: v.wiped === true, cut: count(v.cut),
+    resets: (Array.isArray(v.resets) ? v.resets : []).filter((x): x is string => typeof x === 'string').slice(-MARKS_KEPT),
+    owed: (Array.isArray(v.owed) ? v.owed : [])
+      .flatMap((o) => (isObject(o) && typeof o.account === 'string' && typeof o.id === 'string' ? [{ account: o.account, id: o.id }] : [])).slice(-8),
   };
 }
 
@@ -293,19 +302,13 @@ export class CloudSync {
     this.status.value = { state: 'waiting', reason: 'signed-out' };
   }
 
-  /** Progress here was wiped on purpose: the wipe is to replace the cloud copy, not be filled back from it. */
-  wiped(): void {
-    const st = this.load();
-    if (st?.career) this.save({ ...st, wiped: true, pending: 'do' });
-  }
-
   // ---------- The state on the device ----------
 
   private fresh(): State {
     return {
       v: STATE_VERSION, on: false, device: this.d.random(), account: '', name: '', career: '', epoch: 0, seen: {}, ids: {},
       n: 0, mine: [], bases: [], sent: null, moved: this.kept(), synced: '', changed: { mark: '', at: 0 }, at: 0, wrote: 0, fails: 0, retry: 0,
-      pending: '', halt: '', empty: 0, wiped: false, cut: 0,
+      pending: '', halt: '', empty: 0, wiped: false, cut: 0, resets: [], owed: [],
     };
   }
 
@@ -398,6 +401,9 @@ export class CloudSync {
     const reading = readBundle(bundle);
     if (reading.state === 'damaged' || reading.state === 'newer') return null;
     const side = sideOf(bundle, st.changed.at);
+    // A code from before a reset, loaded since, does not undo the reset.
+    this.mark(side, marksOf(st.resets, st.career));
+    this.forget(st, side);
     // A run saved without an id is given one here, so that it is the same run from now on.
     if (reading.state === 'ok' && reading.run && !reading.run.id) saveRun(storage, side.run!);
     const mark = hash(keyOf(side));
@@ -438,7 +444,7 @@ export class CloudSync {
         const here = this.local(st);
         if (here && hash(keyOf(here)) === st.synced) return;
         if (now >= st.wrote && now - st.wrote < SPACING) { this.wait(st, 'later'); return; }
-      } else if (st.pending === 'do' && now >= st.wrote && now - st.wrote < SPACING && st.career && !st.empty) return;
+      } else if (st.pending === 'do' && now >= st.wrote && now - st.wrote < SPACING && st.career && !st.empty && !st.wiped) return;
     }
     if (!this.d.calm()) { this.save({ ...st, pending: st.pending || 'do' }); return; }
     if (this.newerHere()) { this.halt(st, 'newer'); return; }
@@ -499,17 +505,48 @@ export class CloudSync {
   }
 
   private async decide(r: Round, damaged: boolean): Promise<void> {
-    const { st, doc, here, who } = r;
+    const { st, here, who } = r;
+    let owed = this.owedTo(st, who.id, here);
+    // It has arrived, by this device or by another's hand.
+    if (owed && r.doc && hasReset(r.doc.side.learned, owed.id)) {
+      this.settle(st, who.id);
+      owed = undefined;
+    }
     if (st.account && st.account !== who.id) {
+      // Due from before this device went over to another account: that cloud is erased, then asked about as ever.
+      // Not if it has been reset again since.
+      if (owed && !(await this.erase(r, owed))) return;
+      const { doc } = r;
       const choice = this.ask(r, 'account', doc ? ['theirs', 'bring', 'stop'] : ['bring', 'stop'], { was: st.name, now: who.name });
       if (!choice) return;
       // Nothing remembered about the other account's cloud applies to this one.
-      Object.assign(st, { account: who.id, name: who.name, career: '', epoch: 0, seen: {}, ids: {}, bases: [], sent: null, empty: 0 });
+      Object.assign(st, { account: who.id, name: who.name, career: '', epoch: 0, seen: {}, ids: {}, bases: [], sent: null, empty: 0, wiped: false });
       if (choice === 'theirs') return this.take(r, doc!.side, { keep: here });
       return this.upload(r, here, { career: this.d.random(), epoch: (doc?.epoch ?? 0) + 1, replaces: true });
     }
     st.account = who.id;
     st.name = who.name;
+    const { doc } = r;
+
+    // Settled before anything can be merged: whose reset the other side has not had.
+    const career = doc?.career ?? (st.career || this.d.random());
+    if (owed || (doc && st.career === doc.career)) {
+      const theirs = marksOf(doc?.side.learned ?? [], career);
+      const mine = [...marksOf(st.resets, career), ...marksOf(here.learned, career), ...(owed ? [markFor(career, owed.id)] : [])];
+      const [behind, ahead] = [newest(theirs.filter((m) => !mine.includes(m))), newest(mine.filter((m) => !theirs.includes(m)))];
+      // Reset since this device last looked: nothing here from before it counts, a reset of its own included.
+      if (behind >= 0 && behind >= ahead) {
+        this.settle(st, who.id);
+        return this.take(r, doc!.side, { reset: true });
+      }
+      // The cloud's copy is from before a reset made here, or written since by one that had not heard: not merged.
+      if (owed || ahead >= 0) {
+        // One empty answer is not believed, as ever: there may be a reset save there already, with play on it.
+        if (!doc && st.wrote && this.unsure(r)) return;
+        this.recognise(st, doc);
+        return this.upload(r, this.marked(r, career, owed?.id), { career, epoch: this.above(st, doc), reset: true });
+      }
+    }
 
     if (damaged) {
       if (!this.ask(r, 'damaged', ['replace', 'stop'])) return;
@@ -525,24 +562,12 @@ export class CloudSync {
         if (!choice) return;
         return choice === 'cloud' ? this.take(r, doc!.side, { keep: here }) : this.upload(r, here, over);
       }
-      if (st.wiped) {
-        st.wiped = false;
-        return this.upload(r, here, over);
-      }
     }
 
     if (!doc) {
       // Never said to have arrived, and never read back: writing it again cannot undo anyone's deletion.
       if (!st.career || (!st.bases.length && !st.wrote)) return this.upload(r, here, { career: st.career || this.d.random(), epoch: st.epoch || 1 });
-      const now = this.d.now();
-      // Dated ahead of now: the clock has been put back since.
-      if (st.empty > now) st.empty = now;
-      if (r.why !== 'button' && (!st.empty || now - st.empty < SURE)) {
-        st.empty ||= now;
-        st.pending = 'do';
-        this.wait(st, 'checking');
-        return;
-      }
+      if (this.unsure(r)) return;
       if (!this.ask(r, 'gone', ['upload', 'stop'])) return;
       return this.upload(r, here, { career: st.career, epoch: st.epoch });
     }
@@ -580,6 +605,110 @@ export class CloudSync {
     delete st.seen[me];
     delete st.ids[me];
     Object.assign(st, { device: this.d.random(), n: 0, mine: [] });
+  }
+
+  /** A first "there is nothing there": the round leaves off, to ask again later. */
+  private unsure({ st, why }: Round): boolean {
+    const now = this.d.now();
+    // Dated ahead of now: the clock has been put back since.
+    if (st.empty > now) st.empty = now;
+    if (why === 'button' || (st.empty && now - st.empty >= SURE)) return false;
+    st.empty ||= now;
+    st.pending = 'do';
+    this.wait(st, 'checking');
+    return true;
+  }
+
+  // ---------- Reset progress ----------
+
+  /** The reset that this account's cloud copy has yet to get. `wiped` is all that an older build leaves of the note. */
+  private owedTo(st: State, account: string, here: Side): Owed | undefined {
+    const noted = st.owed.find((o) => o.account === account);
+    if (noted || !st.wiped || st.account !== account) return noted;
+    const last = [...marksOf(here.learned, st.career), ...marksOf(st.resets, st.career)].at(-1);
+    return { account, id: last?.split(':').at(-1) ?? resetId(this.d.now(), this.d.random()) };
+  }
+
+  private settle(st: State, account: string): void {
+    st.owed = st.owed.filter((o) => o.account !== account);
+    if (st.account === account) st.wiped = false;
+  }
+
+  /** Above the cloud's, and the same again on a second try, so that a device that already has the reset merges it. */
+  private above(st: State, doc: Round['doc']): number {
+    if (!doc) return st.epoch || RESET_JUMP;
+    return st.epoch > doc.epoch ? st.epoch : doc.epoch + RESET_JUMP;
+  }
+
+  /** Adds marks to a side and to what is stored here. */
+  private mark(side: Side, marks: readonly string[]): void {
+    const missing = marks.filter((m) => !side.learned.includes(m));
+    if (!missing.length) return;
+    side.learned = [...side.learned, ...missing];
+    try { this.d.storage.setItem(KEY.learned, JSON.stringify(side.learned)); } catch { /* added again next round */ }
+  }
+
+  /**
+   * A build from before the reset takes the clean save as any replacement, and keeps the old one for Undo. That goes,
+   * once this build sees it. Such a build notes the epoch, which only a reset raises this far.
+   */
+  private forget(st: State, side: Side): void {
+    const far = (id: string): boolean => Number(/^(?:note:)?epoch:(\d+)$/.exec(id)?.[1]) >= RESET_JUMP;
+    const marks = marksOf(side.learned, st.career);
+    if (!marks.length || ![...side.learned, ...side.notes.map((n) => n.id)].some(far)) return;
+    const { storage } = this.d;
+    const before = storage.getItem(BEFORE);
+    // A copy that holds the mark is from since the reset. With a move not yet asked about, it is not the old one.
+    if (before === null || marks.some((m) => before.includes(m)) || st.moved !== this.kept()) return;
+    side.notes = side.notes.map((n) => (far(n.id) ? { ...n, text: 'Your progress was reset on another device.' } : n));
+    try {
+      storage.removeItem(BEFORE);
+      if (side.notes.length) storage.setItem(KEY.notes, JSON.stringify(side.notes));
+    } catch { return; }
+    st.moved = this.kept('');
+    this.save(st);
+  }
+
+  /** What is here with every mark of a reset on this career, which is what goes up after one. */
+  private marked(r: Round, career: string, id?: string): Side {
+    const marks = [...new Set([
+      ...marksOf(r.doc?.side.learned ?? [], career), ...marksOf(r.st.resets, career), ...(id ? [markFor(career, id)] : []),
+    ])];
+    r.st.resets = [...new Set([...r.st.resets, ...marks])].slice(-MARKS_KEPT);
+    this.mark(r.here, marks);
+    return r.here;
+  }
+
+  /** Writes a clean save over the cloud of an account that was reset from here. False when the round is to leave off. */
+  private async erase(r: Round, owed: Owed): Promise<boolean> {
+    const { st, doc, raw, who } = r;
+    const { store } = this.d;
+    const later = newest(marksOf(doc?.side.learned ?? [], doc?.career ?? '')) > newest([markFor('', owed.id)]);
+    if (raw !== null && !later) {
+      const now = this.d.now();
+      const career = doc?.career ?? this.d.random();
+      const learned = [...marksOf(doc?.side.learned ?? [], career), markFor(career, owed.id)];
+      const bundle = bundleOf(sideOf({ [KEY.learned]: JSON.stringify(learned) }, now), this.version, true);
+      const next: CloudDoc = {
+        format: FORMAT, schema: this.version, career, epoch: (doc?.epoch ?? 0) + RESET_JUMP,
+        ...joinSeen(doc ?? undefined), by: st.device, at: now, bundle,
+      };
+      const out = await encodeDoc(next);
+      if (!this.live(st.cut)) return false;
+      await store.writeBefore(out);
+      if (!this.live(st.cut)) return false;
+      const blocked = this.lease();
+      if (blocked) { this.blocked(this.load() ?? st, blocked); return false; }
+      await store.write(out);
+      if (!this.live(st.cut)) return false;
+      r.raw = out;
+      r.doc = { ...next, side: sideOf(bundle, now) };
+    }
+    const after = this.live(st.cut);
+    if (!after) return false;
+    this.settle(after, who.id);
+    this.settle(st, who.id);
+    return this.save(after);
   }
 
   /** No shared past: the first round, or the cloud holds another career. */
@@ -665,15 +794,26 @@ export class CloudSync {
   }
 
   /** Makes the cloud's side this device's. `keep`: what is here is being replaced for good, and can be put back. */
-  private async take(r: Round, side: Side, o: { replaced?: boolean; career?: string; epoch?: number; keep?: Side } = {}): Promise<void> {
+  private async take(
+    r: Round, side: Side, o: { replaced?: boolean; reset?: boolean; career?: string; epoch?: number; keep?: Side } = {},
+  ): Promise<void> {
     const { st, here } = r;
     const doc = r.doc!;
-    if (o.replaced || doc.career !== st.career || doc.epoch !== st.epoch) Object.assign(st, { bases: [], sent: null, seen: {}, ids: {} });
+    if (o.reset || o.replaced || doc.career !== st.career || doc.epoch !== st.epoch) Object.assign(st, { bases: [], sent: null, seen: {}, ids: {} });
     st.career = doc.career;
     st.epoch = doc.epoch;
     this.read(st, doc);
-    const result = { ...side, notes: [...side.notes, ...here.notes.filter((n) => n.local && !side.notes.some((m) => m.id === n.id))] };
-    if (differs(result, here)) {
+    // After a reset nothing of what was here goes along, its notes included.
+    const result: Side = o.reset
+      ? {
+        ...side,
+        learned: [...new Set([...side.learned, ...marksOf(st.resets, doc.career)])],
+        notes: [...side.notes, { id: `wiped:${this.d.random()}`, local: true, text: 'Your progress was reset on another device.' }],
+      }
+      : { ...side, notes: [...side.notes, ...here.notes.filter((n) => n.local && !side.notes.some((m) => m.id === n.id))] };
+    if (o.reset) {
+      if (!this.apply(r, result, undefined, true)) return;
+    } else if (differs(result, here)) {
       const run = here.run;
       if (run && result.run?.id !== run.id && (result.meta.ended ?? []).some((e) => e.id === (run.beyond ? `${run.id}+` : run.id))) {
         result.notes = [...result.notes, { id: `over:${run.id}`, local: true, text: 'Your run was finished on another device, so it is not waiting here any more.' }];
@@ -699,9 +839,9 @@ export class CloudSync {
   /**
    * Replaces what is stored here and, with it, what is remembered about the sync: all of it or none. `keep` is what
    * Undo is to put back; without it that copy is left as it was, so that it goes back to before the player last chose.
-   * False when it has to wait, or could not be done.
+   * False when it has to wait, or could not be done. `wipe`: after a reset, no copy of what was here is left at all.
    */
-  private apply(r: Round, side: Side, keep?: Side): boolean {
+  private apply(r: Round, side: Side, keep?: Side, wipe = false): boolean {
     const { st } = r;
     const { storage } = this.d;
     const moves = runKey(r.here) !== runKey(side);
@@ -723,7 +863,12 @@ export class CloudSync {
     if (keep && (!little(keep) || storage.getItem(BEFORE) === null)) {
       changes[BEFORE] = JSON.stringify({ ...device, ...bundleOf(keep, this.version) });
     }
-    st.moved = this.kept(changes[BEFORE]);
+    if (wipe) {
+      for (const k of erasedKeys(storage)) if (changes[k] === undefined) changes[k] = null;
+      const hints = newcomerHints(now['deadhand.hints'] ?? null);
+      if (hints !== null) changes['deadhand.hints'] = hints;
+    }
+    st.moved = this.kept(wipe ? '' : changes[BEFORE]);
     changes[STATE_KEY] = JSON.stringify(st);
     try {
       writeTogether(storage, changes);
@@ -735,7 +880,7 @@ export class CloudSync {
     return true;
   }
 
-  private async upload(r: Round, side: Side, o: { career: string; epoch: number; replaces?: boolean }): Promise<void> {
+  private async upload(r: Round, side: Side, o: { career: string; epoch: number; replaces?: boolean; reset?: boolean }): Promise<void> {
     const { st, doc, why, raw, decision } = r;
     const { store } = this.d;
     const now = this.d.now();
@@ -743,7 +888,7 @@ export class CloudSync {
     st.career = o.career;
     st.epoch = o.epoch;
     st.moved = this.kept();
-    if (why !== 'button' && !decision && now >= st.wrote && now - st.wrote < SPACING) {
+    if (why !== 'button' && !decision && !o.reset && now >= st.wrote && now - st.wrote < SPACING) {
       st.pending = 'do';
       this.wait(st, 'later');
       return;
@@ -765,7 +910,9 @@ export class CloudSync {
     });
     if (!this.live(st.cut)) return;
     if (out.length > MAX_WRITE) { this.halt(this.load() ?? st, 'too-big'); return; }
-    if (o.replaces && raw !== null) await store.writeBefore(raw);
+    // The second copy is of what is replaced, except after a reset: then nothing from before is kept there either.
+    if (o.reset) await store.writeBefore(out);
+    else if (o.replaces && raw !== null) await store.writeBefore(raw);
     if (!this.live(st.cut)) return;
     const blocked = this.lease();
     if (blocked) { this.blocked(this.load() ?? st, blocked); return; }
@@ -773,6 +920,7 @@ export class CloudSync {
     const after = this.live(st.cut);
     if (!after) return;
     after.wrote = this.d.now();
+    if (o.reset) this.settle(after, after.account);
     this.done(after, keyOf(side));
   }
 
@@ -786,6 +934,7 @@ export class CloudSync {
   /** What was read from the cloud is now part of what is here. */
   private read(st: State, doc: NonNullable<Round['doc']>): void {
     this.held(st, doc, bundleOf(doc.side, this.version, true));
+    st.resets = [...new Set([...st.resets, ...marksOf(doc.side.learned, doc.career)])].slice(-MARKS_KEPT);
     Object.assign(st, joinSeen(st, doc));
   }
 
