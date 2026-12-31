@@ -499,7 +499,10 @@ const JOURNEYS = {
       await a.run('gunslinger', 'AAAA');
       await a.saved();
       await b.run('counter', 'BBBB');
-      await b.press(/^Cloud save:/);
+      // Either the game has already looked and the sign asks, or it has not yet and Sync now brings the question.
+      await b.page.waitForTimeout(600);
+      if (/needs your choice/.test(await b.sign())) await b.press('Cloud save needs your choice');
+      else await b.syncNow();
       await b.says('Which run do you finish?');
       const cards = await b.page.locator('.cloud-card').allInnerTexts();
       ok(/Card Counter, act 1/.test(cards[0]) && /Gunslinger, act 1/.test(cards[1]), `each card names its run: ${cards.join(' | ')}`);
@@ -585,6 +588,7 @@ const JOURNEYS = {
     await d.shot('email');
     await d.home();
     await d.signSays('Cloud save: confirm your email');
+    world.fail = '';
     world.app = 'app-some-other';
     await d.syncNow();
     await d.says(/this sign-in is for a different app/);
