@@ -1,0 +1,179 @@
+// "Reset progress": the row at the very end of Settings, the warning before anything is erased, and what is said after.
+import './reset.css';
+import { useSignalEffect } from '@preact/signals';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { entry } from '../codex/index';
+import { cloudLink, resetBarred, resetId, resetProgress, type CloudLink } from '../run/reset';
+import type { MetaState } from '../shared/types';
+import type { CloudGame } from './cloud/gate';
+import { useUi } from './context';
+import { initHints } from './hints/prefs';
+import { Button, Modal } from './widgets';
+
+/** The press that opened the warning is over well before this. */
+const ARM = 1000;
+/** Set for the page that loads after a reset. */
+const DONE = 'deadhand.reset-done';
+const PLAYING = 'deadhand.playing.';
+
+let store: Storage | null = null;
+let lasting = false;
+export function initReset(storage: Storage, lasts: boolean): void {
+  store = storage;
+  lasting = lasts;
+}
+
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** What would go, in the player's own numbers. */
+export function losses(meta: MetaState, inRun: boolean): string[] {
+  const bought = Object.values(meta.perks).reduce((a, b) => a + b, 0) + meta.rooms.length;
+  const entries = (meta.codex?.met ?? []).filter((id) => entry(id)?.known === 'met').length;
+  return [
+    `${count(meta.runs, 'run')}, ${count(meta.wins, 'win')}`,
+    count(meta.markers, 'marker'),
+    count(meta.characters.length, 'character'),
+    count(bought, 'Parlour purchase'),
+    count(entries, 'Codex entry', 'Codex entries'),
+    count(meta.contracts.length, 'contract') + ' done',
+    'Records and past runs',
+    ...(inRun ? ['The run in progress'] : []),
+  ];
+}
+
+const who = (link: CloudLink): string => link.name || 'the same account';
+
+/** What the reset does to the cloud copy, said before. */
+export function cloudWarning(link: CloudLink): string {
+  if (link.signedOut) {
+    return `You are signed out of Puter. Your cloud copy is erased when you next sign in here as ${who(link)}. Anything played on your other devices before then goes too.`;
+  }
+  if (!link.on) {
+    return `Cloud save is off. Your cloud copy is erased when you next turn it on here with ${who(link)}. Anything played on your other devices before then goes too.`;
+  }
+  return 'Cloud save is on. This also erases your cloud copy, and the progress on every other device signed in to it.';
+}
+
+/** And after, for as long as it has not happened. */
+export function cloudAfter(link: CloudLink): string {
+  if (!link.owed) return 'Your cloud copy has been erased too.';
+  if (link.signedOut) return `Your cloud copy is not erased yet. Sign in as ${who(link)} to erase it.`;
+  if (!link.on) return 'Your cloud copy is not erased yet. It will be if you turn cloud save on again.';
+  return 'Your cloud copy is not erased yet. It will be as soon as the game can reach Puter.';
+}
+
+export function ResetRow() {
+  const { game, open } = useUi();
+  // Only from the title: no fight is there to write its save back.
+  if (!store || game.screen.value.id !== 'title' || resetBarred(store)) return null;
+  return (
+    <div class="reset-row">
+      <Button kind="quiet" onClick={() => open({ id: 'reset' })}>Reset progress</Button>
+    </div>
+  );
+}
+
+/** Another tab has a fight on screen, and would carry on writing to the save. */
+async function playedElsewhere(): Promise<boolean> {
+  if (!navigator.locks) return false;
+  const { held = [], pending = [] } = await navigator.locks.query();
+  return [...held, ...pending].some((l) => l.name?.startsWith(PLAYING));
+}
+
+export function ResetModal() {
+  const { game, open, close, closeAll } = useUi();
+  const [armed, setArmed] = useState(false);
+  const [wrong, setWrong] = useState('');
+  const early = useRef(false);
+  const busy = useRef(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setArmed(true), ARM);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!store) return null;
+  const storage = store;
+  const link = cloudLink(storage);
+
+  const erase = async (): Promise<void> => {
+    // A press that began before the button was ready is not a choice made about it.
+    if (!armed || early.current || busy.current) { early.current = false; return; }
+    busy.current = true;
+    setWrong('');
+    try {
+      if (!lasting) throw new Error('This browser is not saving anything right now, so nothing was erased.');
+      if (await playedElsewhere()) throw new Error('Deadhand is in a run in another tab. Close that tab, then try again. Nothing was erased.');
+      resetProgress(storage, resetId(Date.now(), Math.random().toString(36).slice(2, 10)));
+    } catch (err) {
+      busy.current = false;
+      setWrong((err as Error).message);
+      return;
+    }
+    // A fresh start of the whole game, unless there is no way to load it again.
+    if (navigator.onLine || navigator.serviceWorker?.controller) {
+      try { sessionStorage.setItem(DONE, '1'); } catch { /* no word after the reload */ }
+      location.reload();
+    } else {
+      closeAll();
+      initHints(storage);
+      (game as CloudGame).adopt();
+      open({ id: 'reset-done' });
+    }
+  };
+  const press = (): void => { early.current = !armed; };
+
+  return (
+    <Modal title="Reset progress?" class="reset">
+      {/* A key held down presses nothing here, however long it is held. */}
+      <div class="reset-body" onKeyDownCapture={(e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
+        <p>This erases your progress and starts you again as a new player.</p>
+        <ul>{losses(game.meta.value, game.hasSavedRun.value).map((line) => <li key={line}>{line}</li>)}</ul>
+        <p>Sound, controls and comfort settings stay.{link && ' So do your Puter sign-in and account.'}</p>
+        {link && <p class="reset-cloud">{cloudWarning(link)}</p>}
+        <p class="reset-copy">To keep a copy, first copy your code in Move progress.</p>
+        <div class="reset-acts">
+          {/* With the answers, so that it is in sight whenever they are. */}
+          <p class="reset-final">This cannot be undone.</p>
+          {wrong && <p class="wrong" role="alert">{wrong}</p>}
+          <Button autofocus onClick={close}>Keep my progress</Button>
+          <span onKeyDownCapture={(e) => { if (!e.repeat) press(); }} onPointerDownCapture={press}>
+            <Button kind="primary" off={!armed} onClick={() => void erase()}>Erase my progress</Button>
+          </span>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function ResetDone() {
+  const { close } = useUi();
+  const [link, setLink] = useState(() => (store ? cloudLink(store) : null));
+  // The upload may finish while this is up.
+  useEffect(() => {
+    const timer = window.setInterval(() => setLink(store ? cloudLink(store) : null), 500);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Modal title="Progress reset" class="list confirm reset-done">
+      <p role="status">You are starting again as a new player.{link && ` ${cloudAfter(link)}`}</p>
+      <Button autofocus onClick={close}>OK</Button>
+    </Modal>
+  );
+}
+
+/** Says that it happened, once the game has loaded again, and keeps what is held in memory in step with a reset. */
+export function ResetMoment() {
+  const { game, open } = useUi();
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(DONE) === null) return;
+      sessionStorage.removeItem(DONE);
+    } catch { return; }
+    // After the screen has settled: arriving on it puts away whatever was open.
+    window.setTimeout(() => open({ id: 'reset-done' }));
+  }, []);
+  // A reset on another device changes who is coached, under a game that is already running.
+  useSignalEffect(() => {
+    if (game.meta.value.runs === 0 && store) initHints(store);
+  });
+  return null;
+}

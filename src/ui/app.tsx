@@ -14,6 +14,7 @@ import { CloudOverlay } from './cloud/gate';
 import { AskModal, CloudMoment } from './cloud/invite';
 import { AppButtons, InstallModal } from './install';
 import { useSystemBack } from './system-back';
+import { ResetDone, ResetModal, ResetMoment, ResetRow } from './reset';
 import { TransferModal } from './transfer';
 import { ConfirmModal, DeckModal, MenuModal, PauseModal, PickModal, SettingsModal, ViceModal } from './screens/overlays';
 import { Board } from './screens/board';
@@ -217,6 +218,7 @@ function SettingsExtra() {
         <Button onClick={() => open({ id: 'controls' })}>Controls</Button>
         <AppButtons />
       </div>
+      <ResetRow />
     </>
   );
 }
@@ -230,6 +232,8 @@ function OverlayView({ overlay }: { overlay: Overlay }) {
     case 'controls': return <ControlsModal />;
     case 'install': return <InstallModal />;
     case 'transfer': return <TransferModal />;
+    case 'reset': return <ResetModal />;
+    case 'reset-done': return <ResetDone />;
     case 'cloud': case 'choice': case 'cloud-delete': return import.meta.env.VITE_PUTER_APP ? <CloudOverlay which={overlay.id} /> : null;
     case 'cloud-ask': return import.meta.env.VITE_PUTER_APP ? <AskModal then={overlay.then} /> : null;
     case 'codex': return <Codex view={overlay.view} />;
@@ -286,6 +290,7 @@ export function App() {
       ))}
       <Descriptions />
       <Unlocks />
+      <ResetMoment />
       {import.meta.env.VITE_PUTER_APP && <CloudMoment />}
       <Turn />
       {pad && menu && <p class="pad-hint" aria-hidden="true"><kbd>{padName(0, padStyle.value)}</kbd> Select <kbd>{padName(1, padStyle.value)}</kbd> Back</p>}

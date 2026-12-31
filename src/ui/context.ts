@@ -12,6 +12,8 @@ export type Overlay =
   | { id: 'menu' }
   | { id: 'install' }
   | { id: 'transfer' }
+  | { id: 'reset' }
+  | { id: 'reset-done' }
   /** Cloud save: its sheet, the question it may ask, and the check before deleting. Only in a build that has it. */
   | { id: 'cloud' }
   | { id: 'choice' }

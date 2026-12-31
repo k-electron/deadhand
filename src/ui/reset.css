@@ -1,0 +1,27 @@
+/* "Reset progress". */
+/* The last thing in Settings, well away from everything else there. */
+.deadhand .reset-row { display: flex; justify-content: center; margin-top: 26px; padding-top: 16px; border-top: 2px dashed var(--mute); }
+.deadhand .reset-row .btn { min-height: 44px; }
+
+.deadhand .modal.reset { width: min(100%, 480px); }
+.deadhand .reset-body { display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.4; }
+.deadhand .reset-body p { margin: 0; }
+.deadhand .reset-body ul { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 22px; margin: 0; padding-left: 18px; font-weight: 700; }
+.deadhand .reset-acts p { flex: 1 1 100%; }
+.deadhand .reset-final { font-size: 17px; font-weight: 700; color: var(--red-deep); }
+/* The answers stay in reach where the words have to scroll. */
+.deadhand .reset-acts { display: flex; flex-wrap: wrap; gap: 14px; position: sticky; bottom: -20px; margin: 0 -4px -20px; padding: 10px 4px 20px; background: var(--bone); }
+.deadhand .reset-acts > span, .deadhand .reset-acts > .btn { display: flex; flex: 1 1 180px; }
+.deadhand .reset-acts .btn { flex: 1 1 auto; min-height: 48px; }
+
+/* A phone on its side: wider and tighter, so that all of it is read before anything is pressed. */
+@media (max-height: 560px) {
+  .deadhand .modal.reset { width: min(100%, 640px); gap: 6px; padding: 10px 16px; }
+  .deadhand .modal.reset .modal-head { padding-bottom: 4px; }
+  .deadhand .modal.reset .modal-head h2 { font-size: 20px; }
+  .deadhand .reset-body { gap: 5px; font-size: 13px; line-height: 1.3; }
+  .deadhand .reset-body ul { grid-template-columns: repeat(4, auto); gap: 0 18px; }
+  .deadhand .reset-final { font-size: 15px; }
+  .deadhand .reset-acts { gap: 6px 14px; bottom: -10px; margin-bottom: -10px; padding: 4px 4px 10px; }
+  .deadhand .reset-acts .btn { min-height: 44px; }
+}

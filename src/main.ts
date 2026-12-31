@@ -8,6 +8,7 @@ import { initPwa, initWakeLock, keepSave, rescue, updateAtLaunch } from './pwa';
 import { createRenderer } from './render';
 import { loadSettings } from './run/save';
 import { mountUi } from './ui';
+import { initReset } from './ui/reset';
 import { initTransfer } from './ui/transfer';
 
 /** Private mode can make localStorage throw on access; the game then just forgets. */
@@ -69,6 +70,7 @@ async function boot(): Promise<void> {
   initInput(storage, window.matchMedia('(pointer: coarse)').matches);
   initComfort(storage);
   initTransfer(storage, lasts(storage));
+  initReset(storage, lasts(storage));
   const game = createController({
     stage, renderer, audio, storage,
     randomSeed: () => seedFromNumbers(Date.now(), Math.random()),
