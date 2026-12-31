@@ -248,7 +248,8 @@ export function App() {
   useCodexOpener();
 
   useSignalEffect(() => {
-    void screenId.value;
+    // The question put as the lesson is left is opened while the screen changes under it, and stays.
+    if (screenId.value === 'title' && ui.overlays.peek().every((o) => o.id === 'cloud-ask')) return;
     ui.closeAll();
   });
 

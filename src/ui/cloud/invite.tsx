@@ -1,7 +1,8 @@
 // Putting cloud save to the player: the first button for someone new, the card for someone whose save is only here,
 // and the card under a run's good news. All of it is drawn from the first load, so that nothing moves when the rest
 // arrives; the rest is fetched before any button that signs in is enabled, and fetching it sends nothing to Puter.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
 import { token } from '../../cloud/session';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { isIos } from '../../pwa';
@@ -24,7 +25,12 @@ export const homeScreenApple = (): boolean =>
 
 /** An iPhone home-screen app, while it is not asked to sign in. */
 const unasked = (): boolean => !ON_IOS_APP && homeScreenApple();
-const offline = (): boolean => navigator.onLine === false;
+/** Counted up when the connection comes or goes, so that whatever asked about it is drawn again. */
+const network = signal(0);
+const offline = (): boolean => {
+  void network.value;
+  return navigator.onLine === false;
+};
 
 /** A finger or a key is down: nothing is swapped under it. */
 let pressing = false;
@@ -37,6 +43,9 @@ if (import.meta.env.VITE_PUTER_APP) {
   window.addEventListener('pointercancel', up, true);
   window.addEventListener('keydown', key(down), true);
   window.addEventListener('keyup', key(up), true);
+  const changed = (): void => { network.value = network.peek() + 1; };
+  window.addEventListener('online', changed);
+  window.addEventListener('offline', changed);
 }
 
 function link(storage: Storage): { on: boolean; linked: boolean } {
@@ -57,14 +66,6 @@ interface Now { standing: Standing; lasts: boolean; linked: boolean }
 /** Where this player stands with cloud save, or null until it is known how the page was opened. */
 function useStanding(): Now | null {
   const { game } = useUi();
-  const [, seen] = useState(0);
-  // Coming back online or losing the connection changes what can be offered.
-  useEffect(() => {
-    const look = (): void => seen((n) => n + 1);
-    window.addEventListener('online', look);
-    window.addEventListener('offline', look);
-    return () => { window.removeEventListener('online', look); window.removeEventListener('offline', look); };
-  }, []);
   const c = chunk.value;
   void c?.changed.value;
   const status = c?.live?.sync.status.value;
@@ -109,11 +110,11 @@ function signInThen(ui: Ui, after: { signed?(): void; settled?(): void } = {}): 
 // ---------- Someone new ----------
 
 /** Signs in from the first button, then goes on to what was wanted, unless a save came down to be looked at. */
-function signInAndPlay(ui: Ui, then: () => void): void {
+function signInAndPlay(ui: Ui, then: () => void, signed?: () => void): void {
   const { game } = ui;
   let since = 0;
   signInThen(ui, {
-    signed: () => { since = Date.now(); arriving.value = true; },
+    signed: () => { since = Date.now(); arriving.value = true; signed?.(); },
     settled: () => {
       arriving.value = false;
       const status = chunk.peek()?.live?.sync.status.peek();
@@ -207,7 +208,7 @@ export function FirstButtons({ usual }: { usual: preact.ComponentChildren }) {
       ) : (state !== 'fallback' || hidden) && (
         <Button
           kind="quiet"
-          class={hidden ? 'invite-device gone' : 'invite-device'}
+          class={hidden ? 'invite-device device-only gone' : 'invite-device device-only'}
           onClick={() => {
             chunk.peek()?.cancelSignIn();
             chooseDevice(held!.storage);
@@ -240,14 +241,18 @@ export function AskModal({ then }: { then(): void }) {
   const { state, why, retry } = useOpening();
   useSlowness(!chunk.value);
   const fallback = state === 'fallback';
-  const device = (): void => {
+  // Backing out of the question backs out of the window with it, so that no run starts later by itself.
+  const back = (): void => {
     chunk.peek()?.cancelSignIn();
-    chooseDevice(held!.storage);
     close();
+  };
+  const device = (): void => {
+    back();
+    chooseDevice(held!.storage);
     then();
   };
   return (
-    <Modal title="Before you play" onClose={close} class="list invite-ask">
+    <Modal title="Before you play" onClose={back} class="list invite-ask">
       <p>Sign in and pick up your progress on any device. It is free, with an account at Puter, a separate company.</p>
       {fallback && <p class="invite-warn" role="alert">{why}</p>}
       {state === 'signing' && <p role="status">Finish signing in in the Puter window.</p>}
@@ -257,13 +262,14 @@ export function AskModal({ then }: { then(): void }) {
           kind="primary" autofocus off={state === 'wait'}
           onClick={() => {
             if (state === 'signing') chunk.peek()?.pressSignIn();
-            else signInAndPlay(ui, then);
+            // Signed in, the question has its answer: it goes, and the title's own wait takes over.
+            else signInAndPlay(ui, then, close);
           }}
         >
           {state === 'signing' ? 'Show the window' : retry ? 'Try signing in again' : 'Sign in and play'}
         </Button>
       )}
-      <Button autofocus={fallback} onClick={device}>Play on this device only</Button>
+      <Button class="device-only" autofocus={fallback} onClick={device}>Play on this device only</Button>
     </Modal>
   );
 }
@@ -414,17 +420,19 @@ export function CloudMoment() {
   const { game } = useUi();
   const c = chunk.value;
   const text = c?.moment.value;
-  const fighting = game.screen.value.id === 'combat';
+  const screen = game.screen.value.id;
+  const fighting = screen === 'combat';
   useEffect(() => {
     if (!text || fighting) return;
-    const timer = setTimeout(() => { c!.moment.value = null; }, 9000);
+    const timer = setTimeout(() => { c!.moment.value = null; }, 7000);
     return () => clearTimeout(timer);
   }, [text, fighting]);
   return (
     <>
       {/* The styles travel with this, so that a build without cloud save carries none of them. */}
       <style>{styles}</style>
-      <div class="invite-moment" role="status">
+      {/* In a corner with nothing in it: under the name on the title, beside the heading elsewhere. */}
+      <div class={screen === 'title' ? 'invite-moment on-title' : 'invite-moment'} role="status">
         {text && !fighting && (
           <div class="sheet">
             <span class="stamp">{text.includes('guest') ? 'Guest visit' : 'Saved'}</span>
