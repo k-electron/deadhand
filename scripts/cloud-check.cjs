@@ -436,6 +436,18 @@ const JOURNEYS = {
       ok(await b.page.evaluate(() => document.activeElement?.textContent) === (phone ? undefined : 'Decide later') || phone, 'no choice that loses anything holds the ring');
       ok(world.accounts.ann.store.save === cloud && (await b.meta()).runs === 3, 'nothing changes before an answer');
       if (which === 'here') await b.shot('question-first');
+      if (which === 'cloud') {
+        // An answer that cannot get through says so, changes nothing, and is asked again.
+        world.offline = true;
+        await b.press(button);
+        await b.says(/Your choice could not be finished. If you are asked again, choose again/);
+        await b.shot('answer-failed');
+        ok((await b.meta()).runs === 3 && world.accounts.ann.store.save === cloud, 'nothing changed');
+        world.offline = false;
+        await b.press('Close');
+        await b.press(/^Sync now/);
+        await b.says('Which save do you want?');
+      }
       await b.press(button);
       if (which === 'here') {
         await b.page.waitForFunction(() => !document.querySelector('.modal.choice'));
@@ -851,7 +863,7 @@ const JOURNEYS = {
     const d = await (await device(browser, dist, world, { meta: career(), init: "localStorage.setItem('deadhand.sync', '{\"on\":true,\"device\":\"x\",\"bases\":[],\"n\":0,\"seen\":{}}')" })).open();
     await d.page.locator('.screen-title').waitFor();
     await d.sheet();
-    await d.says(/Cloud save could not be loaded. Check your connection/);
+    await d.says(/Cloud save could not be loaded. Check your connection, then reload the game/);
     await d.shot('not-loaded');
     d.errors.length = 0;
     await d.done('chunk missing');

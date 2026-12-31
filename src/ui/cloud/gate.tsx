@@ -67,8 +67,9 @@ export function CloudOverlay({ which }: { which: CloudSheet }) {
   if (c) return which === 'cloud' ? <c.CloudModal /> : which === 'choice' ? <c.ChoiceModal /> : <c.DeleteModal />;
   return (
     <Modal title="Cloud save" onClose={close} class="cloud">
-      <p role="status">{failed.value ? 'Cloud save could not be loaded. Check your connection, then try again.' : 'Loading…'}</p>
-      {failed.value && <Button kind="primary" onClick={() => void load()}>Try again</Button>}
+      <p role="status">{failed.value ? 'Cloud save could not be loaded. Check your connection, then reload the game.' : 'Loading…'}</p>
+      {/* A browser does not ask again for a part that failed to load: only a fresh page does. */}
+      {failed.value && <Button kind="primary" onClick={() => location.reload()}>Reload the game</Button>}
     </Modal>
   );
 }

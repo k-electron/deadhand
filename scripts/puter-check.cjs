@@ -217,6 +217,8 @@ const result = (page) => page.waitForFunction(() => window.result, null, { timeo
   // Puter's window.
   {
     const { ctx, seen } = await context(browser, dist);
+    // Inside Puter the game turns cloud saves on by itself (cloud-check covers that). This is about the launch alone.
+    await ctx.addInitScript(() => localStorage.setItem('deadhand.cloud', 'off'));
     let src = `${GAME}/?debug=1&${WORDS('launch.tok.x')}`;
     seen.pages['https://puter.com'] = () => framing(src);
     seen.pages['https://evil.test'] = () => framing(src);
@@ -260,6 +262,7 @@ const result = (page) => page.waitForFunction(() => window.result, null, { timeo
   // A tab opened from Puter's dashboard: the token is asked of the tab that opened it.
   {
     const { ctx, seen } = await context(browser, dist);
+    await ctx.addInitScript(() => localStorage.setItem('deadhand.cloud', 'off'));
     seen.pages['https://puter.com'] = () => `<!doctype html><button id="open">play</button><script>
       document.getElementById('open').onclick = () => {
         const tab = window.open('', '_blank');

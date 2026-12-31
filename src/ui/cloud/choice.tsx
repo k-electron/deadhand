@@ -140,7 +140,8 @@ export function ChoiceModal() {
     return (
       <Modal title="Cloud save" class="list cloud">
         <Steady view="after">
-          <p role="status">{wordsFor(status, live!.store.code()).long}</p>
+          <p role="status"><b>Your choice could not be finished.</b> If you are asked again, choose again.</p>
+          <p>{wordsFor(status, live!.store.code()).long}</p>
           <Button kind="primary" autofocus onClick={close}>Close</Button>
         </Steady>
       </Modal>
