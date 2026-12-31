@@ -76,6 +76,8 @@ export type LawId = 'restless' | 'short' | 'onecut' | 'company' | 'lastwords' | 
 
 export interface RunState {
   version: 3;
+  /** Which run this is, given by the caller when it starts. Nothing in play reads it. Runs saved before lack it. */
+  id?: string;
   /** The marked door open right now: the node being fought behind it, or null. */
   door: number | null;
   /** Acts whose marked door has been won. All of `ACE_ACTS` open the fourth floor. */
@@ -397,11 +399,17 @@ export interface RunRecord {
   act: number; rooms: number; bestHit: number; seed: string;
   /** Enemy or boss kind that ended it. Null for a win, a walk-out, or a blow from nothing in particular. */
   killer: EnemyKind | BossKind | null;
-  /** Losses only: what struck the last blow, or 'walked' when the player left. Records from before this lack it. */
-  how?: HitKind | 'walked';
+  /**
+   * Losses only: what struck the last blow, 'walked' when the player left, or 'closed' when an upgrade ended the run.
+   * Records from before this lack it.
+   */
+  how?: HitKind | 'walked' | 'closed';
   /** Rooms won past the House, when the run went on. */
   beyond?: number;
   weekly?: boolean;
+  /** The run's own id, and when it was booked (epoch milliseconds). Records from before these lack them. */
+  id?: string;
+  at?: number;
 }
 
 /** What was picked at setup last, offered again next time. */
@@ -411,7 +419,8 @@ export interface Loadout { character: CharacterId; sidearm: SidearmId; deckId: s
 export interface Codex { met: string[]; read: string[] }
 
 export interface MetaState {
-  version: 3;
+  /** META_VERSION in run/save.ts. */
+  version: number;
   /** Reward keys the player owns: `vice:id`, `sidearm:id`, `foil:id`, `event:id`, `deck:id`, `drink:id`. */
   unlocked: string[];
   /** Completed contract ids. */

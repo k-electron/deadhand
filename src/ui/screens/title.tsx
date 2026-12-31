@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+import { catchUp } from '../../pwa';
 import { characterById } from '../../run/characters';
 import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
@@ -26,6 +28,25 @@ const RAYS = Array.from({ length: 18 }, (_, i) => {
   const b = a + Math.PI / 24;
   return `M0 0L${Math.cos(a) * 200} ${Math.sin(a) * 200}L${Math.cos(b) * 200} ${Math.sin(b) * 200}Z`;
 }).join('');
+
+/**
+ * The menu when the progress here is from a newer version: the reason, and the way out. Nothing else is offered, since
+ * nothing done from here could be kept.
+ */
+function Outdated() {
+  const { game, open } = useUi();
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <p class="notice" role="alert">{game.notice.value}</p>
+      <Button kind="primary" class="big" autofocus off={busy} onClick={() => { setBusy(true); void catchUp(); }}>
+        <Cut text={busy ? 'Looking' : 'Update now'} />
+      </Button>
+      <p class="quiet-note">Still here afterwards? Go online, close every Deadhand tab, then open it again.</p>
+      <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
+    </>
+  );
+}
 
 export function Title() {
   const { game, open } = useUi();
@@ -61,6 +82,7 @@ export function Title() {
           </div>
         </div>
         <nav class="sheet menu" aria-label="Main menu">
+          {game.outdated.value ? <Outdated /> : <>
           {game.notice.value && <p class="notice" role="alert">{game.notice.value}</p>}
           {saved ? (
             // Side by side, so that the whole menu still shows with everything else on it.
@@ -116,6 +138,7 @@ export function Title() {
               {meta.markers > 0 && <span><b>{meta.markers}</b> <Say text={`[markers|${meta.markers === 1 ? 'marker' : 'markers'}] for upgrades in the Parlour`} /></span>}
             </p>
           )}
+          </>}
         </nav>
       </div>
     </Screen>

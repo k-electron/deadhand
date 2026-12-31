@@ -66,6 +66,8 @@ export interface GameController {
   hasSavedRun: ReadonlySignal<boolean>;
   /** Why the player was sent back to the title, e.g. the run moved to another tab. */
   notice: ReadonlySignal<string | null>;
+  /** The progress stored here is from a newer version than this one: nothing can be played or kept until it updates. */
+  outdated: ReadonlySignal<boolean>;
   /** Card pick waiting for the player, shown as a modal deck picker over the current screen. */
   pick: ReadonlySignal<CardPick | null>;
   /**

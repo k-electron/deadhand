@@ -60,6 +60,12 @@ export function updateNow(): void {
   if (waiting) void takeOver(waiting);
 }
 
+/** For a copy too old for what is stored: takes a newer version if one can be had, and reloads either way. */
+export async function catchUp(): Promise<void> {
+  await rescue();
+  location.reload();
+}
+
 export async function promptInstall(): Promise<void> {
   const p = deferred;
   if (!p) return;

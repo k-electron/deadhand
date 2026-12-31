@@ -6,6 +6,7 @@ import { orderHand } from '../sim/handState';
 import * as runApi from '../run/run';
 import { cardName } from '../run/rewards';
 import * as save from '../run/save';
+import { guard, takeNotes, upgradeStored } from '../run/upgrade';
 import { completed, CONTRACTS, judge, togglePin, type Contract, type Facts, type RoomFacts } from '../run/contracts';
 import { closeRoom, newRoom, trackRoom } from '../run/tracker';
 import { restoreRoom } from '../run/bar';
@@ -24,8 +25,11 @@ const LINGER = { cleared: 1.5, dead: 2.8 };
 const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'board', 'parlour', 'bar', 'gunsmith', 'end'];
 const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
 const UNSAVED = 'This browser can’t save right now, so anything new will be lost when the page closes.';
+const NEWER = 'Your progress was saved by a newer version of Deadhand. This older copy has left it as it was. Update to play on.';
 /** Explanations already given. Outside the career, which has its own versions to keep. */
-const LEARNED = 'deadhand.learned';
+const LEARNED = save.KEY.learned;
+/** Tells one run from another. Not from the run's seed or its luck: two attempts at one seed are two runs. */
+const newId = (): string => Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36).padStart(7, '0')).join('');
 
 function readLearned(storage: Storage): ReadonlySet<string> {
   try {
@@ -56,12 +60,17 @@ export function createController(deps: {
   leaving(): void;
   readonly world: World | null;
 } {
-  const { renderer, audio, storage } = deps;
+  const { renderer, audio } = deps;
+  // Nothing below reaches the real storage but through the gate, bar the upgrade itself.
+  const storage = guard(deps.storage);
   const tab = deps.randomSeed();
   const screen = signal<Screen>({ id: 'title' });
   const run = signal<RunState | null>(null);
   const rev = signal(0);
   const upgraded = save.needsUpgrade(storage);
+  const stuck = !upgradeStored(deps.storage);
+  /** Set while what is stored is from a newer version than this: then there is nothing to do here but update. */
+  const outdated = signal(save.newerStored(storage));
   const meta = signal<MetaState>(save.loadMeta(storage));
   const settings = signal<Settings>(save.loadSettings(storage));
   const hud = signal<HudFrame | null>(null);
@@ -71,14 +80,17 @@ export function createController(deps: {
   const hasSavedRun = signal(save.loadRun(storage) !== null);
   // main.ts hands over a stand-in held in memory when the browser refuses its own storage.
   const blocked = ((): boolean => {
-    try { return !!window.localStorage && storage !== window.localStorage; } catch { return true; }
+    try { return !!window.localStorage && deps.storage !== window.localStorage; } catch { return true; }
   })();
-  const notice = signal<string | null>(blocked ? UNSAVED : null);
+  const notice = signal<string | null>(blocked || stuck ? UNSAVED : null);
   if (upgraded) {
     save.saveMeta(storage, meta.peek());
     const paid = meta.peek().contracts.length;
     if (!blocked) notice.value = `New: contracts and sidearms. Everything you had is still yours${paid ? `, and ${paid} contracts you had already met are paid` : ''}.`;
   }
+  const said = takeNotes(storage);
+  if (said.length && !blocked) notice.value = said.join(' ');
+  if (outdated.peek()) notice.value = NEWER;
   const pick = signal<CardPick | null>(null);
   const draft = signal<RunState | null>(null);
   /** Where confirming the pick leads. Nothing about it is stored, so a reload costs and gives nothing. */
@@ -240,8 +252,24 @@ export function createController(deps: {
     notice.value = TAKEN;
     go({ id: 'title' });
   };
+  /** Looks again, and if a newer version has written here since, clears the table: nothing more can be kept. */
+  const stale = (): boolean => {
+    outdated.value = save.newerStored(storage);
+    if (!outdated.value) {
+      if (notice.peek() === NEWER) notice.value = null;
+      return false;
+    }
+    run.value = null;
+    dropPick();
+    paused.value = false;
+    meta.value = save.loadMeta(storage);
+    notice.value = NEWER;
+    go({ id: 'title' });
+    return true;
+  };
   /** The run, if this tab may still change it. */
   const held = (): RunState | null => {
+    if (stale()) return null;
     if (!run.value || save.ownsRun(storage, tab)) return run.value;
     yieldRun();
     return null;
@@ -249,7 +277,7 @@ export function createController(deps: {
 
   /** Pays out a finished run and drops its save, at once; returns the end screen. */
   const bookEnd = (r: RunState, won: boolean): Screen => {
-    const result = updateMeta((m) => runApi.settle(r, m, won));
+    const result = updateMeta((m) => runApi.settle(r, m, won, { at: Date.now() }));
     save.clearRun(storage);
     save.clearSession(storage);
     hasSavedRun.value = false;
@@ -258,7 +286,7 @@ export function createController(deps: {
   };
   /** Pays for the House at once, but keeps the run: it is waiting at the foot of the stairs. */
   const bookStairs = (r: RunState): Screen => {
-    const result = updateMeta((m) => runApi.settle(r, m, true));
+    const result = updateMeta((m) => runApi.settle(r, m, true, { at: Date.now() }));
     runApi.openStairs(r);
     save.saveRun(storage, r);
     save.clearSession(storage);
@@ -359,7 +387,7 @@ export function createController(deps: {
   const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value && !sheet.value) f(); };
 
   const api: ReturnType<typeof createController> = {
-    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, pick, draft, unlocks, learned,
+    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, outdated, pick, draft, unlocks, learned,
     practice, sheet,
     get world() { return world; },
 
@@ -426,6 +454,7 @@ export function createController(deps: {
     },
 
     goto(id) {
+      if (stale()) return;
       dropPick();
       paused.value = false;
       meta.value = save.loadMeta(storage);
@@ -434,15 +463,18 @@ export function createController(deps: {
       go({ id });
     },
     startRun({ character, stake, seed, daily, weekly, sidearm, deckId, sidegrade }: Parameters<GameController['startRun']>[0]) {
+      if (stale()) return;
       const now = new Date();
       const week = weekly ? runApi.weekOf(now.getFullYear(), now.getMonth() + 1, now.getDate()) : undefined;
       const s = daily ? `daily-${deps.today()}` : seed?.trim() || deps.randomSeed();
       // A run walked away from pays out like an abandoned one.
       const old = save.loadRun(storage);
       if (old && old.visited.length + old.act > 1) {
+        // Stored first, so that booking it can never be done twice over.
+        if (!old.id) { old.id = newId(); save.saveRun(storage, old); }
         announce(updateMeta((m) => {
           const had = new Set(m.contracts);
-          runApi.settle(old, m, false);
+          runApi.settle(old, m, false, { at: Date.now() });
           return CONTRACTS.filter((x) => m.contracts.includes(x.id) && !had.has(x.id));
         }));
       }
@@ -459,12 +491,14 @@ export function createController(deps: {
         deckId: deckId ?? (same ? last.deckId : 'standard'),
         sidegrade: sidegrade ?? (same && last.sidegrade),
       };
-      if (!daily && !week) updateMeta((m) => { m.last = loadout; });
-      run.value = runApi.newRun({ ...loadout, stake, seed: s, daily: !!daily, week, meta: meta.value, sidearm: daily ? 'peacemaker' : loadout.sidearm });
+      // Written for a daily too: a career is what says which version the run beside it was saved by.
+      updateMeta((m) => { if (!daily && !week) m.last = loadout; });
+      run.value = runApi.newRun({ ...loadout, stake, seed: s, daily: !!daily, week, meta: meta.value, sidearm: daily ? 'peacemaker' : loadout.sidearm, id: newId() });
       go({ id: 'map' });
       persist();
     },
     continueRun() {
+      if (stale()) return;
       const r = save.loadRun(storage);
       notice.value = null;
       if (!r) { hasSavedRun.value = false; return; }
@@ -474,6 +508,12 @@ export function createController(deps: {
       rev.value++;
       const node = r.map.nodes.find((n) => n.id === r.nodeId);
       const session = save.loadSession(storage, r);
+      // Saved before runs had ids. The screen is read first, so that one carrying an id is not turned away.
+      if (!r.id) {
+        r.id = newId();
+        save.saveRun(storage, r);
+        if (session) save.saveSession(storage, r, session.screen, session.pick);
+      }
       dropPick();
       // Only a pick paid for before it was chosen is ever stored.
       pick.value = session?.pick ?? null;
@@ -669,6 +709,9 @@ export function createController(deps: {
     },
 
     sync(key) {
+      // Another tab may have brought in progress from before a step, such as with a code.
+      upgradeStored(deps.storage);
+      if (!practice.peek() && stale()) return;
       if (run.value && !practice.peek() && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
       meta.value = save.loadMeta(storage);
       if (key === LEARNED) learned.value = readLearned(storage);

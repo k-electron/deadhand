@@ -33,6 +33,7 @@ export { SIDEARMS, sidearmById } from './sidearms';
 export const VICE_SLOTS = 6;
 export const BOSS_BREATHER = 2;
 const WEEKS_KEPT = 30;
+export const DAYS_KEPT = 400;
 /** Marked doors to have won, one an act, for the stairs to open. */
 export const ACES = 3;
 
@@ -44,6 +45,8 @@ export function newRun(o: {
   deckId?: string; sidegrade?: boolean;
   /** Plays that week's table: its character, seed and law, at stake 0, with nothing bought. */
   week?: string;
+  /** Tells this run from every other. Made by the caller: it takes no part in the run's own luck. */
+  id?: string;
 }): RunState {
   const table = o.week ? weeklyTable(o.week) : null;
   const character = characterById(table?.character ?? o.character);
@@ -61,6 +64,7 @@ export function newRun(o: {
   const seed = table?.seed ?? o.seed;
   const run: RunState = {
     version: 3,
+    ...(o.id ? { id: o.id } : {}),
     door: null,
     aces: [],
     beyond: null,
@@ -207,15 +211,29 @@ export interface Settlement {
   mastery: MasteryGain | null;
 }
 
+export interface Booking {
+  /** When it is booked, in epoch milliseconds, for the history. */
+  at?: number;
+  /** The game is closing the run, not the player: it pays the same but counts as no loss. */
+  closed?: boolean;
+}
+
+/** What a run that was booked already is worth. */
+const nothing = (): Settlement => ({ markers: 0, unlocked: [], done: [], mastery: null });
+
 /** How a lost run was lost. A death has a blow behind it; leaving is leaving with health still in hand. */
 function lossOf(run: RunState): Pick<RunRecord, 'how'> {
   if (run.killedBy) return { how: run.killedBy.how };
   return run.hp > 0 ? { how: 'walked' } : {};
 }
 
-/** Books a finished run into the meta progress. Walking out before a fight is won pays nothing. */
-export function settle(run: RunState, meta: MetaState, won: boolean): Settlement {
-  if (run.beyond) return settleBeyond(run, meta, won);
+/**
+ * Books a finished run into the meta progress. Walking out before a fight is won pays nothing, and neither does a run
+ * whose id the history already holds.
+ */
+export function settle(run: RunState, meta: MetaState, won: boolean, o: Booking = {}): Settlement {
+  if (run.beyond) return settleBeyond(run, meta, won, o);
+  if (run.id && meta.history.some((r) => r.id === run.id)) return nothing();
   const rooms = (run.act - 1) * run.map.rows + run.visited.length;
   const sat = rooms > 0 && played(run);
   const earned = sat ? 5 + 2 * rooms + 8 * (run.act - 1) + (won ? 40 : 0) : 0;
@@ -223,15 +241,17 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
   const unlocked: string[] = [];
 
   // Judged before the run joins the career totals, which the contracts add it to themselves.
-  if (rooms > 0) judge({ meta, run, room: null, end: won ? 'won' : 'lost' });
+  if (rooms > 0) judge({ meta, run, room: null, end: won ? 'won' : o.closed ? null : 'lost' });
 
   const mastery = sat ? addMastery(meta, run.character, xpFor(run, won)) : null;
   if (rooms > 0) {
     meta.history = [{
       character: run.character, sidearm: run.sidearm, stake: run.stake, won, daily: run.daily, act: run.act, rooms,
       bestHit: run.stats.bestHit, seed: run.seed, killer: won ? null : run.killedBy?.by ?? null,
-      ...(won ? {} : lossOf(run)),
+      ...(won ? {} : o.closed ? { how: 'closed' as const } : lossOf(run)),
       ...(run.weekly ? { weekly: true } : {}),
+      ...(run.id ? { id: run.id } : {}),
+      ...(o.at ? { at: o.at } : {}),
     }, ...meta.history].slice(0, HISTORY_KEPT);
   }
   meta.markers += markers;
@@ -243,7 +263,7 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
   const add = (key: string, n: number): void => { if (n > 0) meta.totals[key] = (meta.totals[key] ?? 0) + n; };
   if (sat) {
     add('played', 1);
-    add('losses', won ? 0 : 1);
+    add('losses', won || o.closed ? 0 : 1);
   }
   add('kills', run.stats.kills);
   add('flushes', (run.stats.handCounts.flush ?? 0) + (run.stats.handCounts.straightFlush ?? 0) + (run.stats.handCounts.royal ?? 0));
@@ -258,6 +278,9 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
   if (run.daily) {
     const day = utcDate(run.seed);
     meta.daily[day] = Math.max(meta.daily[day] ?? 0, won ? rooms : Math.max(0, rooms - 1));
+    // Only today's is ever shown; this keeps a career from growing for ever.
+    const days = Object.keys(meta.daily).sort().slice(0, -DAYS_KEPT);
+    for (const old of days) delete meta.daily[old];
   }
   if (won) {
     const next = Math.min(MAX_STAKE, run.stake + 1);
@@ -273,10 +296,15 @@ export function settle(run: RunState, meta: MetaState, won: boolean): Settlement
  * What a run earns after the House, on top of what was booked when it fell. It is the same run: it does not count
  * again as a run, a win or a loss.
  */
-function settleBeyond(run: RunState, meta: MetaState, won: boolean): Settlement {
+function settleBeyond(run: RunState, meta: MetaState, won: boolean, o: Booking): Settlement {
   const { mode, floor, counted } = run.beyond!;
   const rooms = run.stats.roomsCleared - counted.rooms;
-  if (rooms <= 0 && run.visited.length === 0) return { markers: 0, unlocked: [], done: [], mastery: null };
+  if (rooms <= 0 && run.visited.length === 0) return nothing();
+  // The record of the House win, which the climb adds to. One from before ids can only be the newest.
+  const [newest] = meta.history;
+  const record = (run.id ? meta.history.find((r) => r.id === run.id) : undefined)
+    ?? (newest && newest.seed === run.seed && newest.character === run.character && !(newest.id && run.id) ? newest : undefined);
+  if (run.id && record?.id === run.id && record.beyond !== undefined) return nothing();
   const founder = won && mode === 'upstairs';
   const markers = Math.round((3 * rooms + (founder ? 60 : 0)) * (1 + 0.15 * run.stake));
   const unlocked: string[] = [];
@@ -296,10 +324,9 @@ function settleBeyond(run: RunState, meta: MetaState, won: boolean): Settlement 
     meta.upstairs += 1;
   }
   if (mode === 'endless') meta.endless[run.character] = Math.max(meta.endless[run.character] ?? 0, floor);
-  const [record] = meta.history;
-  if (record && record.seed === run.seed && record.character === run.character) {
+  if (record) {
     record.beyond = rooms;
-    if (!won) {
+    if (!won && !o.closed) {
       record.killer = run.killedBy?.by ?? null;
       Object.assign(record, lossOf(run));
     }

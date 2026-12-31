@@ -18,7 +18,7 @@ Strict one-way flow: `shared` <- `sim` / `run` <- `game` -> `render`, `ui`, `aud
 | `src/run/tracker.ts` | facts about one room, read by contracts | `newRoom(w)`, `trackRoom(room, w, events)`, `closeRoom(room, w)` |
 | `src/run/mastery.ts`, `story.ts` | character levels; who says what in the Parlour | `addMastery`, `ownsDeck`, `ownsSidegrade`; `nextLine`, `hear` |
 | `src/run/laws.ts`, `weekly.ts` | House Laws of the endless floors; the week's seed, character and law | `LAWS`, `lawById`, `lawChoices`; `weekOf`, `weeklyTable` |
-| `src/run/save.ts` | persistence | `loadMeta, saveMeta, loadRun, saveRun, clearRun, loadSession, saveSession, claimRun, ownsRun, loadSettings, saveSettings` (take a `Storage`-like, tolerate corrupt data) |
+| `src/run/save.ts` | persistence | `newerStored, loadMeta, saveMeta, loadRun, saveRun, clearRun, loadSession, saveSession, claimRun, ownsRun, loadSettings, saveSettings` (take a `Storage`-like, tolerate corrupt data) |
 | `src/render/` | Pixi scene | `createRenderer(host: HTMLElement, settings) -> Promise<GameRenderer>` |
 | `src/audio/` | WebAudio synth | `createAudio(settings) -> GameAudio` |
 | `src/ui/` | Preact screens and HUD | `mountUi(el, game: GameController)` |
@@ -71,12 +71,43 @@ version 2 code). A withdrawn perk drops out of `meta.perks` on load and its mark
 | `deadhand.meta.bak`, `deadhand.run.bak` | second copies, read only when the first is there but unreadable |
 | `deadhand.career` | the fields version 1 does not know, so an old tab writing `meta` cannot erase them |
 | `deadhand.meta.v1`, `deadhand.meta.v2` | the career as it was before each upgrade |
+| `deadhand.before.v<N>` | all progress as it was before upgrade steps ran on version N, to be got back by hand |
+| `deadhand.notes` | what an upgrade step has to tell the player and has not yet |
 | `deadhand.screen`, `deadhand.tab` | where a reload lands; which tab may write the run |
 | `deadhand.controls` | key and pad bindings, stick dead zone, swapped sticks (`src/game/bindings.ts`); not versioned: anything missing or unusable falls back to the default for that action |
 | `deadhand.access` | text size and thumb side (`src/ui/comfort.tsx`); unreadable values fall back to the defaults |
 
-A save from a newer version is read but never overwritten. If the browser refuses storage, `main.ts` keeps the game in
-memory and the title screen says so.
+**Adding a field** needs no step: give it a default where `loadMeta` or `loadRun` reads it. A field an older build would
+drop to the player's loss needs a new version, so add a step with nothing but its `to`.
+
+**Adding an upgrade step that resets something**, in `src/run/steps.ts`:
+1. Append to `STEPS` an object whose `to` is one above `META_VERSION` (which then follows it by itself).
+2. Say what starts again in `resets` (`'run'`, `'stakes'`, `'daily'`, `'weekly'`), and write a `message` in plain words.
+3. To sell perks back, list each in `refundPerks` with what its levels cost today, copied out as numbers, not imported.
+4. Never edit or remove a step once it has shipped; if the run's shape changed, `loadRun` must still read the old one.
+5. In `tests/upgrade.test.ts`, run `upgrade` on a real save from the version before, twice, and check what is left.
+
+`upgrade` (`src/run/upgrade.ts`) is the one function that runs steps: pure, over a bundle of the stored strings, in order
+while the stored version is below `to`. Boot (`upgradeStored`, which first keeps the copy) and a pasted code use it, and
+anything else that brings progress in must call it before reading or comparing. A blank career starts at the newest
+version. A run closed by a step is paid as walking away pays, counts as no loss and shows as "Closed by an update".
+
+**Newer versions.** When the stored career or run says a higher version than this build's (`newerStored`), the controller
+can write no `deadhand.` key but the device's own (settings, controls, access, hints): its storage is wrapped in `guard`,
+which asks at every write, because another tab can upgrade the save mid-run. The title then offers only the update
+(`catchUp` in `src/pwa.ts`) and Settings, and no code can be loaded over it. So a newer build must keep `meta` and `run`
+as JSON with a numeric `version` at the top, and must raise it for any change that an older build would damage. Builds
+from before the gate still remove a run they cannot read.
+
+**Identity.** The controller gives each run a random `id` (never from its seed or rng); one saved without gets one when
+continued. The history record holds it and `at` (epoch milliseconds, passed in). `settle` pays nothing for an id the
+history already holds; the House and the floors above share one record. A saved screen belongs to the run with its id.
+
+`readBundle` (`src/run/bundle.ts`) judges a whole set of stored strings as `empty`, `ok`, `newer` or `damaged` without
+guessing or throwing; use it, not `loadMeta`, on anything that did not come from this device's own storage.
+`meta.daily` keeps the newest 400 days.
+
+If the browser refuses storage, `main.ts` keeps the game in memory and the title screen says so.
 
 ## Installed app
 A plain web page the browser can add to a home screen; no store, no wrapper. `vite.config.ts` writes `sw.js` from

@@ -62,6 +62,7 @@ export function mostLost(hurtBy: RunStats['hurtBy'], killer: Kind | null): strin
 
 /** The first line of a run on file. A loss recorded before `how` was kept may have been either, so it says neither. */
 export function runHeadline(r: RunRecord): string {
+  if (r.how === 'closed') return 'Closed by an update';
   const struck = r.how && r.how !== 'walked' ? `killed by ${causeOfDeath({ how: r.how, by: r.killer })}` : null;
   if (r.won) return struck ? `Beat the House, then ${struck}` : 'Walked out';
   if (struck) return `K${struck.slice(1)}`;

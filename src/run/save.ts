@@ -14,13 +14,14 @@ import { PERKS, refundFor } from './perks';
 import { FOILS, LATE_SLOTS } from './rewards';
 import { SIDEARMS } from './sidearms';
 import { MAX_STAKE } from './stakes';
+import { STEPS } from './steps';
 import { viceById } from './vices';
 import { WEEK } from './weekly';
 
 /** The three calls used; a whole `Storage` fits too. */
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & Partial<Storage>;
 
-const KEY = {
+export const KEY = {
   meta: 'deadhand.meta', run: 'deadhand.run', settings: 'deadhand.settings',
   /**
    * A second copy of what save version 2 added. A tab still running the old build rewrites the
@@ -39,6 +40,10 @@ const KEY = {
   runSpare: 'deadhand.run.bak',
   /** Terms met and read. A key of its own, so that a tab still running an older build cannot lose it. */
   codex: 'deadhand.codex',
+  /** Explanations already given (written by the controller). */
+  learned: 'deadhand.learned',
+  /** What an upgrade has to tell the player and has not yet. */
+  notes: 'deadhand.notes',
 };
 
 // ---------- Untrusted values ----------
@@ -68,9 +73,31 @@ function write(storage: StorageLike, key: string, value: unknown): void {
   try { storage.setItem(key, JSON.stringify(value)); } catch { /* nothing to do */ }
 }
 
+// ---------- Versions ----------
+
+/** The version a stored career or run says it is; 0 when it says nothing that can be read. */
+export function versionIn(raw: string | null | undefined): number {
+  try {
+    const v = Number(obj(JSON.parse(raw ?? 'null')).version);
+    return Number.isFinite(v) ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+const versionAt = (storage: StorageLike, key: string): number => {
+  try { return versionIn(storage.getItem(key)); } catch { return 0; }
+};
+
+/** The progress stored here was written by a newer build than this one, which may therefore change none of it. */
+export const newerStored = (storage: StorageLike): boolean =>
+  versionAt(storage, KEY.meta) > META_VERSION || versionAt(storage, KEY.metaSpare) > META_VERSION
+  || versionAt(storage, KEY.run) > RUN_VERSION || versionAt(storage, KEY.runSpare) > RUN_VERSION;
+
 // ---------- Meta ----------
 
-export const META_VERSION = 3;
+/** Goes up with each step in steps.ts, by itself. */
+export const META_VERSION = Math.max(3, ...STEPS.map((step) => step.to));
+export const RUN_VERSION = 3;
 /** The version that added what the second copy in `career` holds. */
 const CAREER_VERSION = 2;
 export const HISTORY_KEPT = 30;
@@ -85,6 +112,7 @@ const counts = (v: unknown): Record<string, number> => {
   return out;
 };
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const readId = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : null);
 
 function readLoadout(v: unknown): Loadout {
   const l = obj(v);
@@ -96,12 +124,13 @@ function readLoadout(v: unknown): Loadout {
   };
 }
 
-const LOSSES = ['touch', 'blast', 'pellet', 'card', 'shard', 'slug', 'walked'] as const;
+const LOSSES = ['touch', 'blast', 'pellet', 'card', 'shard', 'slug', 'walked', 'closed'] as const;
 
 function readRecord(v: unknown): RunRecord | null {
   const r = obj(v);
   const character = oneOf(r.character, characterIds);
   if (!character) return null;
+  const id = readId(r.id);
   return {
     character,
     sidearm: oneOf(r.sidearm, sidearmIds) ?? 'peacemaker',
@@ -114,8 +143,11 @@ function readRecord(v: unknown): RunRecord | null {
     seed: text(r.seed) ?? '',
     killer: (text(r.killer) as RunRecord['killer']) ?? null,
     ...(oneOf(r.how, LOSSES) ? { how: oneOf(r.how, LOSSES)! } : {}),
-    ...(whole(r.beyond, 0) ? { beyond: whole(r.beyond, 0) } : {}),
+    // With an id, 0 rooms past the House is kept too: it says that the climb has been booked.
+    ...(whole(r.beyond, 0) || (id && r.beyond === 0) ? { beyond: whole(r.beyond, 0) } : {}),
     ...(r.weekly === true ? { weekly: true } : {}),
+    ...(id ? { id } : {}),
+    ...(whole(r.at, 0) ? { at: whole(r.at, 0) } : {}),
   };
 }
 
@@ -233,9 +265,9 @@ function upgradeFromV1(meta: MetaState): void {
 }
 
 export function saveMeta(storage: StorageLike, meta: MetaState): void {
-  const stored = obj(read(storage, KEY.meta));
   // Written by a newer build than this one: leave it alone.
-  if (num(stored.version, 1) > META_VERSION) return;
+  if (versionAt(storage, KEY.meta) > META_VERSION) return;
+  const stored = obj(read(storage, KEY.meta));
   if (stored.version === 1 && read(storage, KEY.backup) === null) write(storage, KEY.backup, stored);
   if (stored.version === 2 && read(storage, KEY.backup2) === null) write(storage, KEY.backup2, stored);
   write(storage, KEY.meta, meta);
@@ -338,7 +370,7 @@ export function loadRun(storage: StorageLike): RunState | null {
   const act = r.act === 1 || r.act === 2 || r.act === 3 ? r.act : null;
   // Version 1 runs resume as they were: the plain gun's nearest heir, their own deck, the full pools.
   // Version 2 runs have opened no doors and hold no aces; the doors themselves are read off the map.
-  if (![1, 2, 3].includes(r.version as number) || !character || !act || typeof r.seed !== 'string' || typeof r.rng !== 'number') return null;
+  if (![1, 2, RUN_VERSION].includes(r.version as number) || !character || !act || typeof r.seed !== 'string' || typeof r.rng !== 'number') return null;
   const map = readMap(r.map, act);
   const deck = list(r.deck).map(readCard);
   if (!map || deck.length === 0 || deck.some((c) => !c)) return null;
@@ -363,8 +395,10 @@ export function loadRun(storage: StorageLike): RunState | null {
     if (typeof v === 'number' && Number.isFinite(v)) mods[k] = v;
   }
   const maxHp = whole(r.maxHp, 6, 1, 99);
+  const runId = readId(r.id);
   return {
     version: 3,
+    ...(runId ? { id: runId } : {}),
     door: nodeId !== null && r.door === nodeId ? nodeId : null,
     aces: [...new Set(list(r.aces).filter((x): x is number => x === 1 || x === 2 || x === 3))],
     beyond: act === 3 ? readBeyond(r.beyond) : null,
@@ -503,12 +537,14 @@ function readScreen(v: unknown): SavedScreen | null {
 }
 
 export function saveSession(storage: StorageLike, run: RunState, screen: SavedScreen, pick: CardPick | null): void {
-  write(storage, KEY.screen, { at: where(run), screen, pick });
+  write(storage, KEY.screen, { at: where(run), ...(run.id ? { id: run.id } : {}), screen, pick });
 }
 /** The saved screen, or null if there is none that belongs to this run's current room. */
 export function loadSession(storage: StorageLike, run: RunState): SavedSession | null {
   const s = obj(read(storage, KEY.screen));
   if (s.at !== undefined && s.at !== where(run)) return null;
+  // Two attempts at one seed stand in the same room; the id, where both have one, tells them apart.
+  if (typeof s.id === 'string' && run.id && s.id !== run.id) return null;
   const screen = readScreen(s.screen);
   return screen ? { screen, pick: readPick(s.pick) } : null;
 }

@@ -1,18 +1,19 @@
 // Progress as one line of text, to carry between a browser, an installed app and another device.
-import { loadMeta, loadRun, META_VERSION, type StorageLike } from './save';
+import { readBundle, shelf, type Bundle } from './bundle';
+import { loadMeta, loadRun, newerStored, type StorageLike } from './save';
+import { upgrade } from './upgrade';
 
 const PREFIX = 'DEADHAND1.';
 const BEFORE = 'deadhand.before-move';
 /** Everything the player made. Which tab owns the run and the spare copies stay behind. */
 const KEYS = [
   'deadhand.meta', 'deadhand.career', 'deadhand.run', 'deadhand.screen', 'deadhand.learned',
-  'deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints', 'deadhand.codex',
+  'deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints', 'deadhand.codex', 'deadhand.notes',
 ];
 const DROP = ['deadhand.meta.bak', 'deadhand.run.bak'];
 const OWNER = 'deadhand.tab';
 const MAX_CHARS = 2_000_000;
 
-type Bundle = Record<string, string>;
 export interface Progress { runs: number; wins: number; markers: number; inRun: boolean }
 
 async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> {
@@ -27,11 +28,6 @@ function gather(storage: StorageLike): Bundle {
   }
   return out;
 }
-
-const shelf = (b: Bundle): StorageLike => {
-  const m = new Map(Object.entries(b));
-  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
-};
 
 export function progressIn(storage: StorageLike): Progress {
   const meta = loadMeta(storage);
@@ -59,17 +55,17 @@ export async function readCode(text: string): Promise<{ bundle: Bundle; progress
   } catch {
     throw new Error('That code is damaged or cut short. Copy all of it and try again.');
   }
-  const bundle: Bundle = {};
+  const found: Bundle = {};
   for (const k of KEYS) {
     const v = (parsed as Record<string, unknown> | null)?.[k];
-    if (typeof v === 'string') bundle[k] = v;
+    if (typeof v === 'string') found[k] = v;
   }
-  let version: unknown;
-  try {
-    version = (JSON.parse(bundle['deadhand.meta'] ?? 'null') as { version?: unknown } | null)?.version;
-  } catch { /* handled below */ }
-  if (typeof version !== 'number') throw new Error('That code holds no progress.');
-  if (version > META_VERSION) throw new Error('That code is from a newer version. Update this copy of the game first.');
+  const reading = readBundle(found);
+  if (reading.state === 'newer') throw new Error('That code is from a newer version. Update this copy of the game first.');
+  if (reading.state === 'empty') throw new Error('That code holds no progress.');
+  // A run that cannot be read costs the run alone, and loadRun leaves it be.
+  if (reading.state === 'damaged' && reading.part === 'career') throw new Error('The progress in that code is damaged.');
+  const bundle = upgrade(found);
   return { bundle, progress: progressIn(shelf(bundle)) };
 }
 
@@ -83,6 +79,9 @@ function put(storage: StorageLike, bundle: Bundle): void {
 
 /** Replaces the progress here and keeps the old one for `undoMove`. Reload the page straight after. */
 export function applyBundle(storage: StorageLike, bundle: Bundle): void {
+  if (newerStored(storage) || readBundle(bundle).state === 'newer') {
+    throw new Error('The progress here is from a newer version. Update the game first.');
+  }
   const old = gather(storage);
   const kept = storage.getItem(BEFORE);
   try {
