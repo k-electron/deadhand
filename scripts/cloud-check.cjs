@@ -84,7 +84,7 @@ async function api(route, world) {
   if (!name) return reply({ code: 'token_auth_failed' }, 401);
   if (world.fail) return reply({ code: world.fail }, 403);
   const account = world.accounts[name];
-  if (what === 'who') return reply({ username: account.username, uuid: account.uuid, is_temp: account.temp, app_name: APP });
+  if (what === 'who') return reply({ username: account.username, uuid: account.uuid, is_temp: account.temp, app_name: world.app ?? APP });
   const { method, args } = body;
   if (method === 'get') return reply({ success: true, result: account.store[args.key] ?? null });
   if (world.failWrite) return reply({ code: world.failWrite }, 402);
@@ -269,6 +269,10 @@ class Device {
         if (a.bottom > innerHeight + 1) out.push('the sign is below the fold');
       }
       const modal = [...document.querySelectorAll('.modal.cloud')].pop();
+      for (const b of document.querySelectorAll('.layer:not([inert]) .choice .foot .btn')) {
+        const r = b.getBoundingClientRect();
+        if (r.bottom > innerHeight || !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) out.push(`"${b.textContent}" is out of sight`);
+      }
       return { out, scrolls: modal && !modal.closest('[inert]') ? Math.max(0, modal.scrollHeight - modal.clientHeight) : 0 };
     });
     ok(!wrong.out.length, `${name} at ${size}: ${wrong.out.join('; ')}`);
@@ -447,13 +451,13 @@ const JOURNEYS = {
         ok((await b.meta()).characters.includes('widow'), 'characters are kept from both');
       } else if (which === 'later') {
         await b.home();
-        await b.signSays('Cloud save: choose which save to keep');
+        await b.signSays('Cloud save needs your choice');
         ok((await b.meta()).runs === 3 && world.accounts.ann.store.save === cloud, 'deciding later changes nothing');
         await b.shot('title-question');
         await b.reload();
-        await b.signSays('Cloud save: choose which save to keep');
+        await b.signSays('Cloud save needs your choice');
         ok(await b.page.locator('.modal').count() === 0, 'it is not put up unasked');
-        await b.press('Cloud save: choose which save to keep');
+        await b.press('Cloud save needs your choice');
         await b.says('Which save do you want?');
         await b.press('Decide later');
         await b.sheet();
@@ -503,7 +507,7 @@ const JOURNEYS = {
   },
 
   async 'another account'(browser, dist) {
-    for (const [hasSave, button] of [[true, /^Use the save in/], [true, /^Copy this save to/], [false, /^Copy this save to/]]) {
+    for (const [hasSave, button] of [[true, /^Use that account/], [true, /^Copy this save to/], [false, /^Copy this save to/]]) {
       const world = puter();
       world.accounts.bob.username = 'Robert-with-a-very-long-name-<img src=x>-‮indeed';
       if (hasSave) { const other = await linked(browser, dist, world, career({ runs: 12, markers: 5 }), 'bob'); await other.done('bob'); }
@@ -516,8 +520,7 @@ const JOURNEYS = {
       ok((await d.meta()).runs === 57, 'signing out keeps the save');
       await d.signIn('bob');
       await d.says('A different Puter account');
-      await d.says(/You are now signed in as Robert-with-a-very-long…/);
-      await d.says(/Before, it was ann\./);
+      await d.says(/Last time you were signed in to Puter as ann\. You are now signed in as Robert-with-a-very-long…/);
       ok(await d.page.locator('.modal img').count() === 0, "an account's name is shown as text");
       if (hasSave) await d.says(/12 runs/); else await d.says('No save yet.');
       await d.shot(hasSave ? 'question-account' : 'question-account-empty');
@@ -570,6 +573,10 @@ const JOURNEYS = {
     await d.shot('email');
     await d.home();
     await d.signSays('Cloud save: confirm your email');
+    world.app = 'app-some-other';
+    await d.syncNow();
+    await d.says(/this sign-in is for a different app/);
+    world.app = undefined;
     world.fail = 'some_refusal';
     await d.syncNow();
     await d.says(/Puter would not take the save just now/);
@@ -592,7 +599,7 @@ const JOURNEYS = {
     const newer = world.accounts.ann.store.save;
     await d.home();
     await d.syncNow();
-    await d.says(/needs a newer version of Deadhand/);
+    await d.says(/This copy of Deadhand is older than your save/);
     await d.shot('newer');
     ok(world.accounts.ann.store.save === newer, 'the newer copy is left alone');
     await d.home();
@@ -633,28 +640,24 @@ const JOURNEYS = {
     await d.says('Saved to the cloud just now.');
     ok(held(world)?.meta.runs === 57, 'a new copy is made');
 
-    for (const [button, runs] of [['Keep the save that is here', 30], ['Go back to the cloud save', 57]]) {
+    // The first time round, the save brought in is kept; the second, another is brought in and turned down.
+    for (const [button, brought] of [['Keep the save that is here', 30], ['Go back to the cloud save', 8]]) {
       // As Move progress does it: what was here is set aside and the code's save takes its place.
       await d.home();
-      await d.page.evaluate(() => {
+      await d.page.evaluate((runs) => {
         const m = JSON.parse(localStorage.getItem('deadhand.meta'));
         localStorage.setItem('deadhand.before-move', JSON.stringify({ 'deadhand.meta': JSON.stringify(m), 'test.mark': String(Math.random()) }));
-        localStorage.setItem('deadhand.meta', JSON.stringify({ ...m, runs: 30 }));
-      });
-      if (runs === 57) await d.page.evaluate(() => {
-        const m = JSON.parse(localStorage.getItem('deadhand.meta'));
-        localStorage.setItem('deadhand.meta', JSON.stringify({ ...m, runs: 8 }));
-      });
+        localStorage.setItem('deadhand.meta', JSON.stringify({ ...m, runs }));
+      }, brought);
       await d.reload();
-      await d.press('Cloud save: choose which save to keep');
+      await d.press('Cloud save needs your choice');
       await d.says('Which save stays?');
-      if (runs === 30) await d.shot('question-moved');
+      if (brought === 30) await d.shot('question-moved');
       await d.press(button);
       await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
-      const want = runs === 30 ? 30 : 30;
-      await d.page.waitForFunction((n) => JSON.parse(localStorage.getItem('deadhand.meta')).runs === n, want);
-      ok(held(world).meta.runs === want, `the account holds ${want} runs`);
-      if (runs === 57) ok((await d.before()).runs === 8, 'the moved save is set aside, as the screen said');
+      await d.page.waitForFunction(() => JSON.parse(localStorage.getItem('deadhand.meta')).runs === 30);
+      ok(held(world).meta.runs === 30, 'the account and this device agree');
+      if (brought === 8) ok((await d.before()).runs === 8, 'the save turned down is set aside, as the screen said');
     }
     await d.done('broken, gone, moved');
   },
@@ -691,6 +694,12 @@ const JOURNEYS = {
     await d.shot('delete');
     await d.press('Keep the cloud copy');
     ok(!!world.accounts.ann.store.save, 'kept');
+    world.offline = true;
+    await d.press('Delete the cloud copy');
+    await d.press('Delete the cloud copy');
+    await d.says(/The cloud copy could not be deleted just now/);
+    ok(!!world.accounts.ann.store.save && (await d.state()).on === true, 'nothing changed');
+    world.offline = false;
     await d.press('Delete the cloud copy');
     await d.press('Delete the cloud copy');
     await d.says(/The cloud copy is deleted and cloud save is off. Your save is still on this device/);
@@ -735,7 +744,7 @@ const JOURNEYS = {
   async 'a link with a token'(browser, dist) {
     const world = puter();
     const d = await (await device(browser, dist, world, { meta: career() })).open(`&puter.app_instance_id=i-1&puter.app.id=${APP}&puter.auth.token=${world.token('bob')}`);
-    await d.signSays(/A link tried to sign this game in to a Puter account. It was ignored/);
+    await d.signSays(/A link tried to sign this game in to Puter. It was ignored/);
     ok(!d.page.url().includes('puter.auth.token') && !world.calls.length && !(await d.stored('puter.deadhand.token')), 'ignored, and out of the address');
     await d.shot('refused');
     await d.press('Got it');
@@ -764,7 +773,7 @@ const JOURNEYS = {
     const a = await linked(browser, dist, world, career());
     await a.done('a');
     const d = await (await device(browser, dist, world, { meta: career({ runs: 3, markers: 77 }), pad: true })).open();
-    const focus = () => d.page.evaluate(() => document.activeElement?.textContent ?? '');
+    const focus = () => d.page.evaluate(() => (document.activeElement === document.body ? '' : document.activeElement?.textContent ?? ''));
     const inTop = () => d.page.evaluate(() => [...document.querySelectorAll('.deadhand > .layer:not([inert])')].pop().contains(document.activeElement));
     const pad = async (button) => {
       await d.page.evaluate((b) => window.padButton(b, true), button);
@@ -800,7 +809,7 @@ const JOURNEYS = {
     await key('Escape');
     await key('Escape');
     // The controller: to the sign, the question, back, and into the sheet.
-    await reach(pad, /choose which save to keep/, [LEFT, UP, DOWN, LEFT]);
+    await reach(pad, /needs your choice/, [LEFT, UP, DOWN, LEFT]);
     await d.shot('pad-title');
     await pad(A);
     await d.says('Which save do you want?');
@@ -808,7 +817,7 @@ const JOURNEYS = {
     await pad(B);
     ok(await d.page.locator('.modal.choice').count() === 0, 'back is deciding later');
     ok((await d.meta()).runs === 3, 'and changes nothing');
-    await reach(pad, /choose which save to keep/, [LEFT, UP, DOWN, LEFT]);
+    await reach(pad, /needs your choice/, [LEFT, UP, DOWN, LEFT]);
     await pad(A);
     await reach(pad, /Keep this device's save/, [UP, LEFT, UP, RIGHT]);
     await pad(A);

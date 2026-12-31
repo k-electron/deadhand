@@ -3,11 +3,11 @@
 The save on the device is the save. The cloud holds a copy, so that another device can pick it up. Play never waits
 for it, nothing in a fight touches it, and without it the game is exactly what it was.
 
-**Built so far: the engine** (`src/cloud/`). The Puter store and the screens are not built, `src/main.ts` does not load
-any of it, and so no player can turn it on yet. Sections marked "to build" are still the design for them.
+**Built:** the engine and the Puter store (`src/cloud/`) and the screens (`src/ui/cloud/`). All of it shows only in a
+build with an app id (`VITE_PUTER_APP`); without one the game is exactly as before.
 
 ## Ground rules
-1. Off until the player turns it on. No Puter code is fetched before that (inside puter.com it is on, since the player is
+1. Off until the player turns it on. No call is made to Puter before that (inside puter.com it is on, since the player is
    signed in there; see "Where it runs"). The engine makes no call and writes nothing until `start()`.
 2. What a player chooses away, or what a question replaces, is kept and can be put back (`deadhand.before-move`, as in
    "Move your save"). A routine take or merge loses nothing and leaves that copy alone, so Undo goes back to before the
@@ -15,8 +15,8 @@ any of it, and so no player can turn it on yet. Sections marked "to build" are s
 3. "I could not read it" is never "there is nothing there". Empty, damaged and newer are told apart, and only a clear
    answer is acted on.
 4. Whatever is unknown stops syncing with a plain reason; it never guesses and never interrupts play.
-5. To build: hidden entirely while the build has no app id (`VITE_PUTER_APP`), and the store reports `wrong-app` if Puter
-   says we are another app than that one, since data is kept per app and the wrong one would split saves.
+5. Hidden entirely while the build has no app id (`VITE_PUTER_APP`), and the store reports `wrong-app` if Puter says we
+   are another app than that one, since data is kept per app and the wrong one would split saves.
 
 ## The document
 One key, `save`, in the player's key-value store: gzip+base64 of

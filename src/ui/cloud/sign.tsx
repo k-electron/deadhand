@@ -6,8 +6,8 @@ import { CloudMark } from './parts';
 import { wordsFor } from './words';
 
 const REFUSED = {
-  elsewhere: 'A link tried to sign this game in to a Puter account. It was ignored, and your save has not changed.',
-  'other-app': 'Puter opened the game as a different app, so it was not signed in. Your save has not changed.',
+  elsewhere: 'A link tried to sign this game in to Puter. It was ignored. Your save has not changed.',
+  'other-app': 'Puter opened this as a different app, so you were not signed in. Your save has not changed.',
 };
 
 export function TitleSign() {
@@ -22,7 +22,7 @@ export function TitleSign() {
   let sign = null;
   if (waiting || on) {
     if (status?.state === 'ask') {
-      sign = <Button kind="primary" class="cloud-sign ask" onClick={() => open({ id: 'choice' })}>Cloud save: choose which save to keep</Button>;
+      sign = <Button kind="primary" class="cloud-sign ask" onClick={() => open({ id: 'choice' })}>Cloud save needs your choice</Button>;
     } else {
       const words = waiting ? { short: 'Signing in', tone: 'busy' as const } : wordsFor(status!, live!.store.code());
       // A guest's copy does not last, so "Saved" alone would promise too much.

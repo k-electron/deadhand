@@ -30,36 +30,48 @@
 .deadhand .btn.cloud-sign.ask { flex-wrap: wrap; font-size: 15px; }
 .deadhand .cloud-refused { display: flex; align-items: center; gap: 10px; max-width: 460px; padding: 6px 10px; background: var(--ink); border: 2px dashed var(--red-hi); border-radius: 3px; font-size: 13px; font-weight: 700; text-align: left; }
 .deadhand .cloud-refused p { margin: 0; }
+.deadhand .cloud-refused .btn { flex: none; white-space: nowrap; }
 
 /* ---------- The question ---------- */
 
 .deadhand .modal.cloud.choice { width: min(100%, 700px); }
 .deadhand .choice .cloud-body { gap: 10px; }
 .deadhand .cloud-lead { font-size: 15px; }
-.deadhand .cloud-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.deadhand .cloud-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 3px; }
+/* Deciding later is never scrolled out of sight. */
+.deadhand .choice .cloud-row.foot { position: sticky; z-index: 1; bottom: -20px; margin: -4px 0 -6px; padding: 8px 0 6px; background: var(--bone); }
+/* The two share their rows, so that each thing stands beside its counterpart. */
+.deadhand .cloud-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr; gap: 0 12px; }
+.deadhand .cloud-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 8px; align-content: start; min-width: 0; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 3px; }
 .deadhand .cloud-card h3 { font-size: 17px; font-weight: 850; padding-bottom: 6px; border-bottom: 2px dashed var(--ink); }
 .deadhand .cloud-card dl { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .deadhand .cloud-card dt { display: inline; color: var(--mute); font-size: .9em; }
 .deadhand .cloud-card dt::after { content: ': '; }
 .deadhand .cloud-card dd { display: inline; font-weight: 700; }
 .deadhand .cloud-none { font-weight: 750; color: var(--mute); }
-.deadhand .cloud-pick { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
-.deadhand .cloud-pick .btn { width: 100%; padding-inline: 8px; overflow-wrap: anywhere; }
-.deadhand .cloud-pick p { font-size: 12.5px; line-height: 1.3; color: var(--mute); }
+.deadhand .cloud-card .btn { width: 100%; padding-inline: 8px; overflow-wrap: anywhere; }
+.deadhand .cloud-card .then { font-size: 12.5px; line-height: 1.3; color: var(--mute); }
 
 /* A phone on its side has little height. */
 @media (max-height: 560px) and (orientation: landscape) {
   .deadhand .cloud-body, .deadhand .choice .cloud-body { gap: 8px; }
   .deadhand .cloud-status { font-size: 15px; }
   .deadhand .cloud-lead { font-size: 13px; line-height: 1.3; }
-  .deadhand .cloud-card { gap: 6px; padding: 7px 9px; }
+  .deadhand .cloud .btn { min-height: 44px; }
+  .deadhand .modal.cloud .modal-head h2 { font-size: 20px; }
+  .deadhand .cloud-card { row-gap: 5px; padding: 6px 9px; }
   .deadhand .cloud-card h3 { font-size: 15px; padding-bottom: 4px; }
   .deadhand .cloud-card dl { gap: 1px; font-size: 12.5px; line-height: 1.3; }
-  .deadhand .cloud-pick { gap: 4px; }
-  .deadhand .cloud-pick p { font-size: 11.5px; line-height: 1.25; }
+  .deadhand .cloud-card .then { font-size: 11.5px; line-height: 1.22; }
   .deadhand .choice .cloud-note { font-size: 12px; line-height: 1.3; }
   .deadhand .btn.cloud-sign { font-size: 12px; padding: 4px 10px; }
   .deadhand .btn.cloud-sign.ask { font-size: 13px; }
+  .deadhand .choice .cloud-row.foot { bottom: -12px; padding-block: 6px; }
   .deadhand .cloud-refused { font-size: 11.5px; line-height: 1.3; }
+}
+
+/* The shortest phones: the name's column makes room, and stays at the top should the menu grow past the window. */
+@media (max-height: 400px) and (orientation: landscape) {
+  .deadhand.touch .screen-title .masthead:has(.cloud-title) { align-self: start; gap: 7px; }
+  .deadhand .screen-title .masthead:has(.cloud-title) .fan { margin-top: 0; padding-bottom: 8px; }
+  .deadhand .screen-title .masthead:has(.cloud-refused) .fan { display: none; }
 }

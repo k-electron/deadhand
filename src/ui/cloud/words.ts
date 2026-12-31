@@ -29,7 +29,7 @@ const WAITING: Record<Waiting, Words> = {
 };
 
 const STOPPED: Record<Stopped, Words> = {
-  newer: bad('Stopped: update the game', 'This needs a newer version of Deadhand: your save was last played on one. Close every Deadhand tab, open it again, and cloud save carries on.'),
+  newer: bad('Stopped: update the game', 'This copy of Deadhand is older than your save. Close every Deadhand tab and open it again to update it. Cloud save then carries on.'),
   'wrong-app': WRONG_APP,
   'damaged-here': bad('Stopped: save unreadable', 'The save on this device cannot be read, so nothing is being copied and the cloud copy is left alone.'),
   'no-room': bad('Stopped: no storage room', 'This device has run out of storage room, so nothing is being copied. Free some space, then press Sync now.'),
@@ -41,19 +41,20 @@ const EMAIL = bad('Confirm your email', 'Puter wants your email address confirme
 
 const clock = (d: Date): string => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-/** A time as a player would say it. */
+/** A time as a player would say it: "today at 14:05", "3 Jan at 14:05". */
 export function when(at: number, now = Date.now()): string {
   const d = new Date(at);
   if (d.toDateString() === new Date(now).toDateString()) return `today at ${clock(d)}`;
   const year = d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' } as const;
-  return `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...year })} at ${clock(d)}`;
+  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...year })} at ${clock(d)}`;
 }
 
 export function ago(at: number, now = Date.now()): string {
   const minutes = Math.floor((now - at) / 60_000);
   if (minutes >= 0 && minutes < 1) return 'just now';
   if (minutes >= 1 && minutes < 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
-  return when(at, now);
+  const said = when(at, now);
+  return said.startsWith('today') ? said : `on ${said}`;
 }
 
 /** `code` is Puter's own word for the last failure. */

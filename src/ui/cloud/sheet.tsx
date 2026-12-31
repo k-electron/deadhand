@@ -21,6 +21,9 @@ const TRIED = {
   unavailable: 'Sign-in cannot start here. Check that you are online and your browser is up to date.',
 };
 
+/** The window could not answer here, and Move progress does the job without it. */
+const another = (): boolean => (tried.value === 'closed' || tried.value === 'timed-out') && homeScreenApple();
+
 function Tried() {
   const { open } = useUi();
   const how = tried.value;
@@ -28,7 +31,7 @@ function Tried() {
   return (
     <>
       <p class="cloud-warn" role="alert">{TRIED[how]}</p>
-      {(how === 'closed' || how === 'timed-out') && homeScreenApple() && (
+      {another() && (
         <>
           <p>In the app on your home screen, Puter's window may not be able to answer. Move progress works without signing in.</p>
           <Button kind="primary" onClick={() => open({ id: 'transfer' })}>Move progress</Button>
@@ -54,17 +57,26 @@ function Off({ token }: { token: boolean }) {
   const { open } = useUi();
   const gone = removal.value;
   const linked = stored().linked;
+  // Once a try has been made this has been read, and what came of it needs the room.
+  const again = !!tried.value || !!gone;
   return (
     <>
-      <p>Optional. Cloud save keeps a copy of your save in your own free Puter account, so you can go on with it on another device.</p>
-      <p>Puter is a separate company. Signing in means using their account, under their terms.</p>
+      {!again && (
+        <>
+          <p>Optional. Cloud save keeps a copy of your save in your own free Puter account, so you can go on with it on another device.</p>
+          <p>Puter is a separate company. Signing in means using their account, under their terms.</p>
+        </>
+      )}
       {gone === 'done' && <p class="cloud-warn" role="status">The cloud copy is deleted and cloud save is off. Your save is still on this device.</p>}
       {gone === 'failed' && <p class="cloud-warn" role="alert">The cloud copy could not be deleted just now. Try again later.</p>}
       <Tried />
-      <Button kind="primary" autofocus onClick={token ? () => void turnOn() : pressSignIn}>
+      <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn() : pressSignIn}>
         {token ? 'Turn on cloud save' : 'Sign in with Puter'}
       </Button>
-      <p class="cloud-note">{token ? '' : 'Puter opens in a small window. '}You can turn cloud save off at any time, and your save stays on this device.</p>
+      <p class="cloud-note">
+        {again ? 'Signing in uses Puter, a separate company, under their terms. ' : token ? '' : 'Puter opens in a small window. '}
+        You can turn cloud save off at any time, and your save stays on this device.
+      </p>
       {token && (
         <div class="cloud-row">
           <Button onClick={leave}>Sign out</Button>

@@ -14,7 +14,8 @@ import { shortName, when, wordsFor } from './words';
 interface Pick { choice: Choice; label: string; then: string }
 interface Page { title: string; lead: string; also?: string; here?: Pick; cloud?: Pick; none?: string }
 
-const UNDO = '"Undo the last move" under Move progress can bring it back, until something else replaces this device\'s save.';
+/** Only until then: the engine keeps one copy, from before the last time progress was loaded here. */
+const UNDO = 'Until new progress is next loaded here, Move progress can bring it back ("Undo the last move").';
 
 function page(q: Question): Page {
   const now = shortName(q.now ?? '') || 'another account';
@@ -39,12 +40,12 @@ function page(q: Question): Page {
     };
     case 'account': return {
       title: 'A different Puter account',
-      lead: `You are now signed in as ${now}. Before, it was ${was}. Nothing changes until you choose.`,
+      lead: `Nothing changes until you choose. Last time you were signed in to Puter as ${was}. You are now signed in as ${now}`,
       here: {
-        choice: 'bring', label: `Copy this save to ${now}`,
-        then: q.cloud ? `The save already in ${now} is replaced, and the game cannot bring it back.` : 'That account has no save yet, so nothing is replaced.',
+        choice: 'bring', label: 'Copy this save to that account',
+        then: q.cloud ? 'The save already in that account is replaced, and the game cannot bring it back.' : 'That account has no save yet, so nothing is replaced.',
       },
-      ...(q.choices.includes('theirs') ? { cloud: { choice: 'theirs' as const, label: `Use the save in ${now}`, then: `This device's save is set aside. ${UNDO}` } } : { none: 'No save yet.' }),
+      ...(q.choices.includes('theirs') ? { cloud: { choice: 'theirs' as const, label: "Use that account's save", then: `This device's save is set aside. ${UNDO}` } } : { none: 'No save yet.' }),
     };
     case 'moved': return {
       title: 'Which save stays?',
@@ -91,12 +92,8 @@ function Card({ name, summary, facts, pick, none, busy, choose }: {
           {facts && <div><dt>Last run ended</dt><dd>{facts.lastRun ? when(facts.lastRun) : 'No run finished yet'}</dd></div>}
         </dl>
       ) : <p class="cloud-none">{none}</p>}
-      {pick && (
-        <div class="cloud-pick">
-          <Button off={busy} onClick={() => choose(pick.choice)}>{pick.label}</Button>
-          <p>{pick.then}</p>
-        </div>
-      )}
+      {pick && <Button off={busy} onClick={() => choose(pick.choice)}>{pick.label}</Button>}
+      {pick && <p class="then">{pick.then}</p>}
     </section>
   );
 }
@@ -151,6 +148,7 @@ export function ChoiceModal() {
   }
 
   const p = page(q);
+  const also = [p.also, 'Turning cloud save off changes neither save.'].filter(Boolean).join(' ');
   const here = factsHere(live!.storage);
   return (
     <Modal title={p.title} class="cloud choice">
@@ -162,12 +160,11 @@ export function ChoiceModal() {
           <Card name="On this device" summary={q.here} facts={here} pick={p.here} none={undefined} busy={busy} choose={choose} />
           <Card name="In the cloud" summary={q.cloud} facts={theirs?.q === q ? theirs.facts : null} pick={p.cloud} none={p.none} busy={busy} choose={choose} />
         </div>
-        {p.also && <p class="cloud-note">{p.also}</p>}
-        <div class="cloud-row">
+        <p class="cloud-note">{also}</p>
+        <div class="cloud-row foot">
           <Button kind="primary" autofocus onClick={close}>Decide later</Button>
           <Button off={busy} onClick={() => choose('stop')}>Turn cloud save off</Button>
         </div>
-        <p class="cloud-note">Turning it off changes neither save.</p>
       </Steady>
     </Modal>
   );
