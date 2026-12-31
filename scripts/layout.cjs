@@ -338,7 +338,9 @@ function placed() {
       if (spread(r.map((x) => x.left)) > 1.5 && spread(r.map((x) => x.right)) > 1.5 && spread(r.map((x) => (x.left + x.right) / 2)) > 1.5) out.push(`crooked column: ${where} ${firsts.map((x) => name(x[0][0])).join(', ')}`);
     }
     const counts = rows.map((x) => x.items.length);
-    if (rows.length > 1 && counts.at(-1) === 1 && counts[0] > 1) {
+    // The practice table keeps the place of a button it has not brought in yet: a gap there is meant.
+    const kept = [...box.children].some((el) => getComputedStyle(el).visibility === 'hidden');
+    if (!kept && rows.length > 1 && counts.at(-1) === 1 && counts[0] > 1) {
       const last = rows.at(-1).items[0][1], first = rows[0].items;
       const l = first[0][1].left, r = first.at(-1)[1].right;
       if (Math.abs((last.left + last.right) / 2 - (l + r) / 2) > 2) out.push(`left over: ${where} ${counts.join('+')} ${name(rows.at(-1).items[0][0])}`);
@@ -555,8 +557,10 @@ function scenes(fresh, touch) {
     ['title-saved', `${run()} d.goto('title');`],
     ['lesson', 'd.startPractice();'],
     ['lesson-pair', 'd.startPractice(); d.skipStep(); d.skipStep();'],
-    ['lesson-dash', 'd.startPractice(); for (let i = 0; i < 6; i++) d.skipStep();'],
-    ['lesson-reward', 'd.startPractice(); for (let i = 0; i < 7; i++) d.skipStep();'],
+    ['lesson-reward', 'd.startPractice(); for (let i = 0; i < 4; i++) d.skipStep();'],
+    ['lesson-dash', 'd.startPractice(); for (let i = 0; i < 5; i++) d.skipStep();'],
+    ['lesson-swap', 'd.startPractice(); for (let i = 0; i < 6; i++) d.skipStep();'],
+    ['lesson-flush', 'd.startPractice(); for (let i = 0; i < 7; i++) d.skipStep();'],
     ['lesson-end', 'd.startPractice(); for (let i = 0; i < 8; i++) d.skipStep();'],
     ['lesson-paused', 'd.startPractice(); d.skipStep(); d.skipStep(); d.setPaused(true);'],
   ];
