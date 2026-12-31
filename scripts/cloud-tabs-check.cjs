@@ -1,4 +1,4 @@
-// Cloud sync joined to the running game in a real browser, with a pretend store: node scripts/cloud-check.cjs
+// Cloud sync joined to the running game in a real browser, with a pretend store: node scripts/cloud-tabs-check.cjs
 // Two devices and two tabs, the page hidden and shown, the network gone, a tab closed in the middle of a save, and a
 // count of the requests made. Nothing is sent anywhere: names do not resolve and every request is answered here.
 const { chromium } = require('playwright');

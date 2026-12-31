@@ -186,5 +186,5 @@ the allowance is spent, which must never happen in a game. Errors come out as on
 `tests/cloud-chaos.test.ts` plays seeded devices through a store that is offline, stale, lossy and out of allowance, and
 checks the end against its own account of what was paid (`CLOUD_LONG=1` for hundreds of worlds).
 `cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one,
-`cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `node scripts/cloud-check.cjs`
+`cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `node scripts/cloud-tabs-check.cjs`
 runs the engine in a real browser with a pretend store (two devices, two tabs, hidden, offline, a count of requests).
