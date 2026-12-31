@@ -711,6 +711,27 @@ describe('when it runs', () => {
     expect(cloudOf(a).doc).toBeNull();
   });
 
+  it('merges a read older than everything remembered, rather than calling it a first link', async () => {
+    const { w, a, b } = await linked();
+    for (let i = 0; i < 4; i++) {
+      career(b, 1);
+      w.pass(3);
+      await b.go();
+      await a.go('launch');
+    }
+    // The very first copy comes back, while this device has something new of its own.
+    a.store.stale = cloudOf(a).past.length - 2;
+    career(a, 1);
+    w.pass(3);
+    await a.go();
+    expect(a.question).toBeNull();
+    saved(a);
+    a.store.stale = 0;
+    expect(a.meta.runs).toBe(7);
+    await both(w, a, b);
+    audit(w, a);
+  });
+
   it('asks again if either side has moved since the question was put', async () => {
     const { w, a, b } = await linked();
     a.playRoom();
