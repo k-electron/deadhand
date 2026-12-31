@@ -1,4 +1,5 @@
 import { createAudio } from './audio';
+import { takeLaunch } from './cloud/launch';
 import { createController, seedFromNumbers } from './game/controller';
 import { device, initInput, pollPad } from './game/input';
 import { initComfort } from './ui/comfort';
@@ -49,6 +50,8 @@ function fatal(message: string): void {
 
 async function boot(): Promise<void> {
   if (await updateAtLaunch()) return;
+  // After the update, whose reload needs the address whole; before anything that could copy a token out of it.
+  if (import.meta.env.VITE_PUTER_APP) void takeLaunch();
   initPwa();
   const stage = document.getElementById('stage')!;
   const storage = safeStorage();
