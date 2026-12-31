@@ -4,6 +4,7 @@ import { characterById } from '../../run/characters';
 import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
 import { CardBack, CardFace } from '../card';
+import { CloudSign } from '../cloud/gate';
 import { CodexDoor } from '../codex/door';
 import { useUi } from '../context';
 import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
@@ -80,6 +81,7 @@ export function Title() {
           <div class="fan" aria-hidden="true">
             {DEAD_HAND.map((card, i) => <span key={i} class="fan-card">{card ? <CardFace card={card} /> : <CardBack />}</span>)}
           </div>
+          {import.meta.env.VITE_PUTER_APP && <CloudSign />}
         </div>
         <nav class="sheet menu" aria-label="Main menu">
           {game.outdated.value ? <Outdated /> : <>

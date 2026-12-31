@@ -36,12 +36,17 @@ function takeOver(sw: ServiceWorker): Promise<boolean> {
   });
 }
 
-/** Call before the game starts: nothing is under way yet, so a waiting version can simply replace this one. */
-export async function updateAtLaunch(): Promise<boolean> {
+/**
+ * Call before the game starts: nothing is under way yet, so a waiting version can simply replace this one. `first` is
+ * waited for only when there is one, so that the reload does not lose it.
+ */
+export async function updateAtLaunch(first?: Promise<unknown>): Promise<boolean> {
   if (!supported()) return false;
   try {
     const reg = await navigator.serviceWorker.getRegistration();
-    return reg?.waiting && navigator.serviceWorker.controller ? await takeOver(reg.waiting) : false;
+    if (!reg?.waiting || !navigator.serviceWorker.controller) return false;
+    await first;
+    return await takeOver(reg.waiting);
   } catch {
     return false;
   }

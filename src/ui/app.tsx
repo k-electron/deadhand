@@ -10,6 +10,7 @@ import { ComfortRows, comfort } from './comfort';
 import { ControlsModal } from './controls';
 import { Descriptions } from './describe';
 import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
+import { CloudOverlay } from './cloud/gate';
 import { AppButtons, InstallModal } from './install';
 import { useSystemBack } from './system-back';
 import { TransferModal } from './transfer';
@@ -228,6 +229,7 @@ function OverlayView({ overlay }: { overlay: Overlay }) {
     case 'controls': return <ControlsModal />;
     case 'install': return <InstallModal />;
     case 'transfer': return <TransferModal />;
+    case 'cloud': case 'choice': case 'cloud-delete': return import.meta.env.VITE_PUTER_APP ? <CloudOverlay which={overlay.id} /> : null;
     case 'codex': return <Codex view={overlay.view} />;
     case 'door': return <DoorModal node={overlay.node} />;
     case 'vice': return <ViceModal vice={overlay.vice} />;

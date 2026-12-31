@@ -2,6 +2,7 @@ import { createAudio } from './audio';
 import { takeLaunch } from './cloud/launch';
 import { createController, seedFromNumbers } from './game/controller';
 import { device, initInput, pollPad } from './game/input';
+import { initCloud } from './ui/cloud/gate';
 import { initComfort } from './ui/comfort';
 import { initPwa, initWakeLock, keepSave, rescue, updateAtLaunch } from './pwa';
 import { createRenderer } from './render';
@@ -49,9 +50,15 @@ function fatal(message: string): void {
 }
 
 async function boot(): Promise<void> {
-  // First: a token is out of the address before anything can copy it, and in hand before an update reloads the page.
-  if (import.meta.env.VITE_PUTER_APP) await takeLaunch();
-  if (await updateAtLaunch()) return;
+  // First: a token is out of the address before anything can copy it. Only an update's reload waits for the rest, which
+  // in a tab opened by Puter is an answer from that tab.
+  let launch: Promise<unknown> | undefined;
+  try {
+    if (import.meta.env.VITE_PUTER_APP) launch = takeLaunch();
+  } catch (err) {
+    console.error(err);
+  }
+  if (await updateAtLaunch(launch)) return;
   initPwa();
   const stage = document.getElementById('stage')!;
   const storage = safeStorage();
@@ -69,6 +76,7 @@ async function boot(): Promise<void> {
   });
   if (settings.reducedMotion) game.setSettings({ reducedMotion: true });
   mountUi(document.getElementById('ui')!, game);
+  if (import.meta.env.VITE_PUTER_APP) initCloud(game, storage, lasts(storage));
   // A finger going down is no gesture to a phone browser: sound may only start when it lifts.
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });

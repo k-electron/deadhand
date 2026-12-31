@@ -1,4 +1,5 @@
 import { install, offlineReady, promptInstall, updateNow, updateReady } from '../pwa';
+import { CloudRow } from './cloud/gate';
 import { useUi } from './context';
 import { Button, Modal } from './widgets';
 
@@ -21,6 +22,8 @@ export function AppButtons() {
     <>
       {canInstall() && <Button onClick={() => open({ id: 'install' })}>Add to home screen</Button>}
       {game.screen.value.id === 'title' && <Button onClick={() => open({ id: 'transfer' })}>Move progress</Button>}
+      {/* What it asks can only be taken in at the title, so that is the only place it is offered. */}
+      {import.meta.env.VITE_PUTER_APP && game.screen.value.id === 'title' && <CloudRow />}
     </>
   );
 }

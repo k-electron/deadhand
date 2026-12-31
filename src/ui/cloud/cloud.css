@@ -1,0 +1,65 @@
+/* Cloud saves. Loaded with their chunk, so a build without them carries none of this. */
+.deadhand .cloud p { margin: 0; }
+.deadhand .cloud-body { display: flex; flex-direction: column; gap: 12px; }
+.deadhand .cloud .btn { min-height: 48px; }
+.deadhand .cloud-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.deadhand .cloud-row .btn { flex: 1 1 auto; padding-inline: 10px; }
+.deadhand .cloud-note { font-size: 13px; color: var(--mute); }
+.deadhand .cloud-warn { padding: 8px 10px; border: 2px dashed var(--red-deep); color: var(--red-deep); font-size: 14px; font-weight: 750; }
+.deadhand .cloud-status { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 750; }
+.deadhand .cloud-status.bad { color: var(--red-deep); }
+.deadhand .cloud-status .cloud-mark { width: 40px; height: 30px; }
+.deadhand .cloud bdi { overflow-wrap: anywhere; }
+
+.deadhand .cloud-mark { flex: none; width: 24px; height: 18px; fill: currentColor; }
+.deadhand .cloud-mark .in { fill: none; stroke: var(--bone); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- The sign on the title ---------- */
+
+.deadhand .cloud-title { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 100%; }
+.deadhand .btn.cloud-sign { max-width: 100%; flex-wrap: nowrap; gap: 8px; padding: 6px 14px; font-size: 13px; }
+.deadhand .btn.cloud-sign span { min-width: 0; }
+.deadhand .btn.quiet.cloud-sign { border-color: var(--ink-3); background: var(--ink); }
+.deadhand .btn.quiet.cloud-sign.good .cloud-mark { color: var(--bone-dim); }
+.deadhand .btn.quiet.cloud-sign.good .cloud-mark .in { stroke: var(--ink); }
+.deadhand .btn.quiet.cloud-sign.busy .cloud-mark { color: var(--bone-dim); }
+.deadhand .btn.quiet.cloud-sign.busy .cloud-mark .in { stroke: var(--ink); }
+.deadhand .btn.quiet.cloud-sign.bad { border-color: var(--red-hi); }
+.deadhand .btn.quiet.cloud-sign.bad .cloud-mark { color: var(--red-hi); }
+.deadhand .btn.quiet.cloud-sign.bad .cloud-mark .in { stroke: var(--ink); }
+.deadhand .btn.cloud-sign.ask { flex-wrap: wrap; font-size: 15px; }
+.deadhand .cloud-refused { display: flex; align-items: center; gap: 10px; max-width: 460px; padding: 6px 10px; background: var(--ink); border: 2px dashed var(--red-hi); border-radius: 3px; font-size: 13px; font-weight: 700; text-align: left; }
+.deadhand .cloud-refused p { margin: 0; }
+
+/* ---------- The question ---------- */
+
+.deadhand .modal.cloud.choice { width: min(100%, 700px); }
+.deadhand .choice .cloud-body { gap: 10px; }
+.deadhand .cloud-lead { font-size: 15px; }
+.deadhand .cloud-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.deadhand .cloud-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 3px; }
+.deadhand .cloud-card h3 { font-size: 17px; font-weight: 850; padding-bottom: 6px; border-bottom: 2px dashed var(--ink); }
+.deadhand .cloud-card dl { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.deadhand .cloud-card dt { display: inline; color: var(--mute); font-size: .9em; }
+.deadhand .cloud-card dt::after { content: ': '; }
+.deadhand .cloud-card dd { display: inline; font-weight: 700; }
+.deadhand .cloud-none { font-weight: 750; color: var(--mute); }
+.deadhand .cloud-pick { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+.deadhand .cloud-pick .btn { width: 100%; padding-inline: 8px; overflow-wrap: anywhere; }
+.deadhand .cloud-pick p { font-size: 12.5px; line-height: 1.3; color: var(--mute); }
+
+/* A phone on its side has little height. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .deadhand .cloud-body, .deadhand .choice .cloud-body { gap: 8px; }
+  .deadhand .cloud-status { font-size: 15px; }
+  .deadhand .cloud-lead { font-size: 13px; line-height: 1.3; }
+  .deadhand .cloud-card { gap: 6px; padding: 7px 9px; }
+  .deadhand .cloud-card h3 { font-size: 15px; padding-bottom: 4px; }
+  .deadhand .cloud-card dl { gap: 1px; font-size: 12.5px; line-height: 1.3; }
+  .deadhand .cloud-pick { gap: 4px; }
+  .deadhand .cloud-pick p { font-size: 11.5px; line-height: 1.25; }
+  .deadhand .choice .cloud-note { font-size: 12px; line-height: 1.3; }
+  .deadhand .btn.cloud-sign { font-size: 12px; padding: 4px 10px; }
+  .deadhand .btn.cloud-sign.ask { font-size: 13px; }
+  .deadhand .cloud-refused { font-size: 11.5px; line-height: 1.3; }
+}

@@ -1,0 +1,897 @@
+// The cloud save screens in a real browser, with everything at Puter pretended:
+//   node scripts/cloud-check.cjs [shotDir] [sizes] [only]
+// Builds the game with a test app id and answers every request itself. Nothing is sent to Puter, or anywhere: names do
+// not resolve, and whatever no pretend address below answers is refused and counted. It goes through what a player can
+// meet, and asserts on what is written on the screen and on what is stored, here and in the pretend account.
+// `sizes` is a comma list of 1280x720, 1024x600, 956x440, 667x375 (the last two are phones); `only` part of a name.
+const { chromium } = require('playwright');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
+
+const root = path.join(__dirname, '..');
+const APP = 'app-00000000-0000-4000-8000-000000000001';
+const GAME = 'https://game.test';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const shots = process.argv[2] && process.argv[2] !== '-' ? path.resolve(process.argv[2]) : null;
+const SIZES = (process.argv[3] || '1280x720,956x440').split(',');
+const only = process.argv[4];
+if (shots) fs.mkdirSync(shots, { recursive: true });
+
+let checks = 0;
+const ok = (yes, what) => { if (!yes) throw new Error(`FAILED: ${what}`); checks++; if (process.env.VERBOSE) console.log(`  ok  ${what}`); };
+
+async function make(app) {
+  const { build } = await import('vite');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'deadhand-cloud-'));
+  process.env.VITE_PUTER_APP = app;
+  await build({ root, logLevel: 'error', build: { outDir: out, emptyOutDir: true } });
+  return out;
+}
+
+// ---------- The pretend Puter ----------
+
+function puter() {
+  const world = {
+    accounts: {
+      ann: { uuid: 'u-ann', username: 'ann', temp: false, store: {} },
+      bob: { uuid: 'u-bob', username: 'bob', temp: false, store: {} },
+    },
+    tokens: new Map(),
+    next: 0,
+    /** Whom the sign-in window signs in, and how it behaves: 'ok', 'close' or 'hang'. */
+    who: 'ann',
+    popup: 'ok',
+    offline: false,
+    /** An error code to answer writes with, or every call with. */
+    failWrite: '',
+    fail: '',
+    calls: [],
+    stray: [],
+    token(name) {
+      const t = `test.token.${name}.${++world.next}`;
+      world.tokens.set(t, name);
+      return t;
+    },
+    revoke: () => world.tokens.clear(),
+  };
+  return world;
+}
+
+const popupPage = (world) => `<!doctype html><title>pretend Puter</title><body>Pretend Puter sign-in<script>
+const id = new URL(location.href).searchParams.get('msg_id');
+let to = null;
+const how = ${JSON.stringify(world.popup)};
+addEventListener('message', (e) => {
+  if (e.source !== opener || e.data.msg !== 'originResponse' || to) return;
+  to = e.origin;
+  if (how === 'ok') { opener.postMessage({ msg: 'puter.token', msg_id: id, success: true, token: ${JSON.stringify(world.popup === 'ok' ? world.token(world.who) : '')} }, to); close(); }
+});
+if (how === 'close') close(); else opener.postMessage({ msg: 'requestOrigin' }, '*');
+</script>`;
+
+async function api(route, world) {
+  const req = route.request();
+  const url = new URL(req.url());
+  const cors = { 'access-control-allow-origin': GAME, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+  if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: cors });
+  if (world.offline) return route.abort();
+  const h = await req.allHeaders();
+  const body = req.postData() ? JSON.parse(req.postData()) : null;
+  const token = body?.auth_token ?? h.authorization?.replace('Bearer ', '');
+  const what = url.pathname === '/whoami' ? 'who' : body.method;
+  world.calls.push(what);
+  const reply = (json, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(json) });
+  const name = world.tokens.get(token);
+  if (!name) return reply({ code: 'token_auth_failed' }, 401);
+  if (world.fail) return reply({ code: world.fail }, 403);
+  const account = world.accounts[name];
+  if (what === 'who') return reply({ username: account.username, uuid: account.uuid, is_temp: account.temp, app_name: APP });
+  const { method, args } = body;
+  if (method === 'get') return reply({ success: true, result: account.store[args.key] ?? null });
+  if (world.failWrite) return reply({ code: world.failWrite }, 402);
+  if (method === 'set') account.store[args.key] = args.value; else delete account.store[args.key];
+  return reply({ success: true, result: true });
+}
+
+/** What an account holds under `key`, unpacked. */
+function held(world, name = 'ann', key = 'save') {
+  const raw = world.accounts[name].store[key];
+  if (!raw) return null;
+  const doc = JSON.parse(zlib.gunzipSync(Buffer.from(raw, 'base64')).toString());
+  return { doc, meta: JSON.parse(doc.bundle['deadhand.meta']), run: JSON.parse(doc.bundle['deadhand.run'] ?? 'null') };
+}
+const pack = (doc) => zlib.gzipSync(JSON.stringify(doc)).toString('base64');
+
+// ---------- A device ----------
+
+const career = (o = {}) => ({
+  version: 3, characters: ['gunslinger', 'counter'], contracts: [], seenVices: [], runs: 57, wins: 9, markers: 4321,
+  history: [{ seed: 'CLOUD', character: 'counter', stake: 0, won: true, act: 3, rooms: 21, bestHit: 100, vices: [], daily: false, weekly: false, at: Date.UTC(2026, 0, 3, 14, 5) }],
+  ...o,
+});
+
+let size, phone, label, shotNumber;
+
+async function device(browser, dist, world, { meta, userAgent, standalone, pad, init } = {}) {
+  const [width, height] = size.split('x').map(Number);
+  const ctx = await browser.newContext({
+    serviceWorkers: 'block', viewport: { width, height }, deviceScaleFactor: 1, userAgent,
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+  });
+  await ctx.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === GAME) {
+      const file = path.join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+      if (!fs.existsSync(file) || world.lose?.(file)) return route.fulfill({ status: 404, body: 'none' });
+      return route.fulfill({ contentType: TYPES[path.extname(file)] ?? 'text/plain', body: fs.readFileSync(file) });
+    }
+    if (url.origin === 'https://api.puter.com') return api(route, world);
+    if (url.origin === 'https://puter.com' && url.pathname === '/action/sign-in') return route.fulfill({ contentType: 'text/html', body: popupPage(world) });
+    if (world.frame && url.origin === 'https://desktop.puter.com') {
+      return route.fulfill({ contentType: 'text/html', headers: { 'referrer-policy': 'strict-origin-when-cross-origin' }, body: world.frame });
+    }
+    world.stray.push(route.request().url());
+    return route.abort();
+  });
+  // Nothing under test is drawn on the canvas, and software GL is the slowest thing here.
+  await ctx.addInitScript(() => {
+    for (const gl of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+      for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) if (gl?.prototype[n]) gl.prototype[n] = () => {};
+    }
+  });
+  if (meta) {
+    await ctx.addInitScript((m) => {
+      if (location.origin !== 'https://game.test' || localStorage.getItem('test.seeded')) return;
+      localStorage.setItem('test.seeded', '1');
+      localStorage.setItem('deadhand.meta', JSON.stringify(m));
+    }, meta);
+  }
+  if (standalone) await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  if (pad) {
+    await ctx.addInitScript(() => {
+      const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+      const gp = { id: 'Test pad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons, timestamp: 0 };
+      navigator.getGamepads = () => [gp];
+      window.padButton = (i, down) => { buttons[i] = { pressed: down, touched: down, value: down ? 1 : 0 }; gp.timestamp = performance.now(); };
+    });
+  }
+  if (init) await ctx.addInitScript(init);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|focus-without-user-activation/.test(m.text())) errors.push(m.text()); });
+  return new Device(ctx, page, errors, world);
+}
+
+class Device {
+  constructor(ctx, page, errors, world) { Object.assign(this, { ctx, page, errors, world }); }
+  async open(query = '') {
+    await this.page.goto(`${GAME}/?debug=1${query}`);
+    await this.page.waitForFunction(() => window.deadhand, null, { timeout: 30000 });
+    return this;
+  }
+  async reload() {
+    await this.page.reload();
+    await this.page.waitForFunction(() => window.deadhand, null, { timeout: 30000 });
+  }
+  press(name, scope = '.deadhand > .layer:not([inert])') {
+    const b = this.page.locator(scope).getByRole('button', { name }).first();
+    return phone ? b.tap() : b.click();
+  }
+  /** Waits for the words, on the topmost layer. */
+  async says(words, what = String(words)) {
+    const top = this.page.locator('.deadhand > .layer:not([inert])').last();
+    try {
+      // Headings are drawn as lettering, so a sheet's own name counts too.
+      await top.getByText(words).or(top.getByRole('dialog', { name: words })).first().waitFor({ state: 'visible' });
+    } catch {
+      throw new Error(`FAILED: the screen should say ${what}. It says: ${await top.innerText()}`);
+    }
+    checks++;
+  }
+  text() { return this.page.locator('.deadhand > .layer:not([inert])').last().innerText(); }
+  sign() { return this.page.locator('.cloud-title').innerText(); }
+  async signSays(words) {
+    try {
+      await this.page.locator('.cloud-title').getByText(words).first().waitFor();
+    } catch {
+      throw new Error(`FAILED: the sign should say ${words}. It says: ${await this.page.locator('.cloud-title').allInnerTexts()}`);
+    }
+    checks++;
+  }
+  async sheet() {
+    await this.press('Settings');
+    await this.press('Cloud save');
+    await this.page.locator('.modal.cloud').waitFor();
+  }
+  /** Back to the bare title. */
+  async home() {
+    for (let i = 0; i < 4 && await this.page.locator('.deadhand > .layer').count() > 1; i++) await this.page.keyboard.press('Escape');
+    await this.page.locator('.screen-title').waitFor();
+  }
+  async signIn(name = 'ann') {
+    this.world.who = name;
+    this.world.popup = 'ok';
+    await this.press('Sign in with Puter');
+  }
+  stored(key) { return this.page.evaluate((k) => localStorage.getItem(k), key); }
+  async meta(key = 'deadhand.meta') { return JSON.parse(await this.stored(key)); }
+  async before() { return JSON.parse(JSON.parse(await this.stored('deadhand.before-move'))['deadhand.meta']); }
+  async state() { return JSON.parse(await this.stored('deadhand.sync')); }
+  /** Changes what is stored, as play on this device would, then starts the game again. */
+  async played(change) {
+    await this.page.evaluate((c) => {
+      const m = JSON.parse(localStorage.getItem('deadhand.meta'));
+      for (const [k, v] of Object.entries(c)) m[k] = typeof v === 'number' ? (m[k] ?? 0) + v : v;
+      localStorage.setItem('deadhand.meta', JSON.stringify(m));
+    }, change);
+    await this.reload();
+  }
+  async syncNow() {
+    await this.home();
+    await this.sheet();
+    await this.press(/^Sync now/);
+  }
+  async saved() {
+    await this.syncNow();
+    await this.says('Saved to the cloud just now.');
+    await this.home();
+  }
+  async run(character, seed) {
+    await this.page.evaluate(([c, s]) => {
+      const d = window.deadhand;
+      d.startRun({ character: c, stake: 0, seed: s });
+      d.chooseNode(d.run.value.map.nodes.find((n) => n.row === 0).id);
+    }, [character, seed]);
+    await this.page.waitForFunction(() => window.deadhand.world?.status === 'fighting');
+    await this.page.evaluate(() => window.deadhand.goto('title'));
+    await this.page.locator('.screen-title').waitFor();
+  }
+  /** A screenshot, after checking that nothing of cloud saves is cut off or spills sideways. */
+  async shot(name) {
+    await this.page.waitForTimeout(150);
+    const wrong = await this.page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('.cloud-title *, .modal.cloud, .modal.cloud *')) {
+        if (el.closest('[inert]') || el.closest('svg') || !el.getClientRects().length) continue;
+        const r = el.getBoundingClientRect();
+        if (r.right > innerWidth + 1 || r.left < -1) out.push(`${el.tagName}.${el.className} runs off the side`);
+        const s = getComputedStyle(el);
+        if (s.display !== 'inline' && el.scrollWidth > el.clientWidth + 2 && s.overflowX === 'visible' && el.clientWidth) out.push(`${el.tagName}.${el.className} "${el.textContent.slice(0, 30)}" is wider than its box`);
+      }
+      const title = document.querySelector('.cloud-title');
+      if (title && !title.closest('[inert]')) {
+        const a = title.getBoundingClientRect();
+        for (const other of document.querySelectorAll('.screen-title .menu, .screen-title .fan, .screen-title .tagline, .screen-title .wordmark')) {
+          const b = other.getBoundingClientRect();
+          if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) out.push(`the sign lies on ${other.className}`);
+        }
+        if (a.bottom > innerHeight + 1) out.push('the sign is below the fold');
+      }
+      const modal = [...document.querySelectorAll('.modal.cloud')].pop();
+      return { out, scrolls: modal && !modal.closest('[inert]') ? Math.max(0, modal.scrollHeight - modal.clientHeight) : 0 };
+    });
+    ok(!wrong.out.length, `${name} at ${size}: ${wrong.out.join('; ')}`);
+    if (wrong.scrolls > 4) console.log(`  note ${name} at ${size}: the sheet scrolls by ${wrong.scrolls}px`);
+    if (shots) await this.page.screenshot({ path: path.join(shots, `${label}-${String(++shotNumber).padStart(2, '0')}-${name}.png`) });
+  }
+  async done(what) {
+    ok(!this.errors.length, `${what}: no errors (${this.errors.join('; ')})`);
+    ok(!this.world.stray.length, `${what}: nothing asked of anyone else (${this.world.stray.join(' ')})`);
+    await this.ctx.close();
+  }
+}
+
+/** A device on `meta`, signed in to `name`. */
+async function linked(browser, dist, world, meta, name = 'ann') {
+  const d = await (await device(browser, dist, world, { meta })).open();
+  await d.sheet();
+  await d.signIn(name);
+  await d.page.waitForFunction(() => JSON.parse(localStorage.getItem('deadhand.sync') ?? '{}').at, null, { timeout: 8000 });
+  return d;
+}
+
+// ---------- The journeys ----------
+
+const JOURNEYS = {
+  async 'without an app id'(browser, dist, bare) {
+    const world = puter();
+    const d = await (await device(browser, bare, world, { meta: career() })).open('&puter.auth.token=left.alone');
+    ok(d.page.url().includes('left.alone'), 'with no app id the address is left alone');
+    await d.press('Settings');
+    ok(!/cloud/i.test(await d.text()), 'no cloud save in Settings');
+    await d.home();
+    ok(await d.page.locator('.cloud-title').count() === 0, 'no sign on the title');
+    ok(!world.calls.length, 'nothing asked of Puter');
+    const all = fs.readdirSync(path.join(bare, 'assets')).map((f) => fs.readFileSync(path.join(bare, 'assets', f), 'utf8')).join('');
+    ok(!/Puter|cloud-sign|Cloud save/.test(all), 'the build without an app id carries nothing of cloud saves');
+    await d.done('without an app id');
+  },
+
+  async 'sign in and first upload'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world, { meta: career() })).open();
+    await d.page.waitForTimeout(300);
+    ok(await d.page.locator('.cloud-title').count() === 0 && !world.calls.length, 'off: no sign, and nothing asked of Puter');
+    await d.sheet();
+    await d.says(/keeps a copy of your save in your own free Puter account/);
+    await d.says(/Puter is a separate company/);
+    await d.says(/your save stays on this device/);
+    ok(!world.calls.length, 'opening the sheet asks nothing of Puter');
+    await d.shot('off');
+
+    world.popup = 'hang';
+    let opening = d.ctx.waitForEvent('page');
+    await d.press('Sign in with Puter');
+    let popup = await opening;
+    await d.says(/Finish in the Puter window/);
+    await d.shot('signing-in');
+    await d.press('Cancel');
+    await d.says(/window closed before sign-in finished. Nothing has changed/);
+    ok(popup.isClosed() || await popup.waitForEvent('close').then(() => true), 'cancel closes the window');
+    await d.shot('closed');
+
+    world.popup = 'hang';
+    opening = d.ctx.waitForEvent('page');
+    await d.press('Sign in with Puter');
+    popup = await opening;
+    await popup.close();
+    await d.says(/window closed before sign-in finished/);
+    ok(!/home screen/.test(await d.text()), 'the home screen advice is for the iPhone app alone');
+
+    await d.page.evaluate(() => { window.realOpen = window.open; window.open = () => null; });
+    await d.press('Sign in with Puter');
+    await d.says(/stopped the Puter window from opening. Allow pop-ups/);
+    await d.shot('blocked');
+    await d.page.evaluate(() => { window.open = window.realOpen; });
+
+    await d.page.clock.install();
+    world.popup = 'hang';
+    opening = d.ctx.waitForEvent('page');
+    await d.press('Sign in with Puter');
+    await opening;
+    await d.page.clock.fastForward('05:01');
+    await d.says(/Sign-in took too long, so it was stopped/);
+    await d.shot('timed-out');
+    await d.page.clock.resume();
+    ok(!world.calls.length, 'no sign-in, no calls');
+    ok((await d.state()) === null, 'and nothing stored about the cloud');
+
+    await d.signIn();
+    await d.says('Saved to the cloud just now.');
+    await d.says(/Signed in to Puter as/);
+    await d.says('ann');
+    await d.shot('saved');
+    const up = held(world);
+    ok(up && up.meta.runs === 57 && up.meta.markers === 4321, 'the career is in the account');
+    ok(!['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints'].some((k) => k in up.doc.bundle), 'without this device settings');
+    await d.home();
+    await d.signSays('Cloud save: saved');
+    await d.shot('title-saved');
+
+    // Nothing at all during fights: no sign, and no calls.
+    const before = world.calls.length;
+    await d.page.evaluate(() => {
+      const g = window.deadhand;
+      g.startRun({ character: 'gunslinger', stake: 0, seed: 'FIGHT' });
+      g.chooseNode(g.run.value.map.nodes.find((n) => n.row === 0).id);
+    });
+    await d.page.waitForFunction(() => window.deadhand.world?.status === 'fighting');
+    await d.page.waitForTimeout(800);
+    ok(await d.page.locator('.cloud-title, .modal.cloud').count() === 0, 'nothing of cloud saves in a fight');
+    ok(world.calls.length === before, 'and nothing asked of Puter in a fight');
+    await d.done('sign in');
+  },
+
+  async 'second device with the same account'(browser, dist) {
+    const world = puter();
+    const a = await linked(browser, dist, world, career({ markers: 50 }));
+    const b = await (await device(browser, dist, world)).open();
+    await b.sheet();
+    await b.signIn();
+    await b.says('Saved to the cloud just now.');
+    ok((await b.meta()).runs === 57, 'a new device takes the cloud copy without asking');
+    await b.home();
+    await b.says('57');
+
+    // Both play on, and both spend the same markers.
+    await a.home();
+    await a.played({ runs: 2, wins: 1, rooms: ['gunsmith'], markers: -45 });
+    await a.saved();
+    await b.played({ runs: 3, perks: { old_flame: 1 }, markers: -40 });
+    await b.saved();
+    await a.saved();
+    for (const d of [a, b]) {
+      const m = await d.meta();
+      ok(m.runs === 62 && m.wins === 10, `both devices count every run (${m.runs}, ${m.wins})`);
+    }
+    ok(held(world).meta.runs === 62, 'and so does the account');
+    await b.says(/Two devices spent the same markers, so Old Flame was sold back/);
+    await b.shot('sold-back');
+    await b.press('Got it');
+    ok(!/sold back/.test(await b.text()), 'the message can be closed');
+    await a.done('device a');
+    await b.done('device b');
+  },
+
+  async 'two careers'(browser, dist) {
+    for (const [which, button] of [['here', "Keep this device's save"], ['cloud', 'Keep the cloud save'], ['later', 'Decide later'], ['stop', 'Turn cloud save off']]) {
+      const world = puter();
+      const a = await linked(browser, dist, world, career());
+      await a.done('a');
+      const cloud = world.accounts.ann.store.save;
+      const b = await (await device(browser, dist, world, { meta: career({ runs: 3, wins: 0, markers: 77, characters: ['gunslinger', 'widow'] }) })).open();
+      await b.sheet();
+      await b.signIn();
+      // The player's own sign-in: the question comes straight up.
+      await b.says('Which save do you want?');
+      await b.says(/Nothing changes until you choose/);
+      const cards = await b.page.locator('.cloud-card').allInnerTexts();
+      ok(/On this device/.test(cards[0]) && /3 runs/.test(cards[0]) && /0 wins/.test(cards[0]) && /77 markers/.test(cards[0]) && /Widow/.test(cards[0]), `this device's card: ${cards[0]}`);
+      ok(/In the cloud/.test(cards[1]) && /57 runs/.test(cards[1]) && /9 wins/.test(cards[1]) && /4321 markers/.test(cards[1]) && /Card Counter/.test(cards[1]) && /3 Jan/.test(cards[1]), `the cloud's card: ${cards[1]}`);
+      ok(await b.page.evaluate(() => document.activeElement?.textContent) === (phone ? undefined : 'Decide later') || phone, 'no choice that loses anything holds the ring');
+      ok(world.accounts.ann.store.save === cloud && (await b.meta()).runs === 3, 'nothing changes before an answer');
+      if (which === 'here') await b.shot('question-first');
+      await b.press(button);
+      if (which === 'here') {
+        await b.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+        await b.says('Saved to the cloud just now.');
+        ok((await b.meta()).runs === 3 && held(world).meta.runs === 3, 'this device kept, here and in the account');
+        ok((await b.before()).runs === 57, 'the cloud save is set aside on this device, as the screen said');
+        ok((await b.meta()).characters.includes('counter'), 'characters are kept from both');
+        ok(held(world, 'ann', 'save.before')?.meta.runs === 57, 'and in the account');
+      } else if (which === 'cloud') {
+        await b.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+        await b.page.waitForFunction(() => JSON.parse(localStorage.getItem('deadhand.meta')).runs === 57);
+        ok((await b.before()).runs === 3, "this device's save is set aside, as the screen said");
+        ok((await b.meta()).characters.includes('widow'), 'characters are kept from both');
+      } else if (which === 'later') {
+        await b.home();
+        await b.signSays('Cloud save: choose which save to keep');
+        ok((await b.meta()).runs === 3 && world.accounts.ann.store.save === cloud, 'deciding later changes nothing');
+        await b.shot('title-question');
+        await b.reload();
+        await b.signSays('Cloud save: choose which save to keep');
+        ok(await b.page.locator('.modal').count() === 0, 'it is not put up unasked');
+        await b.press('Cloud save: choose which save to keep');
+        await b.says('Which save do you want?');
+        await b.press('Decide later');
+        await b.sheet();
+        await b.says(/Nothing is copied until you choose/);
+        await b.shot('ask-in-sheet');
+      } else {
+        await b.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+        await b.says('Sign out');
+        ok((await b.state()).on === false && (await b.meta()).runs === 3 && world.accounts.ann.store.save === cloud, 'turned off, and neither copy touched');
+        await b.home();
+        ok(await b.page.locator('.cloud-title').count() === 0, 'no sign once it is off');
+      }
+      await b.done(`two careers, ${which}`);
+    }
+  },
+
+  async 'two different runs'(browser, dist) {
+    for (const choice of ['here', 'cloud']) {
+      const world = puter();
+      const a = await linked(browser, dist, world, career());
+      const b = await (await device(browser, dist, world)).open();
+      await b.sheet();
+      await b.signIn();
+      await b.says('Saved to the cloud just now.');
+      await b.home();
+      await a.home();
+      await a.run('gunslinger', 'AAAA');
+      await a.saved();
+      await b.run('counter', 'BBBB');
+      await b.press(/^Cloud save:/);
+      await b.says('Which run do you finish?');
+      const cards = await b.page.locator('.cloud-card').allInnerTexts();
+      ok(/Card Counter, act 1/.test(cards[0]) && /Gunslinger, act 1/.test(cards[1]), `each card names its run: ${cards.join(' | ')}`);
+      if (choice === 'here') await b.shot('question-runs');
+      await b.press(choice === 'here' ? 'Finish this run' : 'Finish the cloud run');
+      await b.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+      const want = choice === 'here' ? 'counter' : 'gunslinger';
+      await b.page.waitForFunction((c) => JSON.parse(localStorage.getItem('deadhand.run')).character === c, want);
+      // The title itself can add to what there is to copy (a word met in the Codex), so either is right.
+      await b.signSays(/Cloud save: (saved|copying shortly)/);
+      ok(held(world).run.character === want, 'the account holds the run chosen');
+      ok((await b.meta()).runs === 58, `the other run is booked once (${(await b.meta()).runs})`);
+      if (choice === 'cloud') ok(JSON.parse(await b.stored('deadhand.before-move'))['deadhand.run']?.includes('BBBB'), 'this device as it was can be brought back, as the screen said');
+      await a.done('runs a');
+      await b.done('runs b');
+    }
+  },
+
+  async 'another account'(browser, dist) {
+    for (const [hasSave, button] of [[true, /^Use the save in/], [true, /^Copy this save to/], [false, /^Copy this save to/]]) {
+      const world = puter();
+      world.accounts.bob.username = 'Robert-with-a-very-long-name-<img src=x>-‮indeed';
+      if (hasSave) { const other = await linked(browser, dist, world, career({ runs: 12, markers: 5 }), 'bob'); await other.done('bob'); }
+      const theirs = world.accounts.bob.store.save;
+      const d = await linked(browser, dist, world, career());
+      await d.says('Saved to the cloud just now.');
+      await d.press('Sign out');
+      await d.says(/You are signed out of Puter/);
+      if (!hasSave) await d.shot('signed-out');
+      ok((await d.meta()).runs === 57, 'signing out keeps the save');
+      await d.signIn('bob');
+      await d.says('A different Puter account');
+      await d.says(/You are now signed in as Robert-with-a-very-long…/);
+      await d.says(/Before, it was ann\./);
+      ok(await d.page.locator('.modal img').count() === 0, "an account's name is shown as text");
+      if (hasSave) await d.says(/12 runs/); else await d.says('No save yet.');
+      await d.shot(hasSave ? 'question-account' : 'question-account-empty');
+      await d.press(button);
+      await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+      await d.says('Saved to the cloud just now.');
+      if (String(button).includes('Use')) {
+        ok((await d.meta()).runs === 12 && (await d.before()).runs === 57, "the account's save is here, and this device's set aside");
+        ok(world.accounts.bob.store.save === theirs, 'the account is left as it was');
+      } else {
+        ok((await d.meta()).runs === 57 && held(world, 'bob').meta.runs === 57, "this device's save is in the account");
+      }
+      ok(held(world).meta.runs === 57, 'the first account is left alone');
+      await d.done('another account');
+    }
+  },
+
+  async 'offline, allowance, expired, email, newer'(browser, dist) {
+    const world = puter();
+    const d = await linked(browser, dist, world, career());
+    await d.says('Saved to the cloud just now.');
+
+    world.offline = true;
+    await d.home();
+    await d.played({ runs: 1 });
+    await d.signSays('Cloud save: waiting for a connection');
+    await d.shot('title-offline');
+    await d.sheet();
+    await d.says(/Puter cannot be reached just now. Your progress is saved on this device/);
+    await d.shot('offline');
+    world.offline = false;
+    await d.press(/^Sync now/);
+    await d.says('Saved to the cloud just now.');
+    ok(held(world).meta.runs === 58, 'back online, it is copied');
+
+    world.failWrite = 'insufficient_funds';
+    await d.home();
+    await d.played({ runs: 1 });
+    await d.syncNow();
+    await d.says(/run out of room or allowance/);
+    await d.shot('allowance');
+    ok(held(world).meta.runs === 58 && (await d.meta()).runs === 59, 'nothing lost on either side');
+    await d.home();
+    await d.signSays('Cloud save: puter account is full');
+    world.failWrite = '';
+
+    world.fail = 'email_confirmation_required';
+    await d.syncNow();
+    await d.says(/confirm your email|wants your email address confirmed first/);
+    await d.shot('email');
+    await d.home();
+    await d.signSays('Cloud save: confirm your email');
+    world.fail = 'some_refusal';
+    await d.syncNow();
+    await d.says(/Puter would not take the save just now/);
+    world.fail = '';
+
+    world.revoke();
+    await d.syncNow();
+    await d.says(/You are signed out of Puter/);
+    await d.shot('expired');
+    await d.home();
+    await d.signSays('Cloud save: signed out');
+    await d.shot('title-signed-out');
+    await d.sheet();
+    await d.signIn();
+    await d.says('Saved to the cloud just now.');
+    ok(held(world).meta.runs === 59, 'signed in again, it goes on');
+
+    const keep = world.accounts.ann.store.save;
+    world.accounts.ann.store.save = pack({ ...held(world).doc, format: 2 });
+    const newer = world.accounts.ann.store.save;
+    await d.home();
+    await d.syncNow();
+    await d.says(/needs a newer version of Deadhand/);
+    await d.shot('newer');
+    ok(world.accounts.ann.store.save === newer, 'the newer copy is left alone');
+    await d.home();
+    await d.signSays('Cloud save: stopped: update the game');
+    await d.shot('title-newer');
+    world.accounts.ann.store.save = keep;
+    await d.done('troubles');
+  },
+
+  async 'broken, gone, moved'(browser, dist) {
+    const world = puter();
+    const d = await linked(browser, dist, world, career());
+    await d.says('Saved to the cloud just now.');
+
+    world.accounts.ann.store.save = 'not a save';
+    await d.syncNow();
+    await d.says('The cloud copy is broken');
+    await d.says('Cannot be read.');
+    await d.shot('question-damaged');
+    await d.press('Replace it with this save');
+    await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+    await d.says('Saved to the cloud just now.');
+    ok(held(world).meta.runs === 57, 'replaced with this device');
+
+    delete world.accounts.ann.store.save;
+    await d.home();
+    await d.reload();
+    await d.signSays('Cloud save: checking the cloud copy');
+    await d.sheet();
+    await d.says(/seems to be missing/);
+    await d.shot('checking');
+    await d.press(/^Sync now/);
+    await d.says('The cloud copy is gone');
+    await d.says('Nothing there.');
+    await d.shot('question-gone');
+    await d.press('Make a new cloud copy');
+    await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+    await d.says('Saved to the cloud just now.');
+    ok(held(world)?.meta.runs === 57, 'a new copy is made');
+
+    for (const [button, runs] of [['Keep the save that is here', 30], ['Go back to the cloud save', 57]]) {
+      // As Move progress does it: what was here is set aside and the code's save takes its place.
+      await d.home();
+      await d.page.evaluate(() => {
+        const m = JSON.parse(localStorage.getItem('deadhand.meta'));
+        localStorage.setItem('deadhand.before-move', JSON.stringify({ 'deadhand.meta': JSON.stringify(m), 'test.mark': String(Math.random()) }));
+        localStorage.setItem('deadhand.meta', JSON.stringify({ ...m, runs: 30 }));
+      });
+      if (runs === 57) await d.page.evaluate(() => {
+        const m = JSON.parse(localStorage.getItem('deadhand.meta'));
+        localStorage.setItem('deadhand.meta', JSON.stringify({ ...m, runs: 8 }));
+      });
+      await d.reload();
+      await d.press('Cloud save: choose which save to keep');
+      await d.says('Which save stays?');
+      if (runs === 30) await d.shot('question-moved');
+      await d.press(button);
+      await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+      const want = runs === 30 ? 30 : 30;
+      await d.page.waitForFunction((n) => JSON.parse(localStorage.getItem('deadhand.meta')).runs === n, want);
+      ok(held(world).meta.runs === want, `the account holds ${want} runs`);
+      if (runs === 57) ok((await d.before()).runs === 8, 'the moved save is set aside, as the screen said');
+    }
+    await d.done('broken, gone, moved');
+  },
+
+  async 'guest, turn off, sign out, delete'(browser, dist) {
+    const world = puter();
+    world.accounts.ann.temp = true;
+    const d = await linked(browser, dist, world, career());
+    await d.says(/You are a guest at Puter. This cloud copy is lost when your guest visit ends/);
+    await d.says(/full account at puter.com/);
+    await d.shot('guest');
+    await d.home();
+    await d.signSays('Cloud save: saved for this guest visit only');
+    await d.shot('title-guest');
+    world.accounts.ann.temp = false;
+
+    await d.sheet();
+    await d.press('Turn cloud save off');
+    await d.says(/Turn on cloud save/);
+    ok((await d.state()).on === false && !!world.accounts.ann.store.save, 'off: the copy stays in the account');
+    const calls = world.calls.length;
+    await d.home();
+    await d.reload();
+    await d.page.waitForTimeout(600);
+    ok(world.calls.length === calls && await d.page.locator('.cloud-title').count() === 0, 'off stays off, and asks nothing');
+    await d.sheet();
+    await d.shot('off-signed-in');
+    await d.press('Turn on cloud save');
+    await d.says('Saved to the cloud just now.');
+
+    await d.press('Delete the cloud copy');
+    await d.says('Delete the cloud copy?');
+    await d.says(/The save on this device stays/);
+    await d.shot('delete');
+    await d.press('Keep the cloud copy');
+    ok(!!world.accounts.ann.store.save, 'kept');
+    await d.press('Delete the cloud copy');
+    await d.press('Delete the cloud copy');
+    await d.says(/The cloud copy is deleted and cloud save is off. Your save is still on this device/);
+    await d.shot('deleted');
+    ok(!world.accounts.ann.store.save && !world.accounts.ann.store['save.before'], 'both copies are gone from the account');
+    ok((await d.meta()).runs === 57 && (await d.state()) === null, 'and the save is still here');
+
+    await d.press('Sign out');
+    await d.says('Sign in with Puter');
+    ok(await d.stored('puter.deadhand.token') === null, 'signing out forgets the sign-in');
+    await d.done('guest and leaving');
+  },
+
+  async 'launched by Puter'(browser, dist) {
+    const world = puter();
+    const token = world.token('ann');
+    const src = `${GAME}/?debug=1&puter.app_instance_id=i-1&puter.app.id=${APP}&puter.auth.token=${token}`;
+    world.frame = `<!doctype html><body style="margin:0"><iframe style="border:0;width:100vw;height:100vh" allow="screen-wake-lock; autoplay; gamepad" src="${src.replace(/&/g, '&amp;')}"
+      sandbox="allow-forms allow-modals allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts"></iframe>`;
+    const d = await device(browser, dist, world);
+    await d.page.goto('https://desktop.puter.com/');
+    const frame = await (await d.page.waitForSelector('iframe')).contentFrame();
+    await frame.waitForFunction(() => window.deadhand, null, { timeout: 30000 });
+    await frame.locator('.cloud-title', { hasText: 'Cloud save: saved' }).waitFor();
+    ok(!frame.url().includes('puter.auth.token'), 'the token is out of the address');
+    ok(!!world.accounts.ann.store.save, 'on without being asked, inside Puter');
+    await d.shot('puter-frame');
+
+    // Turned off there, it stays off at the next launch.
+    await frame.getByRole('button', { name: /^Cloud save:/ }).click();
+    await frame.getByRole('button', { name: 'Turn cloud save off' }).click();
+    await frame.getByRole('button', { name: 'Turn on cloud save' }).waitFor();
+    const calls = world.calls.length;
+    await d.page.reload();
+    const again = await (await d.page.waitForSelector('iframe')).contentFrame();
+    await again.waitForFunction(() => window.deadhand, null, { timeout: 30000 });
+    await again.waitForTimeout(800);
+    ok(world.calls.length === calls && await again.locator('.cloud-title').count() === 0, 'turned off stays off inside Puter');
+    await d.done('puter frame');
+  },
+
+  async 'a link with a token'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world, { meta: career() })).open(`&puter.app_instance_id=i-1&puter.app.id=${APP}&puter.auth.token=${world.token('bob')}`);
+    await d.signSays(/A link tried to sign this game in to a Puter account. It was ignored/);
+    ok(!d.page.url().includes('puter.auth.token') && !world.calls.length && !(await d.stored('puter.deadhand.token')), 'ignored, and out of the address');
+    await d.shot('refused');
+    await d.press('Got it');
+    ok(await d.page.locator('.cloud-refused').count() === 0, 'said once');
+    await d.done('refused');
+  },
+
+  async 'iPhone home screen app'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world, {
+      meta: career(), standalone: true,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    })).open();
+    await d.sheet();
+    world.popup = 'close';
+    await d.press('Sign in with Puter');
+    await d.says(/In the app on your home screen, Puter's window may not be able to answer. Move progress works without signing in/);
+    await d.shot('iphone-closed');
+    await d.press('Move progress');
+    await d.says(/Copy my code/);
+    await d.done('iphone');
+  },
+
+  async 'keyboard and controller'(browser, dist) {
+    const world = puter();
+    const a = await linked(browser, dist, world, career());
+    await a.done('a');
+    const d = await (await device(browser, dist, world, { meta: career({ runs: 3, markers: 77 }), pad: true })).open();
+    const focus = () => d.page.evaluate(() => document.activeElement?.textContent ?? '');
+    const inTop = () => d.page.evaluate(() => [...document.querySelectorAll('.deadhand > .layer:not([inert])')].pop().contains(document.activeElement));
+    const pad = async (button) => {
+      await d.page.evaluate((b) => window.padButton(b, true), button);
+      await d.page.waitForTimeout(90);
+      await d.page.evaluate((b) => window.padButton(b, false), button);
+      await d.page.waitForTimeout(90);
+    };
+    const [A, B, UP, DOWN, LEFT, RIGHT] = [0, 1, 12, 13, 14, 15];
+    const reach = async (step, want, dirs) => {
+      for (let i = 0; i < 80; i++) {
+        if (want.test(await focus())) return;
+        await step(dirs[Math.floor(i / 20) % dirs.length]);
+      }
+      throw new Error(`FAILED: could not reach ${want}; on ${await focus()}`);
+    };
+    const key = (k) => d.page.keyboard.press(k);
+    // Keyboard alone, from the title to signed in and a question answered.
+    await reach(key, /^Settings$/, ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
+    await key('Enter');
+    await reach(key, /^Cloud save$/, ['ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft']);
+    await key('Enter');
+    await d.page.locator('.modal.cloud').getByText('Sign in with Puter').waitFor();
+    ok(/Sign in with Puter/.test(await focus()), `the ring starts on sign in: ${await focus()}`);
+    await key('Enter');
+    await d.says('Which save do you want?');
+    await d.page.waitForTimeout(200);
+    ok(/Decide later/.test(await focus()), `the ring starts on Decide later: ${await focus()}`);
+    await reach(key, /^Keep the cloud save$/, ['ArrowUp', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
+    await d.shot('keyboard-ring');
+    await key('Escape');
+    await d.page.waitForTimeout(300);
+    ok(await inTop(), `Escape leaves the question and keeps the ring on the sheet: ${await d.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
+    await key('Escape');
+    await key('Escape');
+    // The controller: to the sign, the question, back, and into the sheet.
+    await reach(pad, /choose which save to keep/, [LEFT, UP, DOWN, LEFT]);
+    await d.shot('pad-title');
+    await pad(A);
+    await d.says('Which save do you want?');
+    await reach(pad, /Keep this device's save/, [UP, LEFT, UP, RIGHT]);
+    await pad(B);
+    ok(await d.page.locator('.modal.choice').count() === 0, 'back is deciding later');
+    ok((await d.meta()).runs === 3, 'and changes nothing');
+    await reach(pad, /choose which save to keep/, [LEFT, UP, DOWN, LEFT]);
+    await pad(A);
+    await reach(pad, /Keep this device's save/, [UP, LEFT, UP, RIGHT]);
+    await pad(A);
+    await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
+    await d.signSays('Cloud save: saved');
+    await reach(pad, /Cloud save: saved/, [LEFT, UP, DOWN, LEFT]);
+    await pad(A);
+    await d.page.locator('.modal.cloud').waitFor();
+    await d.page.waitForTimeout(200);
+    ok(await inTop(), 'the ring is on the sheet');
+    await reach(pad, /^Sign out$/, [DOWN, RIGHT, DOWN, LEFT]);
+    await pad(A);
+    await d.says(/You are signed out of Puter/);
+    await d.page.waitForTimeout(200);
+    ok(await inTop(), `the ring stays on the sheet when its buttons change: ${await focus()}`);
+    // A browser that will not open a window for a controller says what to do.
+    await d.page.evaluate(() => { window.open = () => null; });
+    await reach(pad, /Sign in with Puter/, [UP, DOWN, LEFT, RIGHT]);
+    await pad(A);
+    await d.says(/opens that window only for a click, a tap or a key press, not for a controller/);
+    await d.shot('pad-blocked');
+    await d.done('keyboard and controller');
+  },
+
+  async 'the game starts whatever happens'(browser, dist) {
+    const world = puter();
+    const chunk = fs.readdirSync(path.join(dist, 'assets')).find((f) => f.endsWith('.js') && fs.readFileSync(path.join(dist, 'assets', f), 'utf8').includes('Delete the cloud copy?'));
+    ok(chunk, 'the screens are a chunk of their own');
+    ok(!fs.readFileSync(path.join(dist, 'index.html'), 'utf8').includes(chunk), 'not loaded with the page');
+    world.lose = (file) => file.endsWith(chunk);
+    const d = await (await device(browser, dist, world, { meta: career(), init: "localStorage.setItem('deadhand.sync', '{\"on\":true,\"device\":\"x\",\"bases\":[],\"n\":0,\"seen\":{}}')" })).open();
+    await d.page.locator('.screen-title').waitFor();
+    await d.sheet();
+    await d.says(/Cloud save could not be loaded. Check your connection/);
+    await d.shot('not-loaded');
+    d.errors.length = 0;
+    await d.done('chunk missing');
+    // Puter never answering holds nothing up.
+    const w2 = puter();
+    const e = await (await device(browser, dist, w2, { meta: career() })).open();
+    await e.sheet();
+    await e.signIn();
+    await e.says('Saved to the cloud just now.');
+    await e.home();
+    await e.ctx.route('https://api.puter.com/**', () => {});
+    await e.reload();
+    await e.press('Play');
+    await e.page.locator('.screen-setup').waitFor();
+    checks++;
+    await e.done('Puter silent');
+  },
+};
+
+(async () => {
+  const [bare, dist] = [await make(''), await make(APP)];
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server'] });
+  let failed = false;
+  for (size of SIZES) {
+    const [w, h] = size.split('x').map(Number);
+    phone = h < 560;
+    label = `${w}x${h}`;
+    shotNumber = 0;
+    for (const [name, journey] of Object.entries(JOURNEYS)) {
+      if (only && !name.includes(only)) continue;
+      // A key press is the point of this one, and a phone has no keys.
+      if (phone && name === 'keyboard and controller') continue;
+      const t = Date.now();
+      try {
+        await journey(browser, dist, bare);
+        console.log(`ok   ${size}  ${name}  (${((Date.now() - t) / 1000).toFixed(1)}s)`);
+      } catch (err) {
+        failed = true;
+        console.log(`FAIL ${size}  ${name}\n     ${err.message.split('\n').slice(0, 6).join('\n     ')}`);
+        let n = 0;
+        for (const c of browser.contexts()) {
+          for (const p of c.pages()) if (shots) await p.screenshot({ path: path.join(shots, `FAIL-${label}-${name.replace(/\W+/g, '-')}-${n++}.png`) }).catch(() => {});
+          await c.close();
+        }
+      }
+    }
+  }
+  await browser.close();
+  for (const dir of [bare, dist]) fs.rmSync(dir, { recursive: true, force: true });
+  console.log(failed ? 'FAILED' : `all passed (${checks} checks)`);
+  process.exit(failed ? 1 : 0);
+})();
