@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { DEVICE_ONLY, noPuter } = require('./device-only.cjs');
 
 const [, , base, out, persona = 'competent', size = '844x390', gameSeconds = '240', wallSeconds = '600'] = process.argv;
 const [W, H] = size.split('x').map(Number);
@@ -28,6 +29,7 @@ fs.mkdirSync(dir, { recursive: true });
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: W, height: H }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
+  await noPuter(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -283,7 +285,7 @@ fs.mkdirSync(dir, { recursive: true });
     if (s.guarding) return 100;
     if (age < P.read) return 250;
     if (s.pick) { if (!(await tap('.pick .card-button[aria-pressed=true]'))) await tap('.pick .card-button'); await run(100); await tap('.confirm-pick'); return 300; }
-    if (s.screen === 'title') await tap('.menu .btn.big');
+    if (s.screen === 'title') { if (!(await tap(DEVICE_ONLY))) await tap('.menu .btn.big'); }
     else if (s.screen === 'setup') { if (!(await tap('.btn.primary.big'))) await tap('.btn.primary'); }
     else if (s.screen === 'map') { if (!(await tap('.node.open.k-shop'))) if (!(await tap('.node.open.k-rest'))) await tap('.node.open'); }
     else if (s.screen === 'reward') { await tap('.offers .offer'); await run(800); if ((await look()).screen === 'reward') await tap('.foot .btn.big'); }

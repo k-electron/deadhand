@@ -2,6 +2,7 @@
 // and comes back after the app was away. A desktop gets none of that. Run: node scripts/sound-check.cjs <build dir or url>
 const { chromium, devices } = require('playwright');
 const { spawn } = require('node:child_process');
+const { noPuter } = require('./device-only.cjs');
 
 (async () => {
   const target = process.argv[2] ?? 'dist';
@@ -16,6 +17,7 @@ const { spawn } = require('node:child_process');
   const check = (name, ok, got) => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
   const open = async (options) => {
     const page = await (await browser.newContext(options)).newPage();
+    await noPuter(page.context());
     page.on('pageerror', (e) => check('no page error', false, e.message));
     await page.addInitScript(() => {
       // Listens in front of the speaker, and stands in for iOS's audio session.

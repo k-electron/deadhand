@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { deviceOnly, noPuter } = require('./device-only.cjs');
 
 const [, , base, out = 'tutorial-shots', only] = process.argv;
 fs.mkdirSync(out, { recursive: true });
@@ -160,6 +161,7 @@ function watcher() {
 async function open(browser, { name, width, height, input, storage }) {
   const touch = input === 'touch';
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
+  await noPuter(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -711,6 +713,8 @@ const RUNS = {
       await t.run(1200);
       await t.press('.lesson-sheet button:has-text("Play for real")');
       await t.run(1500);
+      // Where the build has cloud save, a newcomer is asked about it before the first run.
+      if (await deviceOnly(t.page, t.press)) await t.run(1500);
       const s = await t.state();
       check(s.screen === screen && s.step === null, `${t.name}: play for real led to ${s.screen}, not ${screen}`);
       check(await t.page.locator('.tip').count() === 0, `${t.name}: a note opened by itself under the resting mouse`);

@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
 const { knowledge, saves } = require('./codex-saves.cjs');
+const { noPuter } = require('./device-only.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
 url.searchParams.set('debug', '1');
@@ -680,6 +681,7 @@ async function bossSweep(browser, [width, height], touch, fresh, problems) {
     localStorage.clear();
     if (meta) localStorage.setItem('deadhand.meta', JSON.stringify(meta));
   }, fresh ? null : veteran);
+  await noPuter(context);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const tag = `${width}x${height} boss ${touch ? 'touch' : 'mouse'}${fresh ? ' new' : ''}`;
@@ -724,6 +726,7 @@ async function turnSweep(browser, [name, width, height, notch], problems) {
   const [agent, words] = name === 'desk-tall' ? [{ hasTouch: false, isMobile: false }, 'Widen the window']
     : [{ userAgent: (name.includes('ios') ? devices['iPhone 15'] : devices['Pixel 7']).userAgent }, 'Turn it sideways'];
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, ...agent });
+  await noPuter(context);
   const page = await context.newPage();
   await page.goto(url.href);
   await page.waitForFunction(() => window.deadhand);
@@ -769,6 +772,7 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
     localStorage.setItem('deadhand.access', JSON.stringify({ text }));
     if (meta) localStorage.setItem('deadhand.meta', JSON.stringify(meta));
   }, { meta: fresh ? null : veteran, text });
+  await noPuter(context);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const tag = `${phone && `${phone} `}${width}x${height} text${text}${fresh ? ' new' : ''}${safe ? ' notched' : ''}`;
@@ -793,7 +797,9 @@ async function sweep(browser, [width, height, touch], fresh, text, problems, saf
         d.rev.value++;
       }, code);
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      for (const label of press) {
+      // While cloud save has the title's one offer, the home screen is reached the other way, through Settings.
+      const away = screen === 'install' && !(await page.locator('.screen-title button:has-text("Add to home screen")').count());
+      for (const label of away ? ['Settings', ...press] : press) {
         await page.evaluate((label) => {
           const all = document.querySelectorAll('.deadhand > .layer:last-of-type button, .deadhand .layer:not([inert]) button');
           const hit = [...all].find((b) => (b.textContent.trim() || b.getAttribute('aria-label') || '').includes(label) || (b.getAttribute('aria-label') ?? '').includes(label));
@@ -849,6 +855,7 @@ async function codexSweep(browser, [width, height, touch], text, kind, save, pro
       localStorage.setItem('deadhand.codex', JSON.stringify(save.codex));
     }
   }, { save, text });
+  await noPuter(context);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const tag = `${width}x${height} text${text} codex ${kind}`;

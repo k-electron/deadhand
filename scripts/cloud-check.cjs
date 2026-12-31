@@ -122,6 +122,7 @@ async function device(browser, dist, world, { meta, userAgent, standalone, pad, 
     if (url.origin === GAME) {
       const file = path.join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
       if (!fs.existsSync(file) || world.lose?.(file)) return route.fulfill({ status: 404, body: 'none' });
+      if (world.slow?.(file)) await new Promise((done) => setTimeout(done, 4000));
       return route.fulfill({ contentType: TYPES[path.extname(file)] ?? 'text/plain', body: fs.readFileSync(file) });
     }
     if (url.origin === 'https://api.puter.com') return api(route, world);
@@ -155,12 +156,17 @@ async function device(browser, dist, world, { meta, userAgent, standalone, pad, 
     });
   }
   if (init) await ctx.addInitScript(init);
+  let windows = 0;
+  ctx.on('page', () => { windows++; });
   const page = await ctx.newPage();
+  windows = 0;
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|focus-without-user-activation/.test(m.text())) errors.push(m.text()); });
-  return new Device(ctx, page, errors, world);
+  const d = new Device(ctx, page, errors, world);
+  d.windows = () => windows;
+  return d;
 }
 
 class Device {
@@ -203,6 +209,77 @@ class Device {
     await this.press('Settings');
     await this.press('Cloud save');
     await this.page.locator('.modal.cloud').waitFor();
+  }
+  /** Presses the button of just this name. */
+  tapName(name) { const b = this.button(name); return phone ? b.tap() : b.click(); }
+  /** Moves the ring, by `step`, until it is on `want`. */
+  async reach(step, want, dirs) {
+    for (let i = 0; i < 60; i++) {
+      if (want.test((await this.focus()).trim())) return;
+      await step(dirs[Math.floor(i / 8) % dirs.length]);
+    }
+    throw new Error(`FAILED: could not reach ${want}; on ${await this.focus()}`);
+  }
+  /** The card, where one shows: the title's or the end screen's. */
+  card() { return this.page.locator('.invite-card:visible'); }
+  async cardSays(words) {
+    try {
+      await this.card().getByText(words).first().waitFor();
+    } catch {
+      throw new Error(`FAILED: the card should say ${words}. It says: ${await this.card().allInnerTexts()}`);
+    }
+    checks++;
+  }
+  async noCard(what) { ok(await this.card().count() === 0, `${what}: no card (${await this.card().allInnerTexts()})`); }
+  /** A button by its whole name, anywhere it can be pressed. */
+  button(name) { return this.page.locator('.deadhand > .layer:not([inert])').last().getByRole('button', { name, exact: true }); }
+  async has(name) { return await this.button(name).count() > 0; }
+  async onScreen(id) {
+    try {
+      await this.page.waitForFunction((s) => window.deadhand.screen.value.id === s, id);
+    } catch {
+      throw new Error(`FAILED: should be on ${id}, is on ${await this.page.evaluate(() => window.deadhand.screen.value.id)}: ${await this.text()}`);
+    }
+    checks++;
+  }
+  /** The good moment, which takes no press. */
+  async moment(words) {
+    try {
+      await this.page.locator('.invite-moment').getByText(words).waitFor();
+    } catch {
+      throw new Error(`FAILED: the good moment should say ${words}. It says: ${await this.page.locator('.invite-moment').innerText()}`);
+    }
+    checks++;
+  }
+  /** Whether the first button that signs in can be pressed yet. */
+  async ready(name) {
+    await this.button(name).and(this.page.locator(':not(.off)')).waitFor();
+  }
+  focus() { return this.page.evaluate(() => (document.activeElement === document.body ? '' : (document.activeElement?.getAttribute('aria-label') || document.activeElement?.querySelector('[aria-label]')?.getAttribute('aria-label') || document.activeElement?.textContent || ''))); }
+  /** Plays a run to its death, with whatever `gain` puts on it first. */
+  async die(gain = '') {
+    await this.page.evaluate(() => {
+      const d = window.deadhand;
+      d.startRun({ character: 'gunslinger', stake: 0, seed: 'END' });
+      d.chooseNode(d.run.value.map.nodes.find((n) => n.row === 0).id);
+    });
+    await this.page.waitForFunction(() => window.deadhand.world?.status === 'fighting');
+    await this.page.evaluate((code) => {
+      const d = window.deadhand;
+      new Function('d', code)(d);
+      d.world.player.hp = 1;
+      for (let i = 0; i < 4000 && d.world && d.world.status === 'fighting'; i++) {
+        const w = d.world;
+        w.burst = 1;
+        for (const e of w.enemies) { e.spawnT = 0; e.hp = e.maxHp; e.x = w.player.x; e.y = w.player.y; }
+        w.player.stats.gunDamage = 0;
+        d.frame(0.05);
+      }
+      for (let i = 0; i < 60 && d.screen.value.id === 'combat'; i++) d.frame(0.05);
+    }, gain);
+    await this.page.locator('.screen-end').waitFor();
+    // A screen just arrived at ignores presses for a moment.
+    await this.page.waitForFunction(() => !document.querySelector('.deadhand.guarding'));
   }
   /** Back to the bare title. */
   async home() {
@@ -252,7 +329,7 @@ class Device {
     await this.page.waitForTimeout(150);
     const wrong = await this.page.evaluate(() => {
       const out = [];
-      for (const el of document.querySelectorAll('.cloud-title *, .modal.cloud, .modal.cloud *')) {
+      for (const el of document.querySelectorAll('.cloud-title *, .modal.cloud, .modal.cloud *, .invite-new *, .invite-card, .invite-card *, .invite-sign, .invite-moment .sheet, .invite-ask *')) {
         if (el.closest('[inert]') || el.closest('svg') || !el.getClientRects().length) continue;
         const r = el.getBoundingClientRect();
         if (r.right > innerWidth + 1 || r.left < -1) out.push(`${el.tagName}.${el.className} runs off the side`);
@@ -267,6 +344,26 @@ class Device {
           if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) out.push(`the sign lies on ${other.className}`);
         }
         if (a.bottom > innerHeight + 1) out.push('the sign is below the fold');
+      }
+      const apart = (a, b) => a.right <= b.left + 2 || b.right <= a.left + 2 || a.bottom <= b.top + 2 || b.bottom <= a.top + 2;
+      const menu = document.querySelector('.screen-title .menu');
+      // Where the menu or the corner carries something of the offer.
+      if (menu && !menu.closest('[inert]') && document.querySelector('.invite-new, .invite-card, .invite-sign')) {
+        const m = menu.getBoundingClientRect();
+        if (m.bottom > innerHeight + 1 || m.top < -1) out.push(`the menu does not fit (${Math.round(m.top)} to ${Math.round(m.bottom)})`);
+        for (const card of document.querySelectorAll('.invite-card, .invite-sign')) {
+          const c = card.getBoundingClientRect();
+          if (!apart(c, m)) out.push(`${card.className} lies on the menu`);
+          if (c.bottom > innerHeight + 1 || c.top < -1) out.push(`${card.className} does not fit (${Math.round(c.top)} to ${Math.round(c.bottom)})`);
+        }
+      }
+      for (const card of document.querySelectorAll('.invite-card.end-card')) {
+        if (!card.getClientRects().length) continue;
+        const c = card.getBoundingClientRect();
+        if (c.bottom > innerHeight + 1) out.push('the end card is below the fold');
+        for (const other of document.querySelectorAll('.screen-end .end-actions, .screen-end .killer, .screen-end h1')) {
+          if (!apart(c, other.getBoundingClientRect())) out.push(`the end card lies on ${other.className || other.tagName}`);
+        }
       }
       const modal = [...document.querySelectorAll('.modal.cloud')].pop();
       for (const b of document.querySelectorAll('.layer:not([inert]) .choice .foot .btn')) {
@@ -285,6 +382,9 @@ class Device {
     await this.ctx.close();
   }
 }
+
+/** The file of the part that is fetched once cloud save is wanted. */
+const partOf = (dist) => fs.readdirSync(path.join(dist, 'assets')).find((f) => f.endsWith('.js') && fs.readFileSync(path.join(dist, 'assets', f), 'utf8').includes('Delete the cloud copy?'));
 
 /** A device on `meta`, signed in to `name`. */
 async function linked(browser, dist, world, meta, name = 'ann') {
@@ -306,17 +406,30 @@ const JOURNEYS = {
     ok(!/cloud/i.test(await d.text()), 'no cloud save in Settings');
     await d.home();
     ok(await d.page.locator('.cloud-title').count() === 0, 'no sign on the title');
+    await d.noCard('no app id');
     ok(!world.calls.length, 'nothing asked of Puter');
     const all = fs.readdirSync(path.join(bare, 'assets')).map((f) => fs.readFileSync(path.join(bare, 'assets', f), 'utf8')).join('');
-    ok(!/Puter|cloud-sign|Cloud save/.test(all), 'the build without an app id carries nothing of cloud saves');
+    ok(!/Puter|cloud-sign|Cloud save|invite-|Sign in and play|this device only/.test(all), 'the build without an app id carries nothing of cloud saves');
     await d.done('without an app id');
+
+    // Today's way to the first fight, which the build with cloud save must not make longer.
+    const e = await (await device(browser, bare, puter())).open();
+    ok(!(await e.has('Sign in and play')) && !(await e.has('Play on this device only')), 'a newcomer is offered Play, as ever');
+    await e.press('Play');
+    await e.onScreen('setup');
+    await e.press('Start run');
+    await e.onScreen('map');
+    const node = e.page.locator('button.node.open').first();
+    await (phone ? node.tap() : node.click());
+    await e.onScreen('combat');
+    await e.done('today');
   },
 
   async 'sign in and first upload'(browser, dist) {
     const world = puter();
     const d = await (await device(browser, dist, world, { meta: career() })).open();
     await d.page.waitForTimeout(300);
-    ok(await d.page.locator('.cloud-title').count() === 0 && !world.calls.length, 'off: no sign, and nothing asked of Puter');
+    ok(await d.page.locator('.cloud-sign').count() === 0 && !world.calls.length, 'off: no sign, and nothing asked of Puter');
     await d.sheet();
     await d.says(/keeps a copy of your save in your own free Puter account/);
     await d.says(/Puter is a separate company/);
@@ -365,6 +478,7 @@ const JOURNEYS = {
     await d.says('Saved to the cloud just now.');
     await d.says(/Signed in to Puter as/);
     await d.says('ann');
+    await d.moment(/Your progress is in the cloud. Sign in to the same Puter account on any device to pick it up/);
     await d.shot('saved');
     const up = held(world);
     ok(up && up.meta.runs === 57 && up.meta.markers === 4321, 'the career is in the account');
@@ -480,7 +594,7 @@ const JOURNEYS = {
         await b.says('Sign out');
         ok((await b.state()).on === false && (await b.meta()).runs === 3 && world.accounts.ann.store.save === cloud, 'turned off, and neither copy touched');
         await b.home();
-        ok(await b.page.locator('.cloud-title').count() === 0, 'no sign once it is off');
+        ok(await b.page.locator('.cloud-sign').count() === 0, 'no sign once it is off');
       }
       await b.done(`two careers, ${which}`);
     }
@@ -633,7 +747,8 @@ const JOURNEYS = {
     await d.says(/You are signed out of Puter/);
     await d.shot('expired');
     await d.home();
-    await d.signSays('Cloud save: signed out');
+    // Back on the title with the session over, the card asks, where the sign was.
+    await d.cardSays('Sign in again to keep saving to the cloud.');
     await d.shot('title-signed-out');
     await d.sheet();
     await d.signIn();
@@ -728,7 +843,11 @@ const JOURNEYS = {
     await d.home();
     await d.reload();
     await d.page.waitForTimeout(600);
-    ok(world.calls.length === calls && await d.page.locator('.cloud-title').count() === 0, 'off stays off, and asks nothing');
+    ok(world.calls.length === calls && await d.page.locator('.cloud-sign').count() === 0, 'off stays off, and asks nothing');
+    // Turning it off does not silence the card, and what it says is true of a copy left in the account.
+    await d.cardSays('Cloud save is off, so new progress is kept only in this browser.');
+    await d.cardSays(/You have 57 runs, 9 wins and 4321 markers here/);
+    await d.shot('card-off');
     await d.sheet();
     await d.shot('off-signed-in');
     await d.press('Turn on cloud save');
@@ -777,6 +896,7 @@ const JOURNEYS = {
     const frame = await (await d.page.waitForSelector('iframe')).contentFrame();
     await frame.waitForFunction(() => window.deadhand, null, { timeout: 30000 });
     await frame.locator('.cloud-title', { hasText: 'Cloud save: saved' }).waitFor();
+    ok(await frame.locator('.invite-card, .invite-new').count() === 0, 'signed in already: nothing is offered inside Puter');
     ok(!frame.url().includes('puter.auth.token'), 'the token is out of the address');
     ok(!!world.accounts.ann.store.save, 'on without being asked, inside Puter');
     await d.shot('puter-frame');
@@ -790,7 +910,7 @@ const JOURNEYS = {
     const again = await (await d.page.waitForSelector('iframe')).contentFrame();
     await again.waitForFunction(() => window.deadhand, null, { timeout: 30000 });
     await again.waitForTimeout(800);
-    ok(world.calls.length === calls && await again.locator('.cloud-title').count() === 0, 'turned off stays off inside Puter');
+    ok(world.calls.length === calls && await again.locator('.cloud-title, .invite-card, .invite-new').count() === 0, 'turned off stays off inside Puter');
     await d.done('puter frame');
   },
 
@@ -807,11 +927,22 @@ const JOURNEYS = {
 
   async 'iPhone home screen app'(browser, dist) {
     const world = puter();
-    const d = await (await device(browser, dist, world, {
-      meta: career(), standalone: true,
-      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
-    })).open();
-    await d.sheet();
+    const app = { standalone: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' };
+    // Whether Puter's window can answer there is unknown, so nobody there is asked to sign in: the quiet button alone.
+    const fresh = await (await device(browser, dist, world, app)).open();
+    await fresh.button('Keep your progress safe').waitFor();
+    ok(await fresh.has('Play') && !(await fresh.has('Sign in and play')) && !(await fresh.has('Play on this device only')), 'the usual Play');
+    await fresh.shot('iphone-new');
+    await fresh.die();
+    await fresh.page.waitForTimeout(500);
+    await fresh.noCard('iPhone app, end of a first run');
+    await fresh.done('iphone, new');
+    const d = await (await device(browser, dist, world, { meta: career(), ...app })).open();
+    await d.button('Keep your progress safe').waitFor();
+    await d.noCard('iPhone app, a save here');
+    await d.press('Keep your progress safe');
+    await d.says(/In the app on your home screen, Puter's window may not be able to answer. If it does not, Move progress works without signing in/);
+    await d.shot('iphone-sheet');
     world.popup = 'close';
     await d.press('Sign in with Puter');
     await d.says(/In the app on your home screen, Puter's window may not be able to answer. Move progress works without signing in/);
@@ -844,7 +975,9 @@ const JOURNEYS = {
     };
     const key = (k) => d.page.keyboard.press(k);
     // Keyboard alone, from the title to signed in and a question answered.
-    await reach(key, /^Settings$/, ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
+    await d.cardSays('3 runs, 9 wins and 77 markers are kept only in this browser.');
+    await reach(key, /^Not now$/, ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp']);
+    await reach(key, /^Settings$/, ['ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
     await key('Enter');
     await reach(key, /^Cloud save$/, ['ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft']);
     await key('Enter');
@@ -903,6 +1036,9 @@ const JOURNEYS = {
     world.lose = (file) => file.endsWith(chunk);
     const d = await (await device(browser, dist, world, { meta: career(), init: "localStorage.setItem('deadhand.sync', '{\"on\":true,\"device\":\"x\",\"bases\":[],\"n\":0,\"seen\":{}}')" })).open();
     await d.page.locator('.screen-title').waitFor();
+    await d.cardSays(/Cloud save could not be loaded. Check your connection, then reload the game/);
+    await d.press('Not now');
+    await d.noCard('put away though nothing loaded');
     await d.sheet();
     await d.says(/Cloud save could not be loaded. Check your connection, then reload the game/);
     await d.shot('not-loaded');
@@ -922,6 +1058,517 @@ const JOURNEYS = {
     checks++;
     await e.done('Puter silent');
   },
+
+  // ---------- Putting cloud save to the player ----------
+
+  async 'new: sign in and play'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    await d.says('Free, with an account at Puter, a separate company. Pick up your progress on any device.');
+    ok(await d.has('Play on this device only') && !(await d.has('Play')), 'two ways to play, and the usual Play is the first of them');
+    ok(await d.page.getByRole('button', { name: /Learn to play/ }).isVisible(), 'the lesson stays in view, and asks for nothing');
+    await d.noCard('someone new');
+    ok(await d.page.locator('.invite-sign, .cloud-title').count() === 0, 'and no sign in the corner');
+    const box = await d.button('Play on this device only').boundingBox();
+    ok(box.height >= (phone ? 40 : 32) && box.width >= 150, `the quiet button is of a size to press (${Math.round(box.width)}x${Math.round(box.height)})`);
+    ok(!world.calls.length && d.windows() === 0, 'nothing is asked of Puter before a press');
+    if (!phone) ok(/Sign in and play/.test(await d.focus()), `the ring starts on it: ${await d.focus()}`);
+    await d.shot('new');
+    await d.tapName('Sign in and play');
+    await d.onScreen('setup');
+    await d.moment('Your progress is in the cloud. Sign in to the same Puter account on any device to pick it up.');
+    ok(d.windows() === 1, 'one window, opened by that one press');
+    await d.shot('new-signed-in');
+    await d.press('Start run');
+    await d.onScreen('map');
+    const node = d.page.locator('button.node.open').first();
+    await (phone ? node.tap() : node.click());
+    await d.onScreen('combat');
+    await d.page.evaluate(() => window.deadhand.goto('title'));
+    // A first copy has just gone up, so a run started straight after may wait its turn.
+    await d.signSays(/Cloud save: (saved|copying shortly)/);
+    ok(await d.has('Continue') && !(await d.has('Sign in and play')), 'signed in: the usual title');
+    await d.noCard('signed in');
+    await d.done('new: sign in and play');
+  },
+
+  async 'new: an account that holds a save already'(browser, dist) {
+    const world = puter();
+    const a = await linked(browser, dist, world, career());
+    await a.done('a');
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    await d.tapName('Sign in and play');
+    await d.page.waitForFunction(() => window.deadhand.meta.value.runs === 57);
+    await d.moment(/Your progress is in the cloud/);
+    await d.page.waitForTimeout(500);
+    await d.onScreen('title');
+    ok(await d.has('Play') && !(await d.has('Sign in and play')), 'their own title, with Play');
+    await d.signSays('Cloud save: saved');
+    await d.noCard('signed in');
+    ok(held(world).meta.runs === 57, 'the account is as it was');
+    await d.shot('came-down');
+    await d.done('new: an account that holds a save');
+  },
+
+  async 'new: this device only'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    await d.tapName('Play on this device only');
+    await d.onScreen('setup');
+    ok(await d.stored('puter.deadhand.choice') === 'device', 'the answer is kept');
+    await d.page.evaluate(() => window.deadhand.goto('title'));
+    await d.button('Keep your progress safe').waitFor();
+    ok(await d.has('Play') && !(await d.has('Sign in and play')), 'the usual title');
+    await d.noCard('answered just now');
+    await d.shot('device-only');
+    await d.tapName('Keep your progress safe');
+    await d.says(/keeps a copy of your save in your own free Puter account/);
+    await d.press('Close');
+    await d.reload();
+    await d.cardSays('Your progress is kept only in this browser.');
+    await d.shot('device-only-next-visit');
+    ok(!world.calls.length && d.windows() === 0, 'and nothing went to Puter');
+    await d.done('new: this device only');
+  },
+
+  async 'new: daily and the lesson ask first, once'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    const daily = async (e) => { const b = e.page.locator('.screen-title button.daily').first(); await (phone ? b.tap() : b.click()); };
+    await daily(d);
+    await d.says('Before you play');
+    await d.says('Sign in and pick up your progress on any device. It is free, with an account at Puter, a separate company.');
+    await d.ready('Sign in and play');
+    ok(await d.has('Play on this device only'), 'the same two ways');
+    await d.shot('ask');
+    await d.page.keyboard.press('Escape');
+    await d.onScreen('title');
+    ok(await d.stored('puter.deadhand.choice') === null, 'closing it answers nothing');
+    await d.page.waitForTimeout(400);
+    await daily(d);
+    await d.onScreen('map');
+    await d.done('ask once');
+
+    const e = await (await device(browser, dist, puter())).open();
+    await e.ready('Sign in and play');
+    await daily(e);
+    await e.tapName('Play on this device only');
+    await e.onScreen('map');
+    ok(await e.stored('puter.deadhand.choice') === 'device', 'answered from the question');
+    await e.done('ask, device only');
+
+    const w3 = puter();
+    const f = await (await device(browser, dist, w3)).open();
+    await f.ready('Sign in and play');
+    await daily(f);
+    await f.ready('Sign in and play');
+    await f.tapName('Sign in and play');
+    await f.onScreen('map');
+    await f.moment(/Your progress is in the cloud/);
+    await f.done('ask, sign in');
+
+    // The lesson's own "Play for real" starts a newcomer's first run, so it asks too.
+    const g = await (await device(browser, dist, puter())).open();
+    await g.ready('Sign in and play');
+    await g.page.evaluate(() => window.deadhand.startPractice());
+    for (let i = 0; i < 12 && !(await g.page.getByRole('button', { name: 'Play for real' }).count()); i++) {
+      await g.page.evaluate(() => window.deadhand.skipStep());
+      await g.page.waitForTimeout(250);
+    }
+    await g.page.waitForTimeout(800);
+    await g.press('Play for real');
+    await g.says('Before you play');
+    await g.tapName('Play on this device only');
+    await g.onScreen('map');
+    await g.done('ask after the lesson');
+  },
+
+  async 'new: a closed, refused or waiting window'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    world.popup = 'close';
+    await d.tapName('Sign in and play');
+    await d.says(/The window closed before sign-in finished. Nothing has changed./);
+    ok(await d.has('Sign in and play') && await d.has('Play on this device only'), 'back to the same choice');
+    ok(await d.stored('deadhand.sync') === null, 'with nothing changed');
+    await d.shot('new-closed');
+
+    world.popup = 'hang';
+    let opening = d.ctx.waitForEvent('page');
+    await d.tapName('Sign in and play');
+    let popup = await opening;
+    await d.says('Finish signing in in the Puter window.');
+    ok(await d.has('Show the window') && await d.has('Play on this device only'), 'waiting, with a way out');
+    await d.shot('new-signing');
+    await popup.close();
+    await d.says(/The window closed before sign-in finished/);
+
+    opening = d.ctx.waitForEvent('page');
+    await d.tapName('Sign in and play');
+    popup = await opening;
+    const shut = popup.waitForEvent('close');
+    await d.tapName('Play on this device only');
+    await d.onScreen('setup');
+    if (!popup.isClosed()) await shut;
+    ok(await d.stored('deadhand.sync') === null, 'giving up the window signs nobody in');
+    await d.done('closed and waiting');
+
+    const e = await (await device(browser, dist, puter())).open();
+    await e.ready('Sign in and play');
+    await e.page.evaluate(() => { window.open = () => null; });
+    await e.tapName('Sign in and play');
+    await e.says('Your browser stopped the Puter window from opening, so this plays on this device.');
+    ok(await e.has('Play') && await e.has('Try signing in again') && !(await e.has('Sign in and play')), 'Play is the button at once');
+    if (!phone) ok(/Play/.test(await e.focus()), `and it has the ring: ${await e.focus()}`);
+    await e.shot('new-refused');
+    await e.tapName('Play');
+    await e.onScreen('setup');
+    await e.done('refused');
+  },
+
+  async 'new: offline'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    await d.ctx.setOffline(true);
+    await d.says('You are offline, so this plays on this device. You can sign in once you are online.');
+    ok(await d.has('Play') && !(await d.has('Sign in and play')), 'Play, at once');
+    await d.shot('offline');
+    await d.ctx.setOffline(false);
+    await d.ready('Sign in and play');
+    await d.ctx.setOffline(true);
+    await d.says(/You are offline/);
+    await d.tapName('Play');
+    await d.onScreen('setup');
+    ok(!world.calls.length && d.windows() === 0, 'nothing tried');
+    await d.ctx.setOffline(false);
+    await d.done('offline');
+
+    const e = await (await device(browser, dist, puter(), { meta: career() })).open();
+    await e.cardSays(/are kept only in this browser/);
+    await e.ctx.setOffline(true);
+    await e.cardSays('You are offline. Signing in needs a connection.');
+    ok(await e.button('Move to the cloud').evaluate((b) => b.classList.contains('off')), 'the card says so and waits');
+    await e.shot('card-offline');
+    await e.tapName('Play');
+    await e.onScreen('setup');
+    await e.ctx.setOffline(false);
+    await e.done('offline with a save');
+  },
+
+  async 'new: a slow part'(browser, dist) {
+    const world = puter();
+    world.slow = (file) => file.endsWith(partOf(dist));
+    const d = await (await device(browser, dist, world)).open();
+    await d.button('Sign in and play').waitFor();
+    ok(await d.button('Sign in and play').evaluate((b) => b.classList.contains('off')), 'not ready: it cannot be pressed yet');
+    await d.says('Cloud save is slow to load, so you can play on this device now.');
+    ok(await d.has('Play') && !(await d.has('Sign in and play')), 'after two seconds the usual Play');
+    await d.shot('slow');
+    await d.page.waitForTimeout(3000);
+    ok(await d.has('Play') && !(await d.has('Sign in and play')), 'and it is not swapped back when the part arrives');
+    await d.tapName('Play');
+    await d.onScreen('setup');
+    ok(await d.stored('puter.deadhand.choice') === null, 'nothing was chosen for them');
+    await d.done('slow part');
+  },
+
+  async 'new: a slow part, under a finger'(browser, dist) {
+    const world = puter();
+    world.slow = (file) => file.endsWith(partOf(dist));
+    const d = await (await device(browser, dist, world)).open();
+    await d.button('Sign in and play').waitFor();
+    const box = await d.button('Sign in and play').boundingBox();
+    await d.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await d.page.mouse.down();
+    await d.page.waitForTimeout(2600);
+    ok(await d.has('Sign in and play'), 'held: the button is not swapped under the finger');
+    await d.page.mouse.up();
+    await d.says(/Cloud save is slow to load/);
+    ok(await d.has('Play'), 'let go, and then it is');
+    await d.onScreen('title');
+    await d.done('slow part, held');
+  },
+
+  async 'nothing to offer: no storage, a newer save'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world, { init: "Object.defineProperty(window, 'localStorage', { get() { throw new Error('refused'); } });" })).open();
+    await d.says('This browser is not saving anything right now, so cloud save is not available.');
+    ok(await d.has('Play') && !(await d.has('Sign in and play')), 'the usual Play');
+    await d.noCard('nothing is kept');
+    await d.tapName('Play');
+    await d.onScreen('setup');
+    d.errors.length = 0;
+    await d.done('no storage');
+
+    const e = await (await device(browser, dist, world, { meta: career({ version: 99 }) })).open();
+    await e.button('Update now').waitFor();
+    await e.noCard('a newer save');
+    ok(await e.page.locator('.invite-new, .invite-sign').count() === 0, 'nothing is offered over a newer save');
+    ok(!world.calls.length, 'nothing asked of Puter');
+    await e.done('newer save');
+  },
+
+  async 'a save here: the card, on every load'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world, { meta: career() })).open();
+    const play = () => d.button('Play').boundingBox();
+    const before = await play();
+    await d.cardSays('57 runs, 9 wins and 4321 markers are kept only in this browser.');
+    await d.cardSays('Free and optional. It uses your account at Puter, a separate company.');
+    await d.cardSays(/A browser can clear saved games/);
+    await d.ready('Move to the cloud');
+    ok(await d.has('Not now') && await d.has('Play'), 'the card, and the usual Play');
+    ok(JSON.stringify(await play()) === JSON.stringify(before), 'nothing moves when the rest arrives');
+    if (!phone) ok(/Play/.test(await d.focus()), `the ring stays on Play: ${await d.focus()}`);
+    ok(!world.calls.length && d.windows() === 0, 'nothing asked of Puter');
+    await d.shot('card');
+    await d.tapName('Not now');
+    await d.noCard('not now');
+    await d.button('Keep your progress safe').waitFor();
+    await d.shot('not-now');
+    await d.tapName('Play');
+    await d.onScreen('setup');
+    await d.page.evaluate(() => window.deadhand.goto('title'));
+    await d.noCard('back on the title after not now');
+    for (let i = 0; i < 4; i++) {
+      await d.reload();
+      await d.cardSays(/57 runs, 9 wins and 4321 markers/);
+    }
+    // Once a load: gone on the way back, though nobody said anything to it.
+    await d.tapName('Play');
+    await d.onScreen('setup');
+    await d.page.evaluate(() => window.deadhand.goto('title'));
+    await d.button('Keep your progress safe').waitFor();
+    await d.noCard('once a load');
+    await d.reload();
+    await d.run('gunslinger', 'HELD');
+    await d.reload();
+    await d.cardSays(/are kept only in this browser/);
+    ok(await d.has('Continue'), 'with a run waiting');
+    if (!phone) ok(/Continue/.test(await d.focus()), `the ring is on Continue: ${await d.focus()}`);
+    await d.shot('card-saved-run');
+    await d.tapName('Continue');
+    await d.onScreen('combat');
+    await d.done('card on every load');
+  },
+
+  async 'a save here: moving to the cloud'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world, { meta: career() })).open();
+    await d.ready('Move to the cloud');
+    world.popup = 'close';
+    await d.tapName('Move to the cloud');
+    await d.cardSays(/window closed before sign-in finished/);
+    await d.page.evaluate(() => { window.realOpen = window.open; window.open = () => null; });
+    await d.tapName('Move to the cloud');
+    await d.cardSays(/stopped the Puter window from opening/);
+    await d.shot('card-refused');
+    await d.page.evaluate(() => { window.open = window.realOpen; });
+    world.popup = 'hang';
+    const opening = d.ctx.waitForEvent('page');
+    await d.tapName('Move to the cloud');
+    const popup = await opening;
+    await d.cardSays('Finish signing in in the Puter window.');
+    await d.shot('card-signing');
+    await popup.close();
+    await d.cardSays(/window closed before sign-in finished/);
+    ok(!world.calls.length, 'no sign-in, no calls');
+    world.popup = 'ok';
+    await d.tapName('Move to the cloud');
+    await d.moment('Your progress is in the cloud. Sign in to the same Puter account on any device to pick it up.');
+    await d.noCard('moved');
+    await d.signSays('Cloud save: saved');
+    ok(held(world).meta.runs === 57 && held(world).meta.markers === 4321, 'the career is in the account');
+    await d.shot('moved');
+    await d.reload();
+    await d.signSays('Cloud save: saved');
+    await d.noCard('the next visit');
+    await d.done('moving to the cloud');
+  },
+
+  async 'signed out: the card asks again'(browser, dist) {
+    const world = puter();
+    const d = await linked(browser, dist, world, career());
+    await d.home();
+    world.revoke();
+    await d.reload();
+    await d.cardSays('Sign in again to keep saving to the cloud.');
+    await d.cardSays(/You have 57 runs, 9 wins and 4321 markers. Until you sign in, new progress is kept only in this browser./);
+    await d.cardSays('Signing in uses Puter, a separate company.');
+    ok(await d.has('Play') && await d.has('Not now'), 'and Play is as it was');
+    await d.shot('signed-out');
+    await d.tapName('Not now');
+    await d.noCard('not now');
+    await d.signSays('Cloud save: signed out');
+    await d.reload();
+    await d.cardSays('Sign in again to keep saving to the cloud.');
+    await d.ready('Sign in again');
+    world.popup = 'ok';
+    await d.tapName('Sign in again');
+    await d.signSays('Cloud save: saved');
+    await d.noCard('signed in again');
+    await d.done('signed out');
+  },
+
+  async 'the end of a run: the card at the good moments'(browser, dist) {
+    const world = puter();
+    const d = await (await device(browser, dist, world)).open();
+    await d.ready('Sign in and play');
+    await d.tapName('Play on this device only');
+    await d.die();
+    await d.cardSays(/only in this browser/);
+    await d.cardSays('Free and optional. It uses your account at Puter, a separate company.');
+    await d.ready('Move to the cloud');
+    ok(await d.has('Not now'), 'with a way to say no');
+    await d.shot('end-first');
+    if (!phone) {
+      ok(!/Move to the cloud|Not now/.test(await d.focus()), `the ring is not on the card: ${await d.focus()}`);
+      for (let i = 0; i < 6; i++) await d.page.keyboard.press('Enter');
+      ok(d.windows() === 0, 'hammering a key signs nobody in');
+      await d.page.evaluate(() => window.deadhand.goto('title'));
+    }
+    await d.die();
+    await d.noCard('a second run, nothing first about it');
+    // A first win.
+    await d.page.evaluate(() => window.deadhand.goto('title'));
+    await d.played({ runs: 6, wins: 1 });
+    await d.die();
+    await d.page.evaluate(() => { window.deadhand.screen.value = { id: 'end', won: true, markers: 40, unlocked: [], done: [] }; });
+    await d.cardSays(/1 win/);
+    await d.shot('end-win');
+    ok(!world.calls.length, 'nothing asked of Puter');
+    await d.done('end of a run');
+
+    // A new character.
+    const e = await (await device(browser, dist, puter(), { meta: career({ runs: 12, wins: 0, characters: ['gunslinger'] }) })).open();
+    await e.die('d.run.value.stats.goldEarned = 500;');
+    await e.says(/Dealer.s Daughter/);
+    await e.cardSays(/only in this browser/);
+    await e.shot('end-character');
+    await e.ready('Move to the cloud');
+    await e.tapName('Move to the cloud');
+    await e.moment(/Your progress is in the cloud/);
+    await e.noCard('moved from the end screen');
+    await e.done('character');
+
+    // "Not now" on the title holds for the visit.
+    const f = await (await device(browser, dist, puter(), { meta: career({ runs: 0, wins: 0, markers: 5 }) })).open();
+    await f.cardSays('5 markers are kept only in this browser.');
+    await f.tapName('Not now');
+    await f.die();
+    await f.page.waitForTimeout(500);
+    await f.noCard('said not now already');
+    await f.done('not now, then the end');
+
+    // "Not now" on the end screen.
+    const g = await (await device(browser, dist, puter(), { meta: career({ runs: 0, wins: 0, markers: 5 }) })).open();
+    await g.die();
+    await g.cardSays(/only in this browser/);
+    await g.tapName('Not now');
+    await g.noCard('not now on the end screen');
+    await g.page.evaluate(() => window.deadhand.goto('title'));
+    await g.button('Keep your progress safe').waitFor();
+    await g.noCard('and the title keeps to it');
+    await g.done('not now at the end');
+  },
+
+  async 'the other ways in'(browser, dist) {
+    const world = puter();
+    const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36';
+    const d = await (await device(browser, dist, world, { meta: career(), userAgent: phone ? android : undefined })).open();
+    await d.cardSays(/are kept only in this browser/);
+    const home = () => d.page.locator('.screen-title').getByRole('button', { name: 'Add to home screen' }).count();
+    ok(await home() === 0, 'one offer at a time: no home screen on the title beside the card');
+    await d.tapName('Not now');
+    ok(await home() === 0, 'nor for the rest of the visit');
+    await d.press('Settings');
+    if (phone) {
+      await d.press('Add to home screen');
+      await d.says('You can also keep a copy of your save online:');
+      await d.shot('install');
+      await d.page.keyboard.press('Escape');
+      await d.home();
+      await d.press('Settings');
+    }
+    await d.press('Move progress');
+    await d.says('To move without a code, sign in with');
+    await d.shot('move');
+    await d.press('Cloud save');
+    await d.says(/keeps a copy of your save in your own free Puter account/);
+    ok(!world.calls.length, 'nothing asked of Puter');
+    await d.done('the other ways in');
+    if (!phone) return;
+    const w2 = puter();
+    const e = await linked(browser, dist, w2, career());
+    await e.home();
+    await e.reload();
+    ok(await e.page.locator('.screen-title').getByRole('button', { name: 'Add to home screen' }).count() === 1, 'signed in there is nothing else to offer, so the home screen is back');
+    await e.done('signed in');
+  },
+
+  async 'first visit: keyboard'(browser, dist) {
+    for (const signed of [true, false]) {
+      const world = puter();
+      const d = await (await device(browser, dist, world)).open();
+      await d.ready('Sign in and play');
+      const key = (k) => d.page.keyboard.press(k);
+      let presses = 0;
+      if (!signed) {
+        await d.reach(key, /^Play on this device only$/, ['ArrowDown', 'ArrowUp']);
+        await d.shot('keyboard-device-only');
+      } else await d.reach(key, /Sign in and play/, ['ArrowUp', 'ArrowDown']);
+      await key('Enter'); presses++;
+      await d.onScreen('setup');
+      await d.page.waitForTimeout(700);
+      await d.reach(key, /Start run/, ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
+      await key('Enter'); presses++;
+      await d.onScreen('map');
+      await d.page.waitForTimeout(700);
+      await key('Enter'); presses++;
+      await d.onScreen('combat');
+      ok(presses === 3 && d.windows() === (signed ? 1 : 0), `three presses to the first fight (${presses})`);
+      await d.done(`keyboard ${signed}`);
+    }
+  },
+
+  async 'first visit: controller'(browser, dist) {
+    const world = puter();
+    // A browser opens no window for a controller, so signing in says so and Play takes its place.
+    for (const way of ['sign in', 'device only']) {
+      const d = await (await device(browser, dist, world, { pad: true, init: 'window.open = () => null;' })).open();
+      await d.ready('Sign in and play');
+      const pad = async (button) => {
+        await d.page.evaluate((b) => window.padButton(b, true), button);
+        await d.page.waitForTimeout(90);
+        await d.page.evaluate((b) => window.padButton(b, false), button);
+        await d.page.waitForTimeout(90);
+      };
+      const [A, UP, DOWN, LEFT, RIGHT] = [0, 12, 13, 14, 15];
+      if (way === 'sign in') {
+        await d.reach(pad, /Sign in and play/, [UP, DOWN]);
+        await pad(A);
+        await d.says('A controller cannot open the Puter window: click, tap or press a key for that. Play works now.');
+        ok(await d.has('Play') && /Play/.test(await d.focus()), `Play is in its place, with the ring: ${await d.focus()}`);
+        await d.shot('pad-new');
+      } else await d.reach(pad, /^Play on this device only$/, [DOWN, UP]);
+      await pad(A);
+      await d.onScreen('setup');
+      await d.page.waitForTimeout(700);
+      await d.reach(pad, /Start run/, [DOWN, RIGHT, UP, LEFT]);
+      await pad(A);
+      await d.onScreen('map');
+      await d.page.waitForTimeout(700);
+      await pad(A);
+      await d.onScreen('combat');
+      await d.done(`controller: ${way}`);
+    }
+  },
 };
 
 (async () => {
@@ -935,8 +1582,8 @@ const JOURNEYS = {
     shotNumber = 0;
     for (const [name, journey] of Object.entries(JOURNEYS)) {
       if (only && !name.includes(only)) continue;
-      // A key press is the point of this one, and a phone has no keys.
-      if (phone && name === 'keyboard and controller') continue;
+      // A key press is the point of these, and a phone has no keys.
+      if (phone && /keyboard|controller|slow part, under a finger/.test(name)) continue;
       const t = Date.now();
       try {
         await journey(browser, dist, bare);

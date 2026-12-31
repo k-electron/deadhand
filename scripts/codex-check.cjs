@@ -2,6 +2,7 @@
 // then goes through every topic by keyboard, pad and touch.
 // Usage: node scripts/codex-check.cjs [url] [spoilers|input|all] [one save or one way of pressing]. Uses ?debug=1.
 const { chromium } = require('playwright');
+const { noPuter } = require('./device-only.cjs');
 const { knowledge, saves } = require('./codex-saves.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
@@ -24,6 +25,7 @@ async function open(browser, save, { width, height, touch = false, pad = false }
   // A phone poses as the installed Android app, which is where the system's own back is caught.
   const userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36';
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce', ...(touch ? { userAgent } : {}) });
+  await noPuter(context);
   if (touch) {
     await context.addInitScript(() => {
       const real = window.matchMedia.bind(window);

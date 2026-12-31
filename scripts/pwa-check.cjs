@@ -1,6 +1,7 @@
 // The installed-app checks, against a finished build: node scripts/pwa-check.cjs [dist]
 // Installable, plays with the server gone, updates without mixing versions, moves progress, wakes sound by touch.
 const { chromium, devices } = require('playwright');
+const { noPuter } = require('./device-only.cjs');
 const fs = require('fs'), http = require('http'), path = require('path');
 const dist = path.resolve(process.argv[2] ?? 'dist');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/manifest+json' };
@@ -35,6 +36,7 @@ const text = (file) => fs.readFileSync(path.join(dist, file), 'utf8');
 async function offline(browser) {
   const site = await serve();
   const ctx = await browser.newContext(phone);
+  await noPuter(ctx);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -82,11 +84,13 @@ async function safety(browser) {
   const site = await serve();
   const save = JSON.parse(fs.readFileSync(path.join(__dirname, '../tests/fixtures/v2-save.json'), 'utf8'));
   const ctx = await browser.newContext(phone);
+  await noPuter(ctx);
   const a = await ctx.newPage();
   await a.goto(`${site.url}?debug`);
   await a.waitForFunction(() => window.deadhand);
   await a.evaluate(() => window.deadhand.startRun({ character: 'gunslinger', stake: 0, seed: 'OLD-TAB' }));
   const other = await browser.newContext({ ...phone, permissions: ['clipboard-read', 'clipboard-write'] });
+  await noPuter(other);
   const from = await other.newPage();
   await from.goto(site.url);
   await from.evaluate((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); }, save);
@@ -118,6 +122,7 @@ async function safety(browser) {
   ok(await seed() === 'OLD-TAB', 'undo asks first, and swaps back');
 
   const full = await browser.newContext(phone);
+  await noPuter(full);
   await full.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
   const c = await full.newPage();
   await c.goto(site.url);
@@ -132,6 +137,7 @@ async function safety(browser) {
 async function offSwitch(browser) {
   const site = await serve();
   const ctx = await browser.newContext(phone);
+  await noPuter(ctx);
   const page = await ctx.newPage();
   await page.goto(`${site.url}?debug`);
   await settled(page);
@@ -149,6 +155,7 @@ async function offSwitch(browser) {
 async function updates(browser) {
   const site = await serve();
   const ctx = await browser.newContext(phone);
+  await noPuter(ctx);
   const page = await ctx.newPage();
   const next = (n) => {
     site.swap['/index.html'] = text('index.html').replace('<title>Deadhand', `<title>Deadhand ${n}`);
@@ -188,6 +195,7 @@ async function updates(browser) {
 
   // A copy that cannot start at all has no title screen to offer an update from.
   const bad = await browser.newContext(phone);
+  await noPuter(bad);
   const stuck = await bad.newPage();
   site.swap['/index.html'] = text('index.html').replace('id="stage"', 'id="gone"').replace('<title>Deadhand', '<title>Deadhand broken');
   site.swap['/sw.js'] = text('sw.js').replace(/VERSION = '/, "VERSION = 'bad");
@@ -206,6 +214,7 @@ async function progress(browser) {
   const save = JSON.parse(fs.readFileSync(path.join(__dirname, '../tests/fixtures/v2-save.json'), 'utf8'));
   const open = async (setup) => {
     const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'], defaultBrowserType: undefined, deviceScaleFactor: 1, permissions: ['clipboard-read', 'clipboard-write'] });
+    await noPuter(ctx);
     if (setup) await ctx.addInitScript(([s]) => {
       if (localStorage.getItem('deadhand.meta')) return;
       for (const [k, v] of Object.entries(s)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
@@ -221,10 +230,15 @@ async function progress(browser) {
   };
   const totals = (page) => page.evaluate(() => { const m = window.deadhand.meta.value; return [m.runs, m.wins, m.markers, window.deadhand.hasSavedRun.value].join(); });
   const a = await open(save);
-  await a.page.getByRole('button', { name: 'Add to home screen' }).tap();
+  // While cloud save has the title's one offer, the home screen is reached the other way, through Settings.
+  const add = a.page.getByRole('button', { name: 'Add to home screen' });
+  const away = !(await add.count());
+  if (away) await a.page.getByRole('button', { name: 'Settings' }).tap();
+  await add.tap();
   ok(await a.page.getByText('does not follow by itself').isVisible(), 'iPhones get their own steps, and a warning about progress');
   if (process.env.SHOTS) await a.page.screenshot({ path: path.join(process.env.SHOTS, 'install-ios.png') });
   await a.page.getByRole('button', { name: 'Close' }).last().tap();
+  if (away) await a.page.getByRole('button', { name: 'Close' }).last().tap();
   await panel(a.page);
   await a.page.getByRole('button', { name: 'Copy my code' }).tap();
   await a.page.getByText('Copied.').waitFor();
@@ -249,6 +263,7 @@ async function progress(browser) {
 async function phoneManners(browser) {
   const site = await serve();
   const ctx = await browser.newContext(phone);
+  await noPuter(ctx);
   await ctx.addInitScript(() => {
     window.contexts = []; window.locks = 0; window.freed = 0;
     const Real = window.AudioContext;

@@ -3,6 +3,7 @@
 // through ?debug (and the player made unhittable); everything under test goes through real input events.
 // Usage: node scripts/touch-check.cjs [url] [nameFilter]
 const { chromium } = require('playwright');
+const { noPuter } = require('./device-only.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
 url.searchParams.set('debug', '1');
@@ -16,6 +17,7 @@ const LAPTOP = { viewport: { width: 1280, height: 720 }, insets: {}, laptop: tru
 
 async function phone(browser, { viewport, insets, laptop }) {
   const context = await browser.newContext({ viewport, hasTouch: true, isMobile: !laptop, deviceScaleFactor: 1 });
+  await noPuter(context);
   // A laptop's primary pointer is the fine one, whatever else it has.
   if (laptop) {
     await context.addInitScript(() => {

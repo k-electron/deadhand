@@ -4,6 +4,7 @@
 // node scripts/play.cjs [outDir] [url] [act-p|act-l|act-s] [seed] plays a whole first act by touch alone (act-s is a
 // 360x640 phone). The bot reads the world through ?debug to decide; every action is a finger on the glass.
 const { chromium } = require('playwright');
+const { deviceOnly, noPuter } = require('./device-only.cjs');
 
 const out = process.argv[2] || '.playtest/play';
 const url = new URL(process.argv[3] || 'http://localhost:5180/');
@@ -28,6 +29,7 @@ const fakePad = () => {
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch });
+  await noPuter(context);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -338,7 +340,7 @@ const fakePad = () => {
 
   await ready();
   await shot('00-title');
-  await choose(page.getByRole('button', { name: 'Play', exact: true }));
+  if (!await deviceOnly(page, (s) => choose(page.locator(s)))) await choose(page.getByRole('button', { name: 'Play', exact: true }));
   await page.waitForFunction(() => window.deadhand.screen.value.id === 'setup');
   if (seed) await page.locator('.seed input').fill(seed);
   await choose(page.getByRole('button', { name: 'Start run' }));

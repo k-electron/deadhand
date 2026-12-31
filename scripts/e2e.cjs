@@ -2,6 +2,7 @@
 // Usage: node scripts/e2e.cjs [url] [shotDir]. Works on the dev server and, via ?debug, on a build
 // (pnpm build && pnpm preview, then node scripts/e2e.cjs http://localhost:4173/).
 const { chromium } = require('playwright');
+const { deviceOnly, noPuter } = require('./device-only.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
 url.searchParams.set('debug', '1');
@@ -19,6 +20,7 @@ function assert(ok, what) {
   // Half resolution: software GL is by far the slowest part of a headless run.
   const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 0.5 });
   page.setDefaultTimeout(8000);
+  await noPuter(page.context());
   // Once the renderer has been seen to work, skip the GPU work so a whole run takes seconds. All game and
   // scene code still runs; only the draw calls are dropped.
   await page.addInitScript(() => {
@@ -92,7 +94,7 @@ function assert(ok, what) {
 
   await page.goto(url.href);
   await ready();
-  await button('Play').click();
+  if (!await deviceOnly(page)) await button('Play').click();
   await expectScreen('setup');
   await page.getByRole('textbox').fill('E2E-7');
   await button('Start run').click();

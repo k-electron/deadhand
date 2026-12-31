@@ -2,6 +2,7 @@
 // Usage: node scripts/explainer.cjs [url] [shotDir] [only]. Needs ?debug (added here), so a build works too.
 // `only` is one of: tablet, phone, desktop, phone-screens, desktop-screens, screens.
 const { chromium } = require('playwright');
+const { noPuter } = require('./device-only.cjs');
 
 const url = new URL(process.argv[2] || 'http://localhost:5180/');
 url.searchParams.set('debug', '1');
@@ -31,6 +32,7 @@ const SHOP = {
 
 async function open(browser, viewport, touch, meta) {
   const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
+  await noPuter(context);
   // A pad nobody has touched until the script presses something on it.
   await context.addInitScript(() => {
     const pad = {

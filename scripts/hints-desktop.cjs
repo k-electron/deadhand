@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { deviceOnly, noPuter } = require('./device-only.cjs');
 
 const [, , before, after, out, only] = process.argv;
 fs.mkdirSync(out, { recursive: true });
@@ -18,6 +19,7 @@ const WHO = {
 
 async function route(browser, base, saved, name) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' });
+  await noPuter(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -127,7 +129,7 @@ async function route(browser, base, saved, name) {
 
   await run(500);
   await stop('1-title');
-  await click('.menu .btn.big');
+  if (!await deviceOnly(page, click)) await click('.menu .btn.big');
   await page.locator('input[type=text]').fill('DESK-1');
   await click('.btn.primary.big, .btn.primary');
   await page.mouse.move(2, 2);
