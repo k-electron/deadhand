@@ -40,7 +40,7 @@ Games
   Nothing is sent to Puter unless the player presses a button that signs in. Without signing in, progress stays in the
   browser, and the game asks again: a card on the first screen each time it loads, and one under the result of a first
   run, a first win or a new character. Signed in, the browser keeps the sign-in token, the game reads the account's name
-  to show it, and one copy of the save is kept in the player's own Puter key-value store. An iPhone or iPad home-screen
-  app is not asked to sign in. Opened from Puter, where the player is signed in already, none of this is asked: cloud
-  save is on by itself, and Settings turns it off or deletes the copy.
+  to show it, and one copy of the save is kept in the player's own Puter key-value store. Opened from Puter, where the
+  player is signed in already, none of this is asked: cloud save is on by itself, and Settings turns it off or deletes
+  the copy.
 - **Third-party code:** the notices of the libraries used are in `licenses.txt`, served with the game.

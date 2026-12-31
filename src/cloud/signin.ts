@@ -13,10 +13,8 @@
 // `await` first, Safari and iOS take the window for one nobody asked for. Nothing has to be loaded at the tap, so a
 // screen only has to have this module in hand before it shows the button as ready.
 //
+// Seen on real devices: it works in a desktop browser and from an iPhone home-screen app.
 // Not settled by the source, only by real devices:
-//   An iPhone home-screen app. The answer needs the sign-in window to have this page as its `opener`, and iOS is known
-//   to open other sites apart from a home-screen app. If it does, nothing comes back: the player sees the window close
-//   (`closed`) or nothing at all (`timed-out`), and the screen should offer the code from "Move your save".
 //   Google sign-in leaves puter.com and returns. Puter's source carries the opener's address through that trip; whether
 //   every browser keeps the opener itself is for a real sign-in to show.
 

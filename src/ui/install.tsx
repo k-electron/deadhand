@@ -57,7 +57,7 @@ export function InstallModal() {
             : <p>You will find Move progress on the title screen, under Settings.</p>}
         </>
       )}
-      {import.meta.env.VITE_PUTER_APP && progress && (how === 'prompt' || how === 'menu') && (
+      {import.meta.env.VITE_PUTER_APP && progress && how !== 'installed' && (
         <CloudPointer>You can also keep a copy of your save online:</CloudPointer>
       )}
       {offlineReady.value && <p class="quiet-note">Ready to play offline.</p>}

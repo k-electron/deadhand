@@ -38,8 +38,8 @@ describe('where a player stands', () => {
     expect(anything(none, true)).toBe(true);
   });
 
-  it('does not yet ask an iPhone home-screen app to sign in', () => {
-    expect(ON_IOS_APP).toBe(false);
+  it('asks an iPhone home-screen app to sign in, as everyone else', () => {
+    expect(ON_IOS_APP).toBe(true);
   });
 });
 

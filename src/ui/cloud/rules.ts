@@ -3,11 +3,11 @@
 import { contractById } from '../../run/contracts';
 
 /**
- * Whether an iPhone or iPad home-screen app is asked to sign in. Nobody has seen Puter's window answer there yet (see
- * cloud/signin.ts). While false it keeps the usual Play, no card shows, and the quiet button leads to the sheet, which
- * explains.
+ * Whether an iPhone or iPad home-screen app is asked to sign in, as everyone else is. It is: signing in from the home
+ * screen has been seen to work on a real iPhone. If false, such an app keeps the usual Play, no card shows, and the quiet
+ * button leads to the sheet.
  */
-export const ON_IOS_APP = false;
+export const ON_IOS_APP = true;
 
 export interface Here {
   /** False when the browser keeps nothing. */

@@ -176,9 +176,8 @@ who is asked what and the words, `invite.tsx` draws it.
   their own title), a question has to be answered, or the answer took more than eight seconds.
 - A sign-in that ends in a copy shows a short note: saved, and how to pick it up elsewhere.
 - One offer at a time: while cloud save has something to offer, the title does not also offer "Add to home screen" (it
-  stays in Settings). "Move progress" and, off iOS, "Add to home screen" carry a line pointing to cloud save.
-- `ON_IOS_APP` (in `rules.ts`) is false: an iPhone or iPad home-screen app is not asked, since nobody has seen Puter's
-  window answer there. It keeps the usual Play, and the quiet button opens the sheet, which says so.
+  stays in Settings). "Move progress" and "Add to home screen" carry a line pointing to cloud save.
+- `ON_IOS_APP` (in `rules.ts`) is true: an iPhone or iPad home-screen app is asked as everyone else is.
 
 ## The screens (`src/ui/cloud/`)
 - The first load carries `gate.tsx` and what asks the player (`invite.tsx`, `rules.ts`, `visit.ts`), so that nothing
@@ -213,9 +212,10 @@ who is asked what and the words, `invite.tsx` draws it.
 - `remove()` does not say why it kept the copy; the screens read the lease and the account to tell (`live.ts`).
 
 ## Where it runs
-- The website and the home-screen app: a tap signs in through Puter's window. Whether iOS lets a home-screen app finish
-  that is unproven; when it does not come back, say so and offer "Move progress". Until it is proven the home-screen app
-  is not asked to sign in (`ON_IOS_APP`).
+- The website and the home-screen app: a tap signs in through Puter's window. In an iPhone or iPad home-screen app, whose
+  save is apart from Safari's, a sign-in that fails or times out also offers "Move progress".
+- Seen to work on real devices: signing in and saving in a desktop browser, signing in from an iPhone home-screen app, and
+  opening the game from Puter's Apps list. An iPad home-screen app and Google sign-in have not been tried.
 - puter.com: the app loads the same address, so it is the same app and the same data. The launch address carries the
   player's token: it is taken out of the address bar at once and never logged or stored by us beyond the token it signs in with.
 - Never change the app's address once saves exist: Puter keeps data by address, and changing it can remove data.

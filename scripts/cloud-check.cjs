@@ -926,30 +926,61 @@ const JOURNEYS = {
   },
 
   async 'iPhone home screen app'(browser, dist) {
-    const world = puter();
     const app = { standalone: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' };
-    // Whether Puter's window can answer there is unknown, so nobody there is asked to sign in: the quiet button alone.
+    const doubt = /may not be able to answer/;
+    // Signing in from the home screen is known to work, so someone there is asked as everyone else is.
+    const world = puter();
     const fresh = await (await device(browser, dist, world, app)).open();
-    await fresh.button('Keep your progress safe').waitFor();
-    ok(await fresh.has('Play') && !(await fresh.has('Sign in and play')) && !(await fresh.has('Play on this device only')), 'the usual Play');
+    await fresh.ready('Sign in and play');
+    ok(await fresh.has('Play on this device only') && !(await fresh.has('Play')), 'someone new is asked to sign in');
     await fresh.shot('iphone-new');
-    await fresh.die();
-    await fresh.page.waitForTimeout(500);
-    await fresh.noCard('iPhone app, end of a first run');
+    await fresh.tapName('Sign in and play');
+    await fresh.onScreen('setup');
+    await fresh.moment(/Your progress is in the cloud/);
     await fresh.done('iphone, new');
-    const d = await (await device(browser, dist, world, { meta: career(), ...app })).open();
-    await d.button('Keep your progress safe').waitFor();
-    await d.noCard('iPhone app, a save here');
-    await d.press('Keep your progress safe');
-    await d.says(/In the app on your home screen, Puter's window may not be able to answer. If it does not, Move progress works without signing in/);
+
+    const w2 = puter();
+    const d = await (await device(browser, dist, w2, { meta: career(), ...app })).open();
+    await d.cardSays('57 runs, 9 wins and 4321 markers are kept only in this browser.');
+    await d.ready('Move to the cloud');
+    await d.shot('iphone-card');
+    // A window the player closes is a change of mind, not a failure.
+    await d.sheet();
+    ok(!doubt.test(await d.text()), 'no doubt is cast on the window');
     await d.shot('iphone-sheet');
-    world.popup = 'close';
+    w2.popup = 'close';
     await d.press('Sign in with Puter');
-    await d.says(/In the app on your home screen, Puter's window may not be able to answer. Move progress works without signing in/);
-    await d.shot('iphone-closed');
+    await d.says(/window closed before sign-in finished/);
+    ok(!/Move progress works/.test(await d.text()) && !doubt.test(await d.text()), 'nothing about another way after a closed window');
+    // One that fails or runs out of time is offered the code instead.
+    await d.page.clock.install();
+    w2.popup = 'hang';
+    const opening = d.ctx.waitForEvent('page');
+    await d.press('Sign in with Puter');
+    await opening;
+    await d.page.clock.fastForward('05:01');
+    await d.says(/Sign-in took too long, so it was stopped/);
+    await d.says('Move progress works without signing in.');
+    ok(!doubt.test(await d.text()), 'and no more than that');
+    await d.shot('iphone-timed-out');
+    await d.page.clock.resume();
     await d.press('Move progress');
     await d.says(/Copy my code/);
-    await d.done('iphone');
+    await d.home();
+    w2.popup = 'ok';
+    await d.reload();
+    await d.ready('Move to the cloud');
+    await d.tapName('Move to the cloud');
+    await d.moment(/Your progress is in the cloud/);
+    await d.signSays('Cloud save: saved');
+    ok(held(w2).meta.runs === 57, 'the career is in the account');
+    await d.done('iphone, a save here');
+
+    const e = await (await device(browser, dist, puter(), { meta: career({ runs: 0, wins: 0, markers: 5 }), ...app })).open();
+    await e.die();
+    await e.cardSays(/only in this browser/);
+    await e.shot('iphone-end');
+    await e.done('iphone, the end of a first run');
   },
 
   async 'keyboard and controller'(browser, dist) {

@@ -23,7 +23,7 @@ const ARRIVE_MS = 8000;
 export const homeScreenApple = (): boolean =>
   isIos() && ((navigator as { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone)').matches);
 
-/** An iPhone home-screen app, while it is not asked to sign in. */
+/** An iPhone home-screen app, should it ever not be asked to sign in (see `ON_IOS_APP`). */
 const unasked = (): boolean => !ON_IOS_APP && homeScreenApple();
 /** Counted up when the connection comes or goes, so that whatever asked about it is drawn again. */
 const network = signal(0);

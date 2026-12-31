@@ -25,8 +25,11 @@ function Kept() {
   );
 }
 
-/** The window could not answer here, and Move progress does the job without it. */
-const another = (): boolean => (tried.value === 'closed' || tried.value === 'timed-out') && homeScreenApple();
+/**
+ * Sign-in failed in a home-screen app, whose save is its own: Move progress brings one over without it. A window the
+ * player closed is not a failure.
+ */
+const another = (): boolean => !!tried.value && tried.value !== 'closed' && tried.value !== 'pad' && homeScreenApple();
 
 function Tried() {
   const { open } = useUi();
@@ -37,7 +40,7 @@ function Tried() {
       <p class="cloud-warn" role="alert">{TRIED[how]}</p>
       {another() && (
         <>
-          <p>In the app on your home screen, Puter's window may not be able to answer. Move progress works without signing in.</p>
+          <p>Move progress works without signing in.</p>
           <Button kind="primary" onClick={() => open({ id: 'transfer' })}>Move progress</Button>
         </>
       )}
@@ -70,9 +73,6 @@ function Off({ token }: { token: boolean }) {
           <p>Optional. Cloud save keeps a copy of your save in your own free Puter account, so you can go on with it on another device.</p>
           <p>Puter is a separate company. Signing in means using their account, under their terms.</p>
         </>
-      )}
-      {!again && !token && homeScreenApple() && (
-        <p>In the app on your home screen, Puter's window may not be able to answer. If it does not, Move progress works without signing in.</p>
       )}
       {gone === 'done' && <p class="cloud-warn" role="status">The cloud copy is deleted and cloud save is off. Your save is still on this device.</p>}
       <Kept />
