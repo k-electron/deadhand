@@ -444,12 +444,10 @@ export class Lesson {
     e.hp = e.maxHp = DIE_HEALTH;
   }
 
-  /** Where to stand something `drop` below the player; where the table ends first, level with them instead. */
-  private under(drop: number): boolean {
-    return this.world.player.y + drop <= this.world.arena.h - 40;
-  }
-
-  /** The side of the player with the more table. */
+  /**
+   * The side of the player with the more table. What the lesson stands there is level with them: the words are over
+   * the player or under them, so on the shortest phone too neither they nor it is hidden.
+   */
   private open(): 1 | -1 {
     return this.world.player.x > this.world.arena.w / 2 ? -1 : 1;
   }
@@ -458,10 +456,9 @@ export class Lesson {
     const w = this.world;
     const p = w.player;
     this.centre = { x: p.x, y: p.y };
-    const low = this.under(120);
-    // Level with them, one to each side, or both on the open side of a wall.
-    const level = p.x > 210 && p.x < w.arena.w - 210 ? [-170, 170] : [110 * this.open(), 200 * this.open()];
-    return (low ? [-95, 95] : level).map((x) => inside(w, { x: p.x + x, y: p.y + (low ? 120 : 0) }));
+    // One to each side, or both on the open side of a wall.
+    const off = p.x > 210 && p.x < w.arena.w - 210 ? [-170, 170] : [110 * this.open(), 200 * this.open()];
+    return off.map((x) => inside(w, { x: p.x + x, y: p.y }));
   }
 
   private pairUp(): void {
@@ -472,7 +469,7 @@ export class Lesson {
   private toughSpot(): Vec {
     const p = this.world.player;
     this.centre = { x: p.x, y: p.y };
-    return inside(this.world, this.under(140) ? { x: p.x, y: p.y + 140 } : { x: p.x + this.open() * 165, y: p.y });
+    return inside(this.world, { x: p.x + this.open() * 165, y: p.y });
   }
 
   private toughOne(): void {
@@ -555,8 +552,7 @@ export class Lesson {
   // ---------- Who is standing where ----------
 
   /**
-   * The die keeps to where it can be seen: below the player, or beside them by the bottom wall, never up under the
-   * words. It stands still once there.
+   * The die keeps to where it can be seen: beside the player, never up under the words. It stands still once there.
    */
   private approach(dt: number): void {
     const w = this.world;
@@ -566,7 +562,7 @@ export class Lesson {
     const away = dist(die.at, p);
     this.returning ||= away > FAR || away < CLOSE || die.at.y < p.y - ABOVE;
     if (!this.returning) return;
-    const to = this.under(NEAR) ? { x: p.x, y: p.y + NEAR } : { x: p.x + this.open() * NEAR, y: p.y };
+    const to = { x: p.x + this.open() * NEAR, y: p.y };
     const d = dist(die.at, to);
     const k = d > 0 ? Math.min(1, (NEAR_SPEED * dt) / d) : 0;
     this.returning = k < 1;

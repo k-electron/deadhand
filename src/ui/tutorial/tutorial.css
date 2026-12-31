@@ -82,7 +82,9 @@
 
 /* What the lesson has not brought in yet keeps its place and is not there: unseen, unpressable and unread. Sorting is
    never taught and gold never shows, so those two stay away. */
-.deadhand .hud.practice :is(.sidearm-hud, .dashes, .vice-strip, .hand, .draw-pile, .preview-slot, .act, .sort, .discard-counter, .gold-counter, .blood) { visibility: hidden; opacity: 0; }
+.deadhand .hud.practice :is(.sidearm-hud, .dashes, .vice-strip, .hand, .draw-pile, .preview-slot, .act, .sort, .discard-counter, .blood) { visibility: hidden; opacity: 0; }
+/* Gold's place is not kept: in a narrow window it would push Pause off the edge. */
+.deadhand .hud.practice .gold-counter { display: none; }
 .deadhand .hud.practice.has-sidearm .sidearm-hud,
 .deadhand .hud.practice.has-dash :is(.dashes, .act.dash),
 .deadhand .hud.practice.has-vices .vice-strip,

@@ -902,7 +902,7 @@ describe('what a first playtest found', () => {
     expect(lessonWords('gun-near', context('keys', true))).toMatch(/touching.*heart/i);
   });
 
-  it('puts what stands on the table level with the player or below, wherever there is room', () => {
+  it('puts what stands on the table level with the player, clear of the words', () => {
     // Where the panel stands is above; room below ends at the table's edge.
     for (const [x, y] of [[640, 400], [13, 400], [1267, 400], [640, 13], [13, 13], [640, 500], [640, 787], [1267, 787]] as const) {
       for (const to of ['gun', 'pair', 'vice', 'flush'] as const) {
