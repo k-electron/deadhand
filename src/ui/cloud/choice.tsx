@@ -2,9 +2,10 @@
 // Nothing is chosen for them, and "Decide later" is where the ring starts.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { factsHere, factsIn, type Facts } from '../../cloud/peek';
-import type { Summary } from '../../cloud/side';
+import { little, sideOf, type Summary } from '../../cloud/side';
 import type { Choice, Question } from '../../cloud/sync';
 import { characterById } from '../../run/characters';
+import { BEFORE, gather } from '../../run/transfer';
 import { useUi } from '../context';
 import { Button, Modal } from '../widgets';
 import { declined, live } from './live';
@@ -14,28 +15,34 @@ import { shortName, when, wordsFor } from './words';
 interface Pick { choice: Choice; label: string; then: string }
 interface Page { title: string; lead: string; also?: string; here?: Pick; cloud?: Pick; none?: string }
 
-/** Only until then: the engine keeps one copy, from before the last time progress was loaded here. */
-const UNDO = 'Until new progress is next loaded here, Move progress can bring it back ("Undo the last move").';
+/** The engine keeps one copy: of what the last choice or move replaced. */
+const UNDO = 'Move progress can bring it back ("Undo the last move") until a later choice or move takes its place.';
 
-function page(q: Question): Page {
+/** `keeps`: whether what is here would be kept. One with next to nothing in it does not push out an earlier copy. */
+function page(q: Question, keeps: boolean): Page {
   const now = shortName(q.now ?? '') || 'another account';
   const was = shortName(q.was ?? '') || 'another account';
+  const aside = (what: string): string =>
+    keeps ? `${what} is set aside. ${UNDO}` : 'This device has no finished run or purchase yet, so no copy of it is kept.';
   switch (q.kind) {
     case 'first': return {
       title: 'Which save do you want?',
       lead: 'This device and your Puter account hold different progress. Nothing changes until you choose.',
       also: 'Characters, unlocks and things you have read about are kept from both. Markers, purchases, runs and wins come from the save you keep.',
       here: { choice: 'here', label: "Keep this device's save", then: `The cloud save is set aside on this device. ${UNDO}` },
-      cloud: { choice: 'cloud', label: 'Keep the cloud save', then: `This device's save is set aside. ${UNDO}` },
+      cloud: { choice: 'cloud', label: 'Keep the cloud save', then: aside("This device's save") },
     };
     case 'runs': return {
       title: 'Which run do you finish?',
       lead: 'This device and the cloud have different runs in progress, and only one can go on. Nothing changes until you choose.',
       also: 'Everything else from both is put together.',
-      here: { choice: 'here', label: 'Finish this run', then: 'The cloud run ends as if you had walked away from it, and pays what it earned.' },
+      here: {
+        choice: 'here', label: 'Finish this run',
+        then: `The cloud run ends as if you had walked away from it, and pays what it earned. The cloud save as it is now is set aside on this device. ${UNDO}`,
+      },
       cloud: {
         choice: 'cloud', label: 'Finish the cloud run',
-        then: `This device's run ends as if you had walked away from it, and pays what it earned. ${UNDO.replace('bring it back', 'bring this device back as it is now')}`,
+        then: `This device's run ends as if you had walked away from it, and pays what it earned. ${aside("This device's save as it is now")}`,
       },
     };
     case 'account': return {
@@ -45,7 +52,7 @@ function page(q: Question): Page {
         choice: 'bring', label: 'Copy this save to that account',
         then: q.cloud ? 'The save already in that account is replaced, and the game cannot bring it back.' : 'That account has no save yet, so nothing is replaced.',
       },
-      ...(q.choices.includes('theirs') ? { cloud: { choice: 'theirs' as const, label: "Use that account's save", then: `This device's save is set aside. ${UNDO}` } } : { none: 'No save yet.' }),
+      ...(q.choices.includes('theirs') ? { cloud: { choice: 'theirs' as const, label: "Use that account's save", then: aside("This device's save") } } : { none: 'No save yet.' }),
     };
     case 'moved': return {
       title: 'Which save stays?',
@@ -54,7 +61,7 @@ function page(q: Question): Page {
         choice: 'replace', label: 'Keep the save that is here',
         then: q.cloud ? 'The cloud copy is replaced with it, and the game cannot bring the old copy back.' : 'A new cloud copy is made from it.',
       },
-      ...(q.choices.includes('cloud') ? { cloud: { choice: 'cloud' as const, label: 'Go back to the cloud save', then: `The save that is here now is set aside. ${UNDO}` } } : { none: 'Nothing there.' }),
+      ...(q.choices.includes('cloud') ? { cloud: { choice: 'cloud' as const, label: 'Go back to the cloud save', then: aside('The save that is here now') } } : { none: 'Nothing there.' }),
     };
     case 'gone': return {
       title: 'The cloud copy is gone',
@@ -148,7 +155,8 @@ export function ChoiceModal() {
     );
   }
 
-  const p = page(q);
+  const keeps = !little(sideOf(gather(live!.storage), 0)) || live!.storage.getItem(BEFORE) === null;
+  const p = page(q, keeps);
   const also = [p.also, 'Turning cloud save off changes neither save.'].filter(Boolean).join(' ');
   const here = factsHere(live!.storage);
   return (

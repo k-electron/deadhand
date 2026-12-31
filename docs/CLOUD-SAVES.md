@@ -180,6 +180,7 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
 - `deadhand.sync` holds up to four copies of the career.
 - The store must time its own calls out: the engine waits as long as it does.
 - A page that closes as a round starts would leave its tab lease behind for a minute; the screens drop it (`live.ts`).
+- `remove()` does not say why it kept the copy; the screens read the lease and the account to tell (`live.ts`).
 
 ## Where it runs
 - The website and the home-screen app: a tap signs in through Puter's window. Whether iOS lets a home-screen app finish

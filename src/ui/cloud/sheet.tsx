@@ -21,6 +21,21 @@ const TRIED = {
   unavailable: 'Sign-in cannot start here. Check that you are online and your browser is up to date.',
 };
 
+/** Why a deletion that was asked for did not happen. */
+function Kept() {
+  const why = removal.value;
+  if (why !== 'tab' && why !== 'account' && why !== 'failed') return null;
+  const name = shortName(stored().name);
+  return (
+    <p class="cloud-warn" role="alert">
+      {why === 'tab' ? 'Another tab of the game is using cloud save, so nothing was deleted. Try again in a minute.'
+        : why === 'account'
+          ? <>Nothing was deleted. This copy is in another Puter account than the one you are signed in to. To delete it, sign out, then sign in{name ? <> as <bdi>{name}</bdi></> : ' to that one'}.</>
+          : 'The cloud copy was not deleted. Try again later.'}
+    </p>
+  );
+}
+
 /** The window could not answer here, and Move progress does the job without it. */
 const another = (): boolean => (tried.value === 'closed' || tried.value === 'timed-out') && homeScreenApple();
 
@@ -68,7 +83,7 @@ function Off({ token }: { token: boolean }) {
         </>
       )}
       {gone === 'done' && <p class="cloud-warn" role="status">The cloud copy is deleted and cloud save is off. Your save is still on this device.</p>}
-      {gone === 'failed' && <p class="cloud-warn" role="alert">The cloud copy could not be deleted just now. Try again later.</p>}
+      <Kept />
       <Tried />
       <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn() : pressSignIn}>
         {token ? 'Turn on cloud save' : 'Sign in with Puter'}
@@ -107,7 +122,7 @@ function On({ token }: { token: boolean }) {
           You are a guest at Puter. This cloud copy is lost when your guest visit ends. To keep it, finish making a full account at puter.com.
         </p>
       )}
-      {removal.value === 'failed' && <p class="cloud-warn" role="alert">The cloud copy could not be deleted just now. Try again later.</p>}
+      <Kept />
       <Tried />
       {status.state === 'ask' && (
         <Button kind="primary" autofocus onClick={() => open({ id: 'choice' })}>Choose which save to keep</Button>

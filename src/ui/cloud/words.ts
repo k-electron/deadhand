@@ -22,9 +22,9 @@ const WAITING: Record<Waiting, Words> = {
   refused: bad('Not copied yet', 'Puter would not take the save just now. It is safe on this device, and the game tries again later.'),
   damaged: bad('Not copied yet', 'Puter sent back something the game could not read, so nothing was copied. The game tries again later.'),
   'wrong-app': WRONG_APP,
-  play: busy('Waiting for the title screen', 'Progress from another device is waiting. It comes in when you are on the title screen.'),
+  play: busy('New progress is waiting', 'Progress from another device is waiting. It comes in on the title screen, once no other tab has a run open.'),
   later: busy('Copying shortly', 'Your newest progress is on this device and will be copied to the cloud shortly.'),
-  tab: busy('Busy in another tab', 'Another tab of the game is using cloud save just now. Press Sync now in a minute.'),
+  tab: busy('Busy in another tab', 'Another tab of the game is using cloud save just now. This one tries again shortly.'),
   checking: busy('Checking the cloud copy', 'The cloud copy seems to be missing. The game looks again in a minute before doing anything.'),
 };
 

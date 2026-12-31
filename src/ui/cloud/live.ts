@@ -37,18 +37,29 @@ async function asked(what: () => Promise<void>): Promise<void> {
   if (left === at) wanted.value = true;
   bump();
 }
-export const removal = signal<'' | 'busy' | 'done' | 'failed'>('');
+/** `tab` and `account`: why nothing was deleted, where that can be told. */
+export const removal = signal<'' | 'busy' | 'done' | 'tab' | 'account' | 'failed'>('');
 /** For what signals do not otherwise see, such as whether there is a token. */
 export const changed = signal(0);
 const bump = (): void => { changed.value++; };
 
 let launchSeen = false;
+/** The engine's name for this tab. */
+let tab = '';
+
+/** Who holds the lease that lets one tab sync at a time. */
+function lease(storage: Storage): { tab?: string; until?: number } | null {
+  try {
+    return JSON.parse(storage.getItem(LEASE_KEY) ?? 'null') as { tab?: string; until?: number } | null;
+  } catch {
+    return null;
+  }
+}
 
 export function begin(held: { game: CloudGame; storage: Storage; lasts: boolean; launch: Launch }): void {
   const { game, storage, lasts, launch } = held;
   if (!live) {
     const store = watched(puterStore());
-    let tab = '';
     // The engine's first fresh id is its name for this tab, in the lease that lets one tab sync at a time.
     const random = (): string => {
       const id = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -57,16 +68,18 @@ export function begin(held: { game: CloudGame; storage: Storage; lasts: boolean;
     };
     // A browser that keeps nothing has no save to copy: the engine is made and left off.
     const sync = connect(game, { storage, store, random });
-    // A page closed or reloaded in the middle of a round (hiding it starts one) would leave its lease behind, and the
-    // next page would be "another tab" for a minute. A page that only went out of sight takes it again as it goes on.
-    // Added after `connect`, so that these run once that round has taken it.
+    // A page closed or reloaded in the middle of a round (leaving starts one) would leave its lease behind, and the
+    // next page would be "another tab" for a minute. Only a page on its way out lets go: one merely out of sight
+    // goes on with its round. Added after `connect`, so that these run once that round has taken the lease.
+    let leaving = false;
     const letGo = (): void => {
       try {
-        if ((JSON.parse(storage.getItem(LEASE_KEY) ?? 'null') as { tab?: string } | null)?.tab === tab) storage.removeItem(LEASE_KEY);
+        if (lease(storage)?.tab === tab) storage.removeItem(LEASE_KEY);
       } catch { /* it runs out by itself */ }
     };
-    window.addEventListener('pagehide', letGo);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) queueMicrotask(letGo); });
+    window.addEventListener('pagehide', () => { leaving = true; letGo(); });
+    window.addEventListener('pageshow', () => { leaving = false; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && leaving) queueMicrotask(letGo); });
     live = { game, storage, lasts, sync, store };
   }
   if (launch.state === 'refused') refused.value = launch.reason;
@@ -90,12 +103,14 @@ function choose(off: boolean): void {
 }
 
 /** What the engine keeps about the link, as far as the screens need it. */
-export function stored(): { on: boolean; linked: boolean; name: string } {
+export function stored(): { on: boolean; linked: boolean; account: string; name: string } {
   try {
-    const v = JSON.parse(live!.storage.getItem('deadhand.sync') ?? 'null') as { on?: unknown; career?: unknown; name?: unknown } | null;
-    return { on: !!v?.on, linked: !!v?.career, name: typeof v?.name === 'string' ? v.name : '' };
+    const v = JSON.parse(live!.storage.getItem('deadhand.sync') ?? 'null') as
+      { on?: unknown; career?: unknown; account?: unknown; name?: unknown } | null;
+    const text = (x: unknown): string => (typeof x === 'string' ? x : '');
+    return { on: !!v?.on, linked: !!v?.career, account: text(v?.account), name: text(v?.name) };
   } catch {
-    return { on: false, linked: false, name: '' };
+    return { on: false, linked: false, account: '', name: '' };
   }
 }
 
@@ -146,8 +161,19 @@ export async function deleteCopy(): Promise<void> {
   removal.value = 'busy';
   const gone = await live.sync.remove();
   if (gone) choose(true);
-  removal.value = gone ? 'done' : 'failed';
+  removal.value = gone ? 'done' : await whyKept();
   bump();
+}
+
+/** The engine only says that it did not delete. */
+async function whyKept(): Promise<'tab' | 'account' | 'failed'> {
+  const held = lease(live!.storage);
+  if (held && held.tab !== tab && Number(held.until) > Date.now()) return 'tab';
+  try {
+    const { account } = stored();
+    if (account && (await live!.store.who()).id !== account) return 'account';
+  } catch { /* cannot be told */ }
+  return 'failed';
 }
 
 /** An answer of "turn it off" to a question counts like the button. */

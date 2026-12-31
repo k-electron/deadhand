@@ -515,7 +515,8 @@ const JOURNEYS = {
       await b.signSays(/Cloud save: (saved|copying shortly)/);
       ok(held(world).run.character === want, 'the account holds the run chosen');
       ok((await b.meta()).runs === 58, `the other run is booked once (${(await b.meta()).runs})`);
-      if (choice === 'cloud') ok(JSON.parse(await b.stored('deadhand.before-move'))['deadhand.run']?.includes('BBBB'), 'this device as it was can be brought back, as the screen said');
+      const aside = JSON.parse(await b.stored('deadhand.before-move'))['deadhand.run'];
+      ok(aside?.includes(choice === 'cloud' ? 'BBBB' : 'AAAA'), `the side not chosen is set aside, as the screen said (${choice})`);
       await a.done('runs a');
       await b.done('runs b');
     }
@@ -539,6 +540,17 @@ const JOURNEYS = {
       ok(await d.page.locator('.modal img').count() === 0, "an account's name is shown as text");
       if (hasSave) await d.says(/12 runs/); else await d.says('No save yet.');
       await d.shot(hasSave ? 'question-account' : 'question-account-empty');
+      if (String(button).includes('Use')) {
+        // The copy that is linked is in the other account: nothing is deleted, and the reason is said.
+        await d.press('Decide later');
+        const mine = world.accounts.ann.store.save;
+        await d.press('Delete the cloud copy');
+        await d.press('Delete the cloud copy');
+        await d.says(/Nothing was deleted. This copy is in another Puter account than the one you are signed in to. To delete it, sign out, then sign in as ann\./);
+        await d.shot('delete-other-account');
+        ok(world.accounts.ann.store.save === mine && world.accounts.bob.store.save === theirs, 'nothing was deleted');
+        await d.press('Choose which save to keep');
+      }
       await d.press(button);
       await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
       await d.says('Saved to the cloud just now.');
@@ -551,6 +563,23 @@ const JOURNEYS = {
       ok(held(world).meta.runs === 57, 'the first account is left alone');
       await d.done('another account');
     }
+  },
+
+  async 'a save with nothing in it, another account'(browser, dist) {
+    const world = puter();
+    const other = await linked(browser, dist, world, career({ runs: 12, markers: 5 }), 'bob');
+    await other.done('bob');
+    const d = await linked(browser, dist, world, career({ runs: 0, wins: 0, markers: 0, history: [] }));
+    await d.press('Sign out');
+    // With an earlier copy set aside, the engine does not let an empty save push it out.
+    await d.page.evaluate(() => localStorage.setItem('deadhand.before-move', JSON.stringify({ 'deadhand.meta': '{"version":3,"runs":9}' })));
+    await d.signIn('bob');
+    await d.says('A different Puter account');
+    await d.says(/This device has no finished run or purchase yet, so no copy of it is kept/);
+    await d.press(/^Use that account/);
+    await d.page.waitForFunction(() => JSON.parse(localStorage.getItem('deadhand.meta')).runs === 12);
+    ok((await d.before()).runs === 9, 'and the earlier copy is still the one set aside');
+    await d.done('nothing to keep');
   },
 
   async 'offline, allowance, expired, email, newer'(browser, dist) {
@@ -713,9 +742,16 @@ const JOURNEYS = {
     world.offline = true;
     await d.press('Delete the cloud copy');
     await d.press('Delete the cloud copy');
-    await d.says(/The cloud copy could not be deleted just now/);
+    await d.says(/The cloud copy was not deleted. Try again later/);
     ok(!!world.accounts.ann.store.save && (await d.state()).on === true, 'nothing changed');
     world.offline = false;
+    // Another tab in the middle of a round: it would write the copy back.
+    await d.page.evaluate(() => localStorage.setItem('deadhand.sync.lease', JSON.stringify({ tab: 'another', until: Date.now() + 50_000 })));
+    await d.press('Delete the cloud copy');
+    await d.press('Delete the cloud copy');
+    await d.says(/Another tab of the game is using cloud save, so nothing was deleted/);
+    ok(!!world.accounts.ann.store.save, 'nothing was deleted');
+    await d.page.evaluate(() => localStorage.removeItem('deadhand.sync.lease'));
     await d.press('Delete the cloud copy');
     await d.press('Delete the cloud copy');
     await d.says(/The cloud copy is deleted and cloud save is off. Your save is still on this device/);
