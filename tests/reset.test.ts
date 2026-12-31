@@ -72,12 +72,13 @@ describe('reset on this device', () => {
   for (const [name, sync] of [['with no account', null], ['linked to an account', SYNC]] as const) {
     it(`leaves no copy of the progress, ${name}`, () => {
       const storage = full(sync);
-      const kept = ['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.cloud', 'deadhand.moved', 'puter.deadhand.token']
-        .map((k) => storage.getItem(k));
-      resetProgress(storage, 'new-id');
+      const stay = ['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.moved', 'puter.deadhand.token'];
+      const kept = stay.map((k) => storage.getItem(k));
+      resetProgress(storage, 'new-id', true);
       expect(everything(storage)).not.toContain(OLD);
-      expect(['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.cloud', 'deadhand.moved', 'puter.deadhand.token']
-        .map((k) => storage.getItem(k))).toEqual(kept);
+      expect(stay.map((k) => storage.getItem(k))).toEqual(kept);
+      // Signed in, turning cloud save off stays turned off.
+      expect(storage.getItem('deadhand.cloud')).toBe('off');
       const meta = loadMeta(storage);
       expect([meta.runs, meta.wins, meta.markers, meta.perks, meta.rooms, meta.history, meta.ended, meta.codex, meta.characters])
         .toEqual([0, 0, 0, {}, [], [], undefined, undefined, ['gunslinger']]);
@@ -94,14 +95,14 @@ describe('reset on this device', () => {
 
   it('notes for the cloud what it has yet to get, and only when an account is linked', () => {
     const storage = full(SYNC);
-    resetProgress(storage, 'new-id');
+    resetProgress(storage, 'new-id', true);
     const st = JSON.parse(storage.getItem('deadhand.sync')!);
     expect(st).toMatchObject({ on: true, account: 'ann', career: 'c1', wiped: true, pending: 'do', epoch: 1002, bases: [], sent: null, cut: 5 });
     expect(st.owed).toEqual([{ account: 'ann', id: 'new-id' }]);
     expect(JSON.parse(storage.getItem(KEY.learned)!)).toEqual(['reset:c1:new-id']);
     expect(cloudLink(storage)).toEqual({ on: true, name: 'Ann', signedOut: false, owed: true });
     // A second reset keeps the first one's mark, for a device that missed both.
-    resetProgress(storage, 'second');
+    resetProgress(storage, 'second', true);
     expect(JSON.parse(storage.getItem(KEY.learned)!)).toEqual(['reset:c1:new-id', 'reset:c1:second']);
     expect(JSON.parse(storage.getItem('deadhand.sync')!).owed).toEqual([{ account: 'ann', id: 'second' }]);
 
@@ -110,6 +111,21 @@ describe('reset on this device', () => {
     expect(alone.getItem('deadhand.sync')).toBeNull();
     expect(alone.getItem(KEY.learned)).toBeNull();
     expect(cloudLink(alone)).toBeNull();
+  });
+
+  it('leaves someone not signed in as someone new is, to be asked again, and still owing the account', () => {
+    for (const sync of [null, SYNC, { ...SYNC, halt: 'signed-out' }, { ...SYNC, on: false }]) {
+      const storage = full(sync);
+      resetProgress(storage, 'id');
+      expect(storage.getItem('deadhand.cloud')).toBeNull();
+      expect(storage.getItem('puter.deadhand.choice')).toBeNull();
+      if (!sync) continue;
+      expect(JSON.parse(storage.getItem('deadhand.sync')!)).toMatchObject({ on: false, wiped: true, owed: [{ account: 'ann', id: 'id' }] });
+      expect(cloudLink(storage)!.signedOut).toBe(sync.on || sync.halt === 'signed-out');
+    }
+    const signedIn = full(SYNC);
+    resetProgress(signedIn, 'id', true);
+    expect(JSON.parse(signedIn.getItem('deadhand.sync')!)).toMatchObject({ on: true, halt: '' });
   });
 
   it('drops a sync state that cannot be read, since it may hold progress', () => {

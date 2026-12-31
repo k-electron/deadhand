@@ -228,6 +228,12 @@ class Device {
     ok(await this.page.locator('.screen-title .btn.learn').count() === 1, `${what}: the lesson is offered`);
     ok(await this.page.locator('.screen-title .record').count() === 0, `${what}: no record on the title`);
   }
+  /** The screen as it is, once it has finished wiping in. */
+  async picture(name) {
+    if (!shots) return;
+    await this.page.waitForTimeout(500);
+    await this.page.screenshot({ path: path.join(shots, `${label}-${String(++shotNumber).padStart(2, '0')}-${name}.png`) });
+  }
   /** After a screenshot's check that the dialog fits and both answers are in sight. */
   async shot(name) {
     await this.page.waitForTimeout(200);
@@ -308,7 +314,7 @@ const JOURNEYS = {
       return Math.min(...[...document.querySelectorAll('.modal button')].filter((b) => !b.closest('.reset-row')).map((b) => mine.top - b.getBoundingClientRect().bottom));
     });
     ok(apart >= 30, `and well away from the other buttons (${Math.round(apart)}px)`);
-    if (shots) await d.page.screenshot({ path: path.join(shots, `${label}-${String(++shotNumber).padStart(2, '0')}-settings.png`) });
+    await d.picture('settings');
 
     // A double tap on the row opens the warning and no more.
     const was = await d.progress();
@@ -347,7 +353,7 @@ const JOURNEYS = {
     await d.isNew('after');
     ok((await d.stored('deadhand.settings')).includes('0.25'), 'the settings stay');
     ok(JSON.parse(await d.stored('deadhand.hints')).round === 0 && JSON.parse(await d.stored('deadhand.hints')).from !== -1, 'hints are a newcomer\'s again');
-    if (shots) await d.page.screenshot({ path: path.join(shots, `${label}-${String(++shotNumber).padStart(2, '0')}-title-after.png`) });
+    await d.picture('title-after');
     await d.reload();
     ok(await d.page.locator('.modal.reset-done').count() === 0, 'it is said once');
     await d.isNew('after another load');
@@ -430,6 +436,34 @@ const JOURNEYS = {
     await d.done('controller');
   },
 
+  async 'asked as someone new again'(browser, dist) {
+    for (const how of ['never asked', 'chose this device', 'signed out', 'off']) {
+      const world = puter();
+      const a = await device(browser, dist, world, { seeded: true });
+      if (how === 'chose this device') await a.page.evaluate(() => localStorage.setItem('puter.deadhand.choice', 'device'));
+      if (how === 'signed out' || how === 'off') {
+        await a.link();
+        await a.press('Settings');
+        await a.press('Cloud save');
+        if (how === 'off') await a.press('Turn cloud save off');
+        await a.press('Sign out');
+        await a.page.waitForFunction(() => !localStorage.getItem('puter.deadhand.token'));
+        await a.home();
+      }
+      await a.reload();
+      await a.warning();
+      await a.erase();
+      await a.press('OK');
+      await a.reload();
+      await a.button(/Sign in and play/).waitFor();
+      await a.isNew(how);
+      ok(!/Move to the cloud|57 runs|4[0-9]{3} markers/.test(await a.text()), `${how}: no card, and no old numbers`);
+      ok(await a.page.locator('.title-card').count() === 0, `${how}: no card`);
+      if (how === 'signed out') await a.picture('asked-again');
+      await a.done(how);
+    }
+  },
+
   async 'cloud on: two devices'(browser, dist) {
     const world = puter();
     const a = await device(browser, dist, world, { seeded: true });
@@ -453,6 +487,7 @@ const JOURNEYS = {
     clean(world, 'after the reset');
     await a.press('OK');
     await a.isNew('the device that reset');
+    ok(await a.button(/^Play$/).count() === 1 && await a.button(/Sign in and play/).count() === 0 && await a.page.locator('.title-card').count() === 0, 'signed in with cloud save on: the usual Play, and no card');
 
     await b.reload();
     await b.page.waitForFunction(() => window.deadhand.meta.value.runs === 0);
@@ -565,12 +600,13 @@ const JOURNEYS = {
             return real.apply(this, args);
           };
         }
-        location.reload = () => {};
       }, after);
+      world.offline = true;
       await a.press('Erase my progress');
+      // Long enough for it to have got as far as it is going to.
+      await a.page.waitForTimeout(400);
       await a.page.close();
       a.errors.length = 0;
-      world.offline = true;
       await a.newPage();
       await a.open();
       const runs = await a.page.evaluate(() => window.deadhand.meta.value.runs);
@@ -591,15 +627,19 @@ const JOURNEYS = {
     }
     ok(wiped && whole, `seen both ways (${wiped} wiped, ${whole} whole)`);
 
-    // Closed the moment it is pressed, before any upload.
+    // Closed the moment it is done, before any upload.
     const world = puter();
     const a = await device(browser, dist, world, { seeded: true });
     await a.link();
     await a.warning();
     await a.armed();
+    world.offline = true;
     await a.press('Erase my progress');
+    await a.page.waitForFunction(() => localStorage.getItem('deadhand.tab') === '"reset"');
     await a.page.close();
     a.errors.length = 0;
+    ok(held(world).meta.runs === 57, 'closed before anything went up');
+    world.offline = false;
     await a.newPage();
     await a.open();
     await a.endTurn();
@@ -652,7 +692,7 @@ const JOURNEYS = {
     await a.armed();
     await a.page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
     await a.press('Erase my progress');
-    await a.says('This browser would not let the game save, so nothing was erased.');
+    await a.says('The game could not save on this device, so nothing was erased.');
     await a.shot('refused');
     ok(await a.progress() === was, 'and nothing was');
     await a.page.keyboard.press('Escape');

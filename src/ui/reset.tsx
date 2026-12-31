@@ -3,6 +3,7 @@ import './reset.css';
 import { useSignalEffect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { entry } from '../codex/index';
+import { token } from '../cloud/session';
 import { cloudLink, resetBarred, resetId, resetProgress, type CloudLink } from '../run/reset';
 import type { MetaState } from '../shared/types';
 import type { CloudGame } from './cloud/gate';
@@ -62,6 +63,13 @@ export function cloudAfter(link: CloudLink): string {
   return 'Your cloud copy is not erased yet. It will be as soon as the game can reach Puter.';
 }
 
+/** The account this device is linked to, as it stands now. A build without cloud save says nothing of any. */
+function linkNow(): CloudLink | null {
+  if (!import.meta.env.VITE_PUTER_APP || !store) return null;
+  const link = cloudLink(store);
+  return link && { ...link, signedOut: link.signedOut || token() === null };
+}
+
 export function ResetRow() {
   const { game, open } = useUi();
   // Only from the title: no fight is there to write its save back.
@@ -92,7 +100,7 @@ export function ResetModal() {
   }, []);
   if (!store) return null;
   const storage = store;
-  const link = cloudLink(storage);
+  const link = linkNow();
 
   const erase = async (): Promise<void> => {
     // A press that began before the button was ready is not a choice made about it.
@@ -100,9 +108,11 @@ export function ResetModal() {
     busy.current = true;
     setWrong('');
     try {
-      if (!lasting) throw new Error('This browser is not saving anything right now, so nothing was erased.');
+      if (!lasting) throw new Error('Nothing is being saved on this device right now, so nothing was erased.');
       if (await playedElsewhere()) throw new Error('Deadhand is in a run in another tab. Close that tab, then try again. Nothing was erased.');
-      resetProgress(storage, resetId(Date.now(), Math.random().toString(36).slice(2, 10)));
+      // Said again here: the sign-in may have ended since the warning was drawn.
+      const signedIn = !!import.meta.env.VITE_PUTER_APP && token() !== null && !cloudLink(storage)?.signedOut;
+      resetProgress(storage, resetId(Date.now(), Math.random().toString(36).slice(2, 10)), signedIn);
     } catch (err) {
       busy.current = false;
       setWrong((err as Error).message);
@@ -127,8 +137,8 @@ export function ResetModal() {
       <div class="reset-body" onKeyDownCapture={(e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
         <p>This erases your progress and starts you again as a new player.</p>
         <ul>{losses(game.meta.value, game.hasSavedRun.value).map((line) => <li key={line}>{line}</li>)}</ul>
-        <p>Sound, controls and comfort settings stay.{link && ' So do your Puter sign-in and account.'}</p>
-        {link && <p class="reset-cloud">{cloudWarning(link)}</p>}
+        <p>Sound, controls and comfort settings stay.{import.meta.env.VITE_PUTER_APP && link ? (link.signedOut ? ' So does your Puter account.' : ' So do your Puter sign-in and account.') : ''}</p>
+        {import.meta.env.VITE_PUTER_APP && link ? <p class="reset-cloud">{cloudWarning(link)}</p> : null}
         <p class="reset-copy">To keep a copy, first copy your code in Move progress.</p>
         <div class="reset-acts">
           {/* With the answers, so that it is in sight whenever they are. */}
@@ -146,15 +156,15 @@ export function ResetModal() {
 
 export function ResetDone() {
   const { close } = useUi();
-  const [link, setLink] = useState(() => (store ? cloudLink(store) : null));
+  const [link, setLink] = useState(linkNow);
   // The upload may finish while this is up.
   useEffect(() => {
-    const timer = window.setInterval(() => setLink(store ? cloudLink(store) : null), 500);
+    const timer = window.setInterval(() => setLink(linkNow()), 500);
     return () => clearInterval(timer);
   }, []);
   return (
     <Modal title="Progress reset" class="list confirm reset-done">
-      <p role="status">You are starting again as a new player.{link && ` ${cloudAfter(link)}`}</p>
+      <p role="status">You are starting again as a new player.{import.meta.env.VITE_PUTER_APP && link ? ` ${cloudAfter(link)}` : ''}</p>
       <Button autofocus onClick={close}>OK</Button>
     </Modal>
   );
@@ -171,9 +181,12 @@ export function ResetMoment() {
     // After the screen has settled: arriving on it puts away whatever was open.
     window.setTimeout(() => open({ id: 'reset-done' }));
   }, []);
-  // A reset on another device changes who is coached, under a game that is already running.
+  // A reset made elsewhere changes who is coached, under a game that is already running.
+  const had = useRef(game.meta.peek().runs);
   useSignalEffect(() => {
-    if (game.meta.value.runs === 0 && store) initHints(store);
+    const { runs } = game.meta.value;
+    if (!runs && had.current && store) initHints(store);
+    had.current = runs;
   });
   return null;
 }

@@ -147,7 +147,8 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
 - `connect(game, { storage, store, random })` in `src/cloud/index.ts`: load it with a dynamic import. It returns a
   `CloudSync`.
 - `status`: `off`, `working`, `saved(at)`, `waiting(reason)`, `ask(question)`, `stopped(reason)`. `account`: who.
-- `start()`, `sync('button')`, `stop()`, `remove()`, `signedOut()`, `wiped()` (only if the game ever gets a wipe button).
+- `start()`, `sync('button')`, `stop()`, `remove()`, `signedOut()`.
+- **Reset progress** (`src/run/reset.ts`) erases every copy here and leaves a mark, `reset:career:id` in `deadhand.learned`, that older builds carry on: the clean save goes up over both cloud copies at a much higher epoch (when the account is next signed in, if not now; never over another account), and a device that reads the mark takes it and keeps no Undo copy. Someone not signed in is left with no answer to the cloud question, so is asked as someone new.
 - `remove()` answers false, having deleted nothing, if it could not, if another tab is syncing, or if another account is
   signed in (which is then asked about). `status.waiting` with `play`: a cloud copy is waiting for the title, here or in
   another tab.

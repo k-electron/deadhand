@@ -59,8 +59,8 @@ export const DECIDED: Record<string, 'erased' | 'kept' | 'renewed'> = {
   'deadhand.settings': 'kept',
   'deadhand.controls': 'kept',
   'deadhand.access': 'kept',
-  /** Cloud save turned off. */
-  'deadhand.cloud': 'kept',
+  /** Cloud save turned off: an answer. Someone new has given none, so it goes unless the player is signed in. */
+  'deadhand.cloud': 'renewed',
   /** A count of moves, and nothing of what was moved. */
   'deadhand.moved': 'kept',
   'deadhand.sync.lease': 'kept',
@@ -75,7 +75,7 @@ export const DECIDED: Record<string, 'erased' | 'kept' | 'renewed'> = {
   /** The sign-in at Puter. */
   'puter.deadhand.token': 'kept',
   'puter.deadhand.launch': 'kept',
-  /** "Play on this device only": a new player is asked again. */
+  /** "Play on this device only", which the invitation remembers: someone new is asked again. */
   'puter.deadhand.choice': 'erased',
 };
 
@@ -139,10 +139,13 @@ export function resetBarred(storage: StorageLike): boolean {
 
 // ---------- The reset ----------
 
-export const NOTHING_ERASED = 'This browser would not let the game save, so nothing was erased.';
+export const NOTHING_ERASED = 'The game could not save on this device, so nothing was erased.';
 
-/** The sync state without a copy of any progress, noting that the account's save is to be replaced. */
-function syncAfter(st: Obj, id: string, moved: string): Obj {
+/**
+ * The sync state without a copy of any progress, noting that the account's save is to be replaced. A player who is not
+ * signed in is left as someone new is, with cloud save not yet on: signing in turns it on, and the reset goes up then.
+ */
+function syncAfter(st: Obj, id: string, moved: string, signedIn: boolean): Obj {
   const account = text(st.account);
   const career = text(st.career);
   const owed = list(st.owed).filter((o) => isObject(o) && o.account !== account);
@@ -151,7 +154,8 @@ function syncAfter(st: Obj, id: string, moved: string): Obj {
     bases: [], sent: null, synced: '', changed: { mark: '', at: 0 }, moved: hash(moved), empty: 0, fails: 0, retry: 0,
     // Rounds under way, in any tab, leave off.
     cut: (Number(st.cut) || 0) + 1,
-    halt: st.halt === 'signed-out' ? 'signed-out' : '',
+    on: signedIn && st.on === true,
+    halt: !signedIn && (st.on === true || st.halt === 'signed-out') ? 'signed-out' : '',
     pending: account ? 'do' : '',
     // `wiped` is what a build from before the reset knows: replace the cloud copy with what is here.
     wiped: !!account,
@@ -164,9 +168,10 @@ function syncAfter(st: Obj, id: string, moved: string): Obj {
 
 /**
  * Erases all progress stored here. All of it or none: a page closed half way is finished at the next start. Throws an
- * Error whose message is for the player, having changed nothing. `id` is from `resetId`.
+ * Error whose message is for the player, having changed nothing. `id` is from `resetId`; `signedIn`, whether there is a
+ * sign-in at Puter here that still works.
  */
-export function resetProgress(storage: Storage, id: string): void {
+export function resetProgress(storage: Storage, id: string, signedIn = false): void {
   if (resetBarred(storage)) throw new Error('Your save is from a newer version of the game. Update first.');
   try {
     // Something cut off earlier first: it may be about to write progress.
@@ -177,7 +182,7 @@ export function resetProgress(storage: Storage, id: string): void {
     const raw = storage.getItem(SYNC);
     const st = parse(raw);
     // One that cannot be read may still hold progress, so it goes.
-    const next = isObject(st) && st.v === 1 ? syncAfter(st, id, moved) : null;
+    const next = isObject(st) && st.v === 1 ? syncAfter(st, id, moved, signedIn) : null;
     if (raw !== null) changes[SYNC] = next ? JSON.stringify(next) : null;
     const career = next ? text(next.career) : '';
     const learned = parse(storage.getItem(KEY.learned));
@@ -186,6 +191,7 @@ export function resetProgress(storage: Storage, id: string): void {
     changes[KEY.learned] = marks.length ? JSON.stringify(marks) : null;
     changes['deadhand.hints'] = newcomerHints(storage.getItem('deadhand.hints'));
     changes[KEY.owner] = '"reset"';
+    if (!signedIn) changes['deadhand.cloud'] = null;
     writeTogether(storage, changes);
   } catch {
     throw new Error(NOTHING_ERASED);

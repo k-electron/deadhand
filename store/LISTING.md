@@ -42,5 +42,5 @@ Games
   run, a first win or a new character. Signed in, the browser keeps the sign-in token, the game reads the account's name
   to show it, and one copy of the save is kept in the player's own Puter key-value store. Opened from Puter, where the
   player is signed in already, none of this is asked: cloud save is on by itself, and Settings turns it off or deletes
-  the copy.
+  the copy. "Reset progress", at the end of Settings, erases progress on the device and, with cloud save, in that copy.
 - **Third-party code:** the notices of the libraries used are in `licenses.txt`, served with the game.

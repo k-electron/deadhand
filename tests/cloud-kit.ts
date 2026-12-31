@@ -308,7 +308,7 @@ export class Device {
 
   /** "Reset progress": the game is opened afresh straight after. */
   reset(): void {
-    resetProgress(this.storage, resetId(this.now(), `${this.name}-${++ids}`));
+    resetProgress(this.storage, resetId(this.now(), `${this.name}-${++ids}`), !this.store.signedOut);
     this.reload();
   }
 
