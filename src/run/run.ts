@@ -1,6 +1,6 @@
 // The outer loop: start a run, walk the map, finish it. This module is the run layer's public face.
 import { hashSeed } from '../shared/rng';
-import type { Beyond, CharacterId, HandType, LawId, MapNode, MetaState, RunRecord, RunState, SidearmId } from '../shared/types';
+import type { Beyond, CharacterId, HandType, LawId, MapNode, MetaState, Paid, RunRecord, RunState, SidearmId } from '../shared/types';
 import { HAND_ORDER } from '../sim/hands';
 import { markedDoors } from '../sim/director';
 import { served } from './bar';
@@ -12,7 +12,7 @@ import { lawChoices } from './laws';
 import { beats, weeklyTable } from './weekly';
 import { generateClimb, generateMap } from './map';
 import { PERKS } from './perks';
-import { HISTORY_KEPT } from './save';
+import { HISTORY_KEPT, joinEnded } from './save';
 import { SIDEARMS, STARTING_SIDEARMS } from './sidearms';
 import { LATE_SLOTS } from './rewards';
 import { healAfterStake, MAX_STAKE, STAKES } from './stakes';
@@ -221,6 +221,15 @@ export interface Booking {
 /** What a run that was booked already is worth. */
 const nothing = (): Settlement => ({ markers: 0, unlocked: [], done: [], mastery: null });
 
+const booked = (meta: MetaState, id: string): boolean => !!meta.ended?.some((e) => e.id === id);
+/** Notes what booking added. A run from before ids cannot be told from another, and is not noted. */
+function note(meta: MetaState, run: RunState, part: '' | '+', paid: Paid): void {
+  if (!run.id) return;
+  const n = 1 + Math.max(0, ...(meta.ended ?? []).map((e) => e.n));
+  const kept = Object.fromEntries(Object.entries(paid).filter(([, v]) => v > 0));
+  meta.ended = joinEnded(meta.ended ?? [], [{ id: run.id + part, n, character: run.character, paid: kept }]);
+}
+
 /** How a lost run was lost. A death has a blow behind it; leaving is leaving with health still in hand. */
 function lossOf(run: RunState): Pick<RunRecord, 'how'> {
   if (run.killedBy) return { how: run.killedBy.how };
@@ -233,7 +242,7 @@ function lossOf(run: RunState): Pick<RunRecord, 'how'> {
  */
 export function settle(run: RunState, meta: MetaState, won: boolean, o: Booking = {}): Settlement {
   if (run.beyond) return settleBeyond(run, meta, won, o);
-  if (run.id && meta.history.some((r) => r.id === run.id)) return nothing();
+  if (run.id && (booked(meta, run.id) || meta.history.some((r) => r.id === run.id))) return nothing();
   const rooms = (run.act - 1) * run.map.rows + run.visited.length;
   const sat = rooms > 0 && played(run);
   const earned = sat ? 5 + 2 * rooms + 8 * (run.act - 1) + (won ? 40 : 0) : 0;
@@ -260,15 +269,18 @@ export function settle(run: RunState, meta: MetaState, won: boolean, o: Booking 
   if (rooms > 0) meta.bestAct = Math.max(meta.bestAct, run.act);
   meta.bestHit = Math.max(meta.bestHit, run.stats.bestHit);
   meta.seenVices = [...new Set([...meta.seenVices, ...run.vices.map((v) => v.id)])];
-  const add = (key: string, n: number): void => { if (n > 0) meta.totals[key] = (meta.totals[key] ?? 0) + n; };
-  if (sat) {
-    add('played', 1);
-    add('losses', won || o.closed ? 0 : 1);
-  }
-  add('kills', run.stats.kills);
-  add('flushes', (run.stats.handCounts.flush ?? 0) + (run.stats.handCounts.straightFlush ?? 0) + (run.stats.handCounts.royal ?? 0));
-  add('clean', run.tally.clean ?? 0);
-  add('dealer', run.tally.dealer ?? 0);
+  const paid: Paid = {
+    markers, xp: mastery?.gained ?? 0, runs: 1, wins: won ? 1 : 0, played: sat ? 1 : 0, losses: sat && !won && !o.closed ? 1 : 0,
+    kills: run.stats.kills,
+    flushes: (run.stats.handCounts.flush ?? 0) + (run.stats.handCounts.straightFlush ?? 0) + (run.stats.handCounts.royal ?? 0),
+    clean: run.tally.clean ?? 0, dealer: run.tally.dealer ?? 0,
+  };
+  note(meta, run, '', paid);
+  const add = (key: 'played' | 'losses' | 'kills' | 'flushes' | 'clean' | 'dealer'): void => {
+    const n = paid[key] ?? 0;
+    if (n > 0) meta.totals[key] = (meta.totals[key] ?? 0) + n;
+  };
+  for (const key of ['played', 'losses', 'kills', 'flushes', 'clean', 'dealer'] as const) add(key);
   if (run.weekly && rooms > 0) {
     const showing = { won, rooms: run.stats.roomsCleared, seconds: Math.round(run.stats.worldTime) };
     if (beats(showing, meta.weekly[run.weekly])) meta.weekly[run.weekly] = showing;
@@ -299,7 +311,12 @@ export function settle(run: RunState, meta: MetaState, won: boolean, o: Booking 
 function settleBeyond(run: RunState, meta: MetaState, won: boolean, o: Booking): Settlement {
   const { mode, floor, counted } = run.beyond!;
   const rooms = run.stats.roomsCleared - counted.rooms;
-  if (rooms <= 0 && run.visited.length === 0) return nothing();
+  if (run.id && booked(meta, `${run.id}+`)) return nothing();
+  if (rooms <= 0 && run.visited.length === 0) {
+    // Walked away from the stairs: nothing to pay, but the run is over.
+    note(meta, run, '+', {});
+    return nothing();
+  }
   // The record of the House win, which the climb adds to. One from before ids can only be the newest.
   const [newest] = meta.history;
   const record = (run.id ? meta.history.find((r) => r.id === run.id) : undefined)
@@ -315,10 +332,14 @@ function settleBeyond(run: RunState, meta: MetaState, won: boolean, o: Booking):
   meta.seenVices = [...new Set([...meta.seenVices, ...run.vices.map((v) => v.id)])];
   const add = (key: string, n: number): void => { if (n > 0) meta.totals[key] = (meta.totals[key] ?? 0) + n; };
   const hands = run.stats.handCounts;
-  add('kills', run.stats.kills - counted.kills);
-  add('flushes', (hands.flush ?? 0) + (hands.straightFlush ?? 0) + (hands.royal ?? 0) - counted.flushes);
-  add('clean', (run.tally.clean ?? 0) - counted.clean);
-  add('dealer', (run.tally.dealer ?? 0) - counted.dealer);
+  const more = {
+    kills: run.stats.kills - counted.kills,
+    flushes: (hands.flush ?? 0) + (hands.straightFlush ?? 0) + (hands.royal ?? 0) - counted.flushes,
+    clean: (run.tally.clean ?? 0) - counted.clean,
+    dealer: (run.tally.dealer ?? 0) - counted.dealer,
+  };
+  for (const [key, n] of Object.entries(more)) add(key, n);
+  note(meta, run, '+', { ...more, markers, xp: mastery.gained, upstairs: founder ? 1 : 0 });
   if (founder) {
     if (meta.upstairs === 0) unlocked.push('The true ending');
     meta.upstairs += 1;

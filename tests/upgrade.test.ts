@@ -7,7 +7,7 @@ import { newRun, reachable, enterNode, settle } from '../src/run/run';
 import { loadMeta, loadRun, META_VERSION, newerStored, saveMeta, saveRun, saveSession, type StorageLike } from '../src/run/save';
 import { STEPS, type UpgradeStep } from '../src/run/steps';
 import { exportCode, readCode } from '../src/run/transfer';
-import { copyKey, guard, takeNotes, upgrade, upgradeStored } from '../src/run/upgrade';
+import { closeNotes, copyKey, guard, pendingNotes, upgrade, upgradeStored } from '../src/run/upgrade';
 import type { MetaState } from '../src/shared/types';
 import { runHeadline } from '../src/ui/cause';
 
@@ -130,14 +130,17 @@ describe('upgrade steps', () => {
 describe('upgrading what is stored', () => {
   const stored = () => shelf(bundle());
 
-  it('keeps a copy of how it was, and says its piece once', () => {
+  it('keeps a copy of how it was, and says its piece until closed', () => {
     const s = stored();
     const before = s.all();
     expect(upgradeStored(s, [ALL])).toBe(true);
     expect(JSON.parse(s.getItem(copyKey(3))!)).toEqual(before);
     expect(s.getItem('deadhand.run')).toBeNull();
-    expect(takeNotes(s)).toEqual(['Perks were sold back.']);
-    expect(takeNotes(s)).toEqual([]);
+    const said = [{ id: `v${NEXT}`, text: 'Perks were sold back.' }];
+    expect(pendingNotes(s)).toEqual(said);
+    expect(pendingNotes(s)).toEqual(said);
+    closeNotes(s, [`v${NEXT}`]);
+    expect(pendingNotes(s)).toEqual([]);
     const after = s.all();
     expect(upgradeStored(s, [ALL])).toBe(true);
     expect(s.all()).toEqual(after);

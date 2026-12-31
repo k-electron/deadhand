@@ -4,11 +4,11 @@ import { loadMeta, loadRun, newerStored, type StorageLike } from './save';
 import { upgrade } from './upgrade';
 
 const PREFIX = 'DEADHAND1.';
-const BEFORE = 'deadhand.before-move';
+export const BEFORE = 'deadhand.before-move';
 /** Everything the player made. Which tab owns the run and the spare copies stay behind. */
 const KEYS = [
   'deadhand.meta', 'deadhand.career', 'deadhand.run', 'deadhand.screen', 'deadhand.learned',
-  'deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints', 'deadhand.codex', 'deadhand.notes',
+  'deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints', 'deadhand.codex', 'deadhand.notes', 'deadhand.ended',
 ];
 const DROP = ['deadhand.meta.bak', 'deadhand.run.bak'];
 const OWNER = 'deadhand.tab';
@@ -16,11 +16,12 @@ const MAX_CHARS = 2_000_000;
 
 export interface Progress { runs: number; wins: number; markers: number; inRun: boolean }
 
-async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> {
+export async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(through)).arrayBuffer());
 }
 
-function gather(storage: StorageLike): Bundle {
+/** What "Move your save" carries, as stored here. */
+export function gather(storage: StorageLike): Bundle {
   const out: Bundle = {};
   for (const k of KEYS) {
     const v = storage.getItem(k);

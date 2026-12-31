@@ -159,7 +159,7 @@ function startCombat(): void {
 }
 
 const game: GameController = {
-  screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice: signal(null), outdated: signal(false), pick, unlocks: signal([]), learned: signal(new Set<string>()),
+  screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice: signal(null), message: signal(null), closeMessage: () => {}, outdated: signal(false), pick, unlocks: signal([]), learned: signal(new Set<string>()),
   learn() {},
   meet() {},
   readCodex() {},

@@ -32,6 +32,9 @@ const parsed = (raw: string): Record<string, unknown> | null => {
     return null;
   }
 };
+const listed = (raw: string): boolean => {
+  try { return Array.isArray(JSON.parse(raw)); } catch { return false; }
+};
 /** A career that was written whole. */
 const soundMeta = (raw: string | undefined): boolean => {
   const version = raw === undefined ? undefined : parsed(raw)?.version;
@@ -56,6 +59,7 @@ export function readBundle(bundle: unknown): Reading {
   // The spare stands in for a career that is there and cannot be read, as it does in loadMeta, and only then.
   if (meta === undefined ? written : !soundMeta(meta) && !soundMeta(strings[KEY.metaSpare])) return { state: 'damaged', part: 'career' };
   if ([KEY.career, KEY.codex].some((k) => strings[k] !== undefined && !parsed(strings[k]!))) return { state: 'damaged', part: 'career' };
+  if (strings[KEY.ended] !== undefined && !listed(strings[KEY.ended]!)) return { state: 'damaged', part: 'career' };
   const hasRun = strings[KEY.run] !== undefined;
   if (meta === undefined && !hasRun) return { state: 'empty' };
 

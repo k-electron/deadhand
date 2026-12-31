@@ -415,6 +415,20 @@ export interface RunRecord {
 /** What was picked at setup last, offered again next time. */
 export interface Loadout { character: CharacterId; sidearm: SidearmId; deckId: string; sidegrade: boolean }
 
+/** What booking a run added to the career, so that two copies of one career can tell a payment from a second one. */
+export interface Paid {
+  markers?: number; xp?: number; runs?: number; wins?: number; played?: number; losses?: number;
+  kills?: number; flushes?: number; clean?: number; dealer?: number; upstairs?: number;
+}
+/** A run that has been booked. The climb past the House is booked apart, under the run's id and a `+`. */
+export interface Ended {
+  id: string;
+  /** Its place in the order of booking: one above the highest before it. No clock is involved. */
+  n: number;
+  character: CharacterId;
+  paid: Paid;
+}
+
 /** Terms met on screen and, of those, the ones read since. See src/codex. */
 export interface Codex { met: string[]; read: string[] }
 
@@ -449,6 +463,8 @@ export interface MetaState {
   seenVices: string[];
   /** Missing until this career is first opened by a build with the Codex. */
   codex?: Codex;
+  /** The newest runs that are over and what each paid. Missing until one is booked. */
+  ended?: Ended[];
   runs: number; wins: number; bestAct: number; bestHit: number;
   /** UTC date -> best rooms cleared. */
   daily: Record<string, number>;

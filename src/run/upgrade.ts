@@ -8,7 +8,9 @@ import { STEPS, type UpgradeStep } from './steps';
 import type { MetaState } from '../shared/types';
 
 /** Everything an upgrade may read or change. How the device is set up is not progress. */
-const PROGRESS = [KEY.meta, KEY.metaSpare, KEY.career, KEY.codex, KEY.run, KEY.runSpare, KEY.screen, KEY.learned, KEY.notes];
+const PROGRESS = [
+  KEY.meta, KEY.metaSpare, KEY.career, KEY.codex, KEY.ended, KEY.run, KEY.runSpare, KEY.screen, KEY.learned, KEY.notes,
+];
 /** The bundle as it stood before an upgrade from this version, to be got back by hand. */
 export const copyKey = (version: number): string => `deadhand.before.v${version}`;
 
@@ -39,6 +41,25 @@ function closeRun(bundle: Bundle, meta: MetaState): void {
   for (const key of [KEY.run, KEY.runSpare, KEY.screen]) delete bundle[key];
 }
 
+/** Something the player is told and has to close. */
+export interface Note {
+  id: string;
+  text: string;
+  /** About this device alone: it is not carried to the cloud. */
+  local?: true;
+}
+
+export function readNotes(raw: string | null | undefined): Note[] {
+  return [parse(raw ?? undefined)].flat().flatMap((n) => {
+    const { id, text, local } = obj(n);
+    return typeof id === 'string' && typeof text === 'string' ? [{ id, text, ...(local === true ? { local: true as const } : {}) }] : [];
+  });
+}
+export const readLearned = (raw: string | null | undefined): string[] =>
+  [parse(raw ?? undefined)].flat().filter((x): x is string => typeof x === 'string');
+/** The id under which a closed note is remembered, with the explanations already given. */
+export const toldId = (note: string): string => `note:${note}`;
+
 /**
  * Brings a bundle up to date: each step it is below, in order. Pure: the same bundle always gives the same result, and
  * the bundle handed in is returned as it is when there is nothing to do. Boot, a pasted code, and whatever else brings
@@ -51,7 +72,8 @@ export function upgrade(bundle: Bundle, steps: readonly UpgradeStep[] = STEPS): 
   const meta = loadMeta(shelf(bundle));
   // What was bought, as written: loadMeta has forgotten perks that are no longer sold.
   const bought = { ...obj(rawMeta(bundle).perks) };
-  const notes = [parse(bundle[KEY.notes])].flat().filter((n): n is string => typeof n === 'string');
+  const notes = readNotes(bundle[KEY.notes]);
+  const told = readLearned(bundle[KEY.learned]);
   for (const step of todo) {
     // First, so that what the run adds to a board or a stake that is being reset goes with it.
     if (step.resets?.includes('run')) closeRun(out, meta);
@@ -65,14 +87,15 @@ export function upgrade(bundle: Bundle, steps: readonly UpgradeStep[] = STEPS): 
     }
     for (const part of step.resets ?? []) if (part !== 'run') meta[part] = {};
     meta.markers += step.markers ?? 0;
-    if (step.message) notes.push(step.message);
+    const id = `v${step.to}`;
+    if (step.message && !told.includes(toldId(id))) notes.push({ id, text: step.message });
   }
   const to = todo.at(-1)!.to;
   const written = shelf({});
   saveMeta(written, meta);
   for (const [key, value] of Object.entries(written.all())) {
     // Stamped with the version of the last step, which is what stops an older build and a second run of this.
-    out[key] = key === KEY.meta || key === KEY.metaSpare ? JSON.stringify({ ...meta, version: to }) : value;
+    out[key] = key === KEY.meta || key === KEY.metaSpare ? JSON.stringify({ ...meta, ended: undefined, version: to }) : value;
   }
   if (notes.length) out[KEY.notes] = JSON.stringify(notes);
   return out;
@@ -93,11 +116,39 @@ const pending = (storage: StorageLike, steps: readonly UpgradeStep[]): boolean =
   }
 };
 
+/** The keys an upgrade changes, as they were and as they are to be. Null is a key that is not there. */
+interface Journal { was: Record<string, string | null>; set: Record<string, string | null> }
+
+/** Removals first, so that a run being closed is gone before the career says that the step is done. */
+function write(storage: StorageLike, to: Journal['set']): void {
+  for (const [k, v] of Object.entries(to)) if (v === null) storage.removeItem(k);
+  for (const [k, v] of Object.entries(to)) if (v !== null) storage.setItem(k, v);
+}
+
 /**
- * Upgrades what is stored, keeping a copy of how it was. False when that could not be done, for lack of room: then the
- * progress is left as it was, and `guard` lets nothing write over it.
+ * Finishes an upgrade that was cut off. False when it still cannot be. One that something else has written over since
+ * is forgotten, and the steps run again from what is there.
+ */
+function finishUpgrade(storage: StorageLike): boolean {
+  try {
+    const raw = storage.getItem(KEY.upgrading);
+    if (raw === null) return true;
+    const { was, set } = obj(parse(raw)) as Partial<Journal>;
+    if (was && set && Object.keys(set).every((k) => [was[k], set[k]].includes(storage.getItem(k)))) write(storage, set);
+    storage.removeItem(KEY.upgrading);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Upgrades what is stored, keeping a copy of how it was. All of it or none: what is to be written is noted first, so
+ * that a start cut off half way is finished at the next one. False when it could not be done, for lack of room: then
+ * the progress is left as it was, and `guard` lets nothing write over it.
  */
 export function upgradeStored(storage: StorageLike, steps: readonly UpgradeStep[] = STEPS): boolean {
+  if (!finishUpgrade(storage)) return false;
   if (!steps.length || newerStored(storage)) return true;
   try {
     const before: Bundle = {};
@@ -110,25 +161,46 @@ export function upgradeStored(storage: StorageLike, steps: readonly UpgradeStep[
     // The copy first, and never over an earlier one.
     const copy = copyKey(versionOf(before));
     if (storage.getItem(copy) === null) storage.setItem(copy, JSON.stringify(before));
-    // The career next: its new version is what says the step is done.
+    const journal: Journal = { was: {}, set: {} };
     for (const k of PROGRESS) {
-      if (after[k] === undefined) { if (before[k] !== undefined) storage.removeItem(k); } else if (after[k] !== before[k]) storage.setItem(k, after[k]!);
+      if (after[k] === before[k]) continue;
+      journal.was[k] = before[k] ?? null;
+      journal.set[k] = after[k] ?? null;
     }
+    storage.setItem(KEY.upgrading, JSON.stringify(journal));
+    try {
+      write(storage, journal.set);
+    } catch (err) {
+      // Put back as it was. If even that fails, the note stays and the next start finishes the job.
+      write(storage, journal.was);
+      storage.removeItem(KEY.upgrading);
+      throw err;
+    }
+    storage.removeItem(KEY.upgrading);
     return true;
   } catch {
     return false;
   }
 }
 
-/** What upgrades have to say, once: taken off the shelf as it is read. */
-export function takeNotes(storage: StorageLike): string[] {
+/** What there is to tell the player that they have not closed yet. */
+export function pendingNotes(storage: StorageLike): Note[] {
   try {
-    const notes = [parse(storage.getItem(KEY.notes) ?? undefined)].flat().filter((n): n is string => typeof n === 'string');
-    storage.removeItem(KEY.notes);
-    return notes;
+    const told = readLearned(storage.getItem(KEY.learned));
+    return readNotes(storage.getItem(KEY.notes)).filter((n) => !told.includes(toldId(n.id)));
   } catch {
     return [];
   }
+}
+/** The player has read these and closed them: once for the career, since what was closed travels with it. */
+export function closeNotes(storage: StorageLike, ids: readonly string[]): void {
+  try {
+    const told = readLearned(storage.getItem(KEY.learned));
+    storage.setItem(KEY.learned, JSON.stringify([...new Set([...told, ...ids.map(toldId)])]));
+    const left = readNotes(storage.getItem(KEY.notes)).filter((n) => !ids.includes(n.id));
+    if (left.length) storage.setItem(KEY.notes, JSON.stringify(left));
+    else storage.removeItem(KEY.notes);
+  } catch { /* shown again next time */ }
 }
 
 /** How a device is set up, which any version may write. Every other `deadhand.` key is progress. */
@@ -139,7 +211,7 @@ const DEVICE: readonly string[] = ['deadhand.settings', 'deadhand.controls', 'de
  * can upgrade the save in the middle of this one's run.
  */
 export function guard(storage: Storage, steps: readonly UpgradeStep[] = STEPS): Storage {
-  const shut = (): boolean => newerStored(storage) || pending(storage, steps);
+  const shut = (): boolean => newerStored(storage) || storage.getItem(KEY.upgrading) !== null || pending(storage, steps);
   const may = (key: string): boolean => !key.startsWith('deadhand.') || DEVICE.includes(key) || !shut();
   return {
     get length() { return storage.length; },

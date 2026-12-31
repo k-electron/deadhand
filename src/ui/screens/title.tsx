@@ -84,6 +84,12 @@ export function Title() {
         <nav class="sheet menu" aria-label="Main menu">
           {game.outdated.value ? <Outdated /> : <>
           {game.notice.value && <p class="notice" role="alert">{game.notice.value}</p>}
+          {game.message.value && (
+            <>
+              <p class="notice" role="alert">{game.message.value}</p>
+              <Button onClick={() => game.closeMessage()}>Got it</Button>
+            </>
+          )}
           {saved ? (
             // Side by side, so that the whole menu still shows with everything else on it.
             <div class="menu-row">

@@ -6,7 +6,7 @@ import { orderHand } from '../sim/handState';
 import * as runApi from '../run/run';
 import { cardName } from '../run/rewards';
 import * as save from '../run/save';
-import { guard, takeNotes, upgradeStored } from '../run/upgrade';
+import { closeNotes, guard, pendingNotes, upgradeStored } from '../run/upgrade';
 import { completed, CONTRACTS, judge, togglePin, type Contract, type Facts, type RoomFacts } from '../run/contracts';
 import { closeRoom, newRoom, trackRoom } from '../run/tracker';
 import { restoreRoom } from '../run/bar';
@@ -58,6 +58,8 @@ export function createController(deps: {
   sync(key: string | null): void;
   /** The page is hidden or closing, and may not come back. */
   leaving(): void;
+  /** Progress was replaced under a game that is on the title (by a cloud save): read it again. */
+  adopt(): void;
   readonly world: World | null;
 } {
   const { renderer, audio } = deps;
@@ -88,9 +90,16 @@ export function createController(deps: {
     const paid = meta.peek().contracts.length;
     if (!blocked) notice.value = `New: contracts and sidearms. Everything you had is still yours${paid ? `, and ${paid} contracts you had already met are paid` : ''}.`;
   }
-  const said = takeNotes(storage);
-  if (said.length && !blocked) notice.value = said.join(' ');
   if (outdated.peek()) notice.value = NEWER;
+  /** What stays on the title until it is closed, such as what an upgrade did. */
+  const message = signal<string | null>(null);
+  let shown: string[] = [];
+  const readMessage = (): void => {
+    const notes = pendingNotes(storage);
+    shown = notes.map((n) => n.id);
+    message.value = notes.map((n) => n.text).join(' ') || null;
+  };
+  readMessage();
   const pick = signal<CardPick | null>(null);
   const draft = signal<RunState | null>(null);
   /** Where confirming the pick leads. Nothing about it is stored, so a reload costs and gives nothing. */
@@ -387,8 +396,8 @@ export function createController(deps: {
   const inFight = (f: () => void) => (): void => { if (screen.value.id === 'combat' && !paused.value && !sheet.value) f(); };
 
   const api: ReturnType<typeof createController> = {
-    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, outdated, pick, draft, unlocks, learned,
-    practice, sheet,
+    screen, run, rev, meta, settings, hud, events, paused, touch, hasSavedRun, notice, message, outdated, pick, draft, unlocks,
+    learned, practice, sheet,
     get world() { return world; },
 
     meet,
@@ -451,6 +460,12 @@ export function createController(deps: {
       const next = new Set([...readLearned(storage), ...learned.peek(), id]);
       learned.value = next;
       try { storage.setItem(LEARNED, JSON.stringify([...next])); } catch { /* told again next visit */ }
+    },
+
+    closeMessage() {
+      closeNotes(storage, shown);
+      learned.value = readLearned(storage);
+      readMessage();
     },
 
     goto(id) {
@@ -714,6 +729,7 @@ export function createController(deps: {
       if (!practice.peek() && stale()) return;
       if (run.value && !practice.peek() && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
       meta.value = save.loadMeta(storage);
+      readMessage();
       if (key === LEARNED) learned.value = readLearned(storage);
       if (MENUS.includes(screen.value.id)) hasSavedRun.value = save.loadRun(storage) !== null;
       if (key === 'deadhand.settings') {
@@ -722,6 +738,17 @@ export function createController(deps: {
         audio.applySettings(settings.value);
         sortTable();
       }
+    },
+
+    adopt() {
+      if (screen.value.id !== 'title' || practice.peek()) return;
+      run.value = null;
+      dropPick();
+      meta.value = save.loadMeta(storage);
+      learned.value = readLearned(storage);
+      hasSavedRun.value = save.loadRun(storage) !== null;
+      readMessage();
+      rev.value++;
     },
 
     toggleCard: (id) => inFight(() => input.queueToggle(id))(),

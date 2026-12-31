@@ -66,6 +66,9 @@ export interface GameController {
   hasSavedRun: ReadonlySignal<boolean>;
   /** Why the player was sent back to the title, e.g. the run moved to another tab. */
   notice: ReadonlySignal<string | null>;
+  /** Something the player is told until they close it, such as what an upgrade reset. */
+  message: ReadonlySignal<string | null>;
+  closeMessage(): void;
   /** The progress stored here is from a newer version than this one: nothing can be played or kept until it updates. */
   outdated: ReadonlySignal<boolean>;
   /** Card pick waiting for the player, shown as a modal deck picker over the current screen. */

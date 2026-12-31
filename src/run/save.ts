@@ -1,8 +1,8 @@
 // Persistence. Whatever is in storage, loading yields a usable value or null and never throws.
 import type { Screen } from '../game/contracts';
 import type {
-  ActMap, Card, CardPick, CharacterId, EventChoice, EventOutcome, HandType, LawId, Loadout, MapNode, MetaState, NodeKind, Offer,
-  PlayerStats, RunRecord, RunState, RunStats, Settings, ShopItem, Suit,
+  ActMap, Card, CardPick, CharacterId, Ended, EventChoice, EventOutcome, HandType, LawId, Loadout, MapNode, MetaState, NodeKind, Offer,
+  Paid, PlayerStats, RunRecord, RunState, RunStats, Settings, ShopItem, Suit,
 } from '../shared/types';
 import { BASE_STATS } from '../sim/config';
 import { BOSS_STATS, ENEMY_STATS } from '../sim/enemyConfig';
@@ -44,6 +44,10 @@ export const KEY = {
   learned: 'deadhand.learned',
   /** What an upgrade has to tell the player and has not yet. */
   notes: 'deadhand.notes',
+  /** Runs booked and what each paid. A key of its own, as for the Codex. */
+  ended: 'deadhand.ended',
+  /** An upgrade that was being written: finished at the next start if it was cut off. */
+  upgrading: 'deadhand.upgrading',
 };
 
 // ---------- Untrusted values ----------
@@ -101,6 +105,8 @@ export const RUN_VERSION = 3;
 /** The version that added what the second copy in `career` holds. */
 const CAREER_VERSION = 2;
 export const HISTORY_KEPT = 30;
+export const ENDED_KEPT = 100;
+const PAID: readonly (keyof Paid)[] = ['markers', 'xp', 'runs', 'wins', 'played', 'losses', 'kills', 'flushes', 'clean', 'dealer', 'upstairs'];
 
 const characterIds = CHARACTERS.map((c) => c.id);
 const sidearmIds = SIDEARMS.map((g) => g.id);
@@ -149,6 +155,29 @@ function readRecord(v: unknown): RunRecord | null {
     ...(id ? { id } : {}),
     ...(whole(r.at, 0) ? { at: whole(r.at, 0) } : {}),
   };
+}
+
+function readEnded(v: unknown): Ended[] {
+  const out: Ended[] = [];
+  for (const raw of list(v)) {
+    const e = obj(raw);
+    const id = typeof e.id === 'string' && e.id.length > 0 && e.id.length <= 65 ? e.id : null;
+    const character = oneOf(e.character, characterIds);
+    if (!id || !character) continue;
+    const paid: Paid = {};
+    for (const k of PAID) {
+      const n = whole(obj(e.paid)[k], 0);
+      if (n) paid[k] = n;
+    }
+    out.push({ id, n: whole(e.n, 0), character, paid });
+  }
+  return out;
+}
+
+/** The newest booked runs of both lists, one entry an id: `fresh` speaks for an id that both hold. */
+export function joinEnded(kept: readonly Ended[], fresh: readonly Ended[]): Ended[] {
+  const by = new Map([...kept, ...fresh].map((e) => [e.id, e]));
+  return [...by.values()].sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, ENDED_KEPT);
 }
 
 /** A career from before contracts that has not been rewritten yet. */
@@ -236,6 +265,8 @@ export function loadMeta(storage: StorageLike): MetaState {
   if (career !== m && !Object.keys(career).length) upgradeFromV1(meta);
   const codex = codexIn(storage);
   if (codex) meta.codex = codex;
+  const ended = readEnded(read(storage, KEY.ended));
+  if (ended.length) meta.ended = joinEnded([], ended);
   // Each of these follows from another, so damage to one list costs nothing.
   for (const x of CONTRACTS) if (meta.contracts.includes(x.id)) grant(meta, x.reward);
   for (const key of [...meta.unlocked]) {
@@ -270,8 +301,11 @@ export function saveMeta(storage: StorageLike, meta: MetaState): void {
   const stored = obj(read(storage, KEY.meta));
   if (stored.version === 1 && read(storage, KEY.backup) === null) write(storage, KEY.backup, stored);
   if (stored.version === 2 && read(storage, KEY.backup2) === null) write(storage, KEY.backup2, stored);
-  write(storage, KEY.meta, meta);
-  write(storage, KEY.metaSpare, meta);
+  const { ended, ...career } = meta;
+  // Only ever added to, as the Codex is. Before the career, so that no run is counted and not listed.
+  if (ended) write(storage, KEY.ended, joinEnded(readEnded(read(storage, KEY.ended)), ended));
+  write(storage, KEY.meta, career);
+  write(storage, KEY.metaSpare, career);
   // Only ever added to: a copy read a while ago must not take back what another tab has met since.
   if (meta.codex) write(storage, KEY.codex, codexIn(storage, meta.codex));
   const { unlocked, contracts, progress, pinned, totals, mastery, rooms, drink, grip, last, history, heard, upstairs, endless, weekly } = meta;
