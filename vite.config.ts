@@ -19,8 +19,8 @@ function offlineCopy(): Plugin {
       const files = readdirSync(out, { recursive: true, withFileTypes: true })
         .filter((f) => f.isFile())
         .map((f) => join(f.parentPath, f.name).slice(out.length).replaceAll('\\', '/'))
-        // Shown by the install dialog only.
-        .filter((f) => f !== '/sw.js' && !f.startsWith('/screenshots/'))
+        // Shown by the install dialog only; the third-party notices are not needed to play.
+        .filter((f) => f !== '/sw.js' && f !== '/licenses.txt' && !f.startsWith('/screenshots/'))
         .sort();
       const template = readFileSync(new URL('./src/sw.template.js', import.meta.url), 'utf8');
       const hash = createHash('sha256').update(template);
