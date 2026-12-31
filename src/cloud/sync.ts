@@ -623,7 +623,6 @@ export class CloudSync {
       return stale ? this.upload(r, here, about) : this.done(st, mine);
     }
     const found = this.baseFor(st, doc);
-    if (process.env.LOG) process.stdout.write(`   MERGE ${st.device} base=${found ? JSON.stringify(found.seen) + ' m=' + JSON.parse(found.bundle['deadhand.meta']!).markers : 'common'} doc=${JSON.stringify(doc.seen)} here.m=${here.meta.markers} doc.m=${doc.side.meta.markers} v${this.version} stale=${stale}\n`);
     const base = found ? sideOf(this.lift(found.bundle), 0) : common(here, doc.side);
     const was = keyOf(base);
     if (theirs === was) return this.upload(r, here, about);
@@ -761,7 +760,6 @@ export class CloudSync {
     st.pending = 'do';
     // Remembered before it is sent: the reply may never come.
     if (!this.save(st)) { this.halt(st, 'no-room'); return; }
-    if (process.env.LOG) process.stdout.write(`   UP ${st.device} seen=${JSON.stringify(seen)} m=${side.meta.markers} runs=${side.meta.runs} ended=${JSON.stringify((side.meta.ended ?? []).map((e) => e.id + ':' + e.paid.markers))}\n`);
     const out = await encodeDoc({
       format: FORMAT, schema: this.version, career: o.career, epoch: o.epoch, seen, ids, by: st.device, at: side.at || now, bundle,
     });

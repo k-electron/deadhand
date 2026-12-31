@@ -34,6 +34,7 @@ Games
   that gold or of the character's health, including a game of Russian roulette.
 - **Violence and other content:** cartoon shooting in a flat printed style, without gore. The hero is a skeleton, the
   enemies are casino staff, dice and chips. The story speaks of death and debt. There is a bar that pours drinks.
-- **Data:** the game asks for no sign-in or personal details and has no tracking. Progress is stored in the
-  browser; Settings has "Move progress", which carries it to another browser or device as a code.
+- **Data:** no sign-in is needed on the website, and there is no tracking. Progress is stored in the browser. A player
+  can turn on "Cloud save" in Settings, which keeps one copy of it in the player's own Puter key-value store. Opened
+  from Puter, where the player is signed in already, it is on by itself; Settings turns it off or deletes the copy.
 - **Third-party code:** the notices of the libraries used are in `licenses.txt`, served with the game.

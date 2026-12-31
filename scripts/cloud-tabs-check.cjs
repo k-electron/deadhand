@@ -11,6 +11,8 @@ const ok = (yes, what) => { if (!yes) throw new Error(`FAILED: ${what}`); consol
 
 async function make() {
   const { build } = await import('vite');
+  // Without the real thing: its own engine, with nobody signed in, would share the save with the pretend one.
+  process.env.VITE_PUTER_APP = '';
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'deadhand-cloud-'));
   await build({
     root, logLevel: 'error', build: { outDir: out, emptyOutDir: true },

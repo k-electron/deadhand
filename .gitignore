@@ -1,6 +1,8 @@
 node_modules
 dist
 .env*
+# Holds nothing secret: the public id of the game on puter.com.
+!.env.production
 *.log
 .playtest
 test-results
