@@ -4,11 +4,11 @@ import { signal, type Signal } from '@preact/signals';
 import { ROOMS, type RoomId } from '../run/bar';
 import { readBundle, type Bundle } from '../run/bundle';
 import { PERKS } from '../run/perks';
-import { KEY, newerStored, RUN_VERSION, saveRun, versionIn } from '../run/save';
+import { finishWrites, KEY, newerStored, RUN_VERSION, saveRun, versionIn, writeTogether } from '../run/save';
 import { STEPS, type UpgradeStep } from '../run/steps';
-import { applyBundle, BEFORE, gather } from '../run/transfer';
+import { BEFORE, changesFor, gather, MOVED } from '../run/transfer';
 import { upgrade, upgradeStored, type Note } from '../run/upgrade';
-import { covers, decodeDoc, encodeDoc, FORMAT, hash, joinSeen, MAX_WRITE, type CloudDoc, type Decoded, type Vector } from './doc';
+import { covers, decodeDoc, encodeDoc, FORMAT, hash, joinSeen, MAX_WRITE, type CloudDoc, type Decoded, type Ids, type Writes } from './doc';
 import { common, join, merge, type Undone } from './merge';
 import { bundleOf, keyOf, little, runKey, sideOf, summary, type Side, type Summary } from './side';
 import { StoreError, type Account, type Store, type StoreErrorKind } from './store';
@@ -91,14 +91,22 @@ export interface Deps {
   idle(): boolean;
   /** Progress was replaced: read it again. */
   applied(): void;
+  /** Another tab is playing the stored run: it is not to be replaced. */
+  elsewhere?(): Promise<boolean>;
   /** For tests. */
   steps?: readonly UpgradeStep[];
 }
 
 /** A state this device and the cloud have both held. */
-interface Base { seen: Vector; bundle: Bundle }
+interface Base extends Writes { bundle: Bundle }
+/** How many of its own writes a device remembers, to know them again. */
+const MINE_KEPT = 32;
+
+/** The shape of what is kept on the device. A higher one is from a newer build and is left alone. */
+const STATE_VERSION = 1;
 
 interface State {
+  v: number;
   on: boolean;
   device: string;
   account: string;
@@ -106,13 +114,15 @@ interface State {
   /** Empty until first linked. */
   career: string;
   epoch: number;
-  /** Uploads made by this device. */
-  n: number;
   /** The writes that what is here includes. */
-  seen: Vector;
+  seen: Writes['seen'];
+  ids: Ids;
+  /** How often this device has written, and the ids of the last times. */
+  n: number;
+  mine: string[];
   bases: Base[];
-  /** Uploaded and not yet known to have arrived. */
-  sent: (Base & { n: number }) | null;
+  /** Uploaded, under this id, and not yet known to have arrived. */
+  sent: (Base & { by: string; id: string; n: number }) | null;
   /** The mark of the copy kept from before the last move. When it changes, someone moved a save here. */
   moved: string;
   /** The mark of what was last synced, and of the last change seen and when. */
@@ -131,6 +141,8 @@ interface State {
   empty: number;
   /** Progress here was wiped on purpose. */
   wiped: boolean;
+  /** Counts the times syncing was told to leave off, so that a round under way, in any tab, does. */
+  cut: number;
 }
 
 interface Decision { kind: Kind; choice: Choice; shown: string }
@@ -144,13 +156,50 @@ interface Round {
   doc: (CloudDoc & { side: Side }) | null;
   here: Side;
   decision: Decision | undefined;
+  /** Another tab is playing the run stored here. */
+  busy: boolean;
 }
 
 const differs = (a: Side, b: Side): boolean => keyOf(a) !== keyOf(b) || runKey(a) !== runKey(b);
 
-const isState = (v: unknown): v is State =>
-  typeof v === 'object' && v !== null && typeof (v as State).device === 'string' && Array.isArray((v as State).bases)
-  && typeof (v as State).n === 'number' && typeof (v as State).seen === 'object';
+// ---------- The state, as read ----------
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
+const entries = <T>(v: unknown, ok: (x: unknown) => x is T): Record<string, T> =>
+  Object.fromEntries(Object.entries(isObject(v) ? v : {}).filter((e): e is [string, T] => ok(e[1])));
+const writes = (v: unknown): Writes => ({
+  seen: entries(isObject(v) ? v.seen : null, (x): x is number => count(x) === x),
+  ids: entries(isObject(v) ? v.ids : null, (x): x is string => typeof x === 'string'),
+});
+const baseOf = (v: unknown): Base | null =>
+  (isObject(v) && isObject(v.bundle) && Object.values(v.bundle).every((x) => typeof x === 'string')
+    ? { ...writes(v), bundle: v.bundle as Bundle } : null);
+/** A base is only any use whole: one that cannot be read would count everything twice. */
+const sound = (b: Base): boolean => readBundle(b.bundle).state === 'ok';
+const HALTS: readonly State['halt'][] = ['', 'signed-out', 'ask', 'newer', 'wrong-app', 'damaged-here', 'no-room', 'too-big', 'unknown'];
+
+/** Anything at all may be under the key. Null when it is not a state of this shape; a bad field is left out. */
+function stateOf(v: unknown): State | null {
+  if (!isObject(v) || v.v !== STATE_VERSION || typeof v.device !== 'string' || !v.device) return null;
+  const sent = isObject(v.sent) && typeof v.sent.id === 'string' && typeof v.sent.by === 'string' ? baseOf(v.sent) : null;
+  const gave = v.sent as { id: string; by: string; n: unknown };
+  const changed = isObject(v.changed) ? v.changed : {};
+  return {
+    v: STATE_VERSION, on: v.on === true, device: v.device, account: text(v.account), name: text(v.name), career: text(v.career),
+    epoch: count(v.epoch), ...writes(v), n: count(v.n),
+    mine: (Array.isArray(v.mine) ? v.mine : []).filter((x): x is string => typeof x === 'string').slice(-MINE_KEPT),
+    bases: (Array.isArray(v.bases) ? v.bases : []).flatMap((b) => baseOf(b) ?? []).slice(-BASES_KEPT),
+    sent: sent && { ...sent, by: gave.by, id: gave.id, n: count(gave.n) },
+    moved: text(v.moved), synced: text(v.synced), changed: { mark: text(changed.mark), at: num(changed.at) },
+    at: num(v.at), wrote: num(v.wrote), fails: count(v.fails), retry: num(v.retry),
+    pending: v.pending === 'play' || v.pending === 'do' ? v.pending : '',
+    halt: HALTS.includes(v.halt as State['halt']) ? (v.halt as State['halt']) : '',
+    empty: num(v.empty), wiped: v.wiped === true, cut: count(v.cut),
+  };
+}
 
 export class CloudSync {
   readonly status: Signal<Status>;
@@ -181,6 +230,7 @@ export class CloudSync {
 
   /** Turns cloud saves on, and syncs. */
   async start(): Promise<void> {
+    if (this.ahead()) { this.status.value = { state: 'stopped', reason: 'newer' }; return; }
     const st = this.load() ?? this.fresh();
     st.on = true;
     st.halt = '';
@@ -201,17 +251,31 @@ export class CloudSync {
   /** Stops syncing. Both copies stay, and turning it on again goes on from here. */
   stop(): void {
     const st = this.load();
-    if (st) this.save({ ...st, on: false, pending: '' });
+    if (st) this.save({ ...st, on: false, pending: '', cut: st.cut + 1 });
     this.status.value = { state: 'off' };
   }
 
-  /** Removes the cloud copy and forgets this device's link to it. False if it could not; then nothing has changed. */
+  /**
+   * Removes the cloud copy and forgets this device's link to it. False if it could not; then nothing has changed.
+   * The copy removed is the linked one: signed in as someone else, that is asked about instead.
+   */
   remove(): Promise<boolean> {
     return this.enqueue(async () => {
+      // Not while another tab is in the middle of a round: it would write the copy back.
+      if (this.lease()) return false;
+      let other = false;
       try {
-        await this.d.store.remove();
+        const st = this.load();
+        if (st?.account && (await this.d.store.who()).id !== st.account) other = true;
+        else await this.d.store.remove();
       } catch (err) {
         this.fail(err);
+        return false;
+      } finally {
+        this.release();
+      }
+      if (other) {
+        await this.round('button');
         return false;
       }
       try { this.d.storage.removeItem(STATE_KEY); } catch { /* nothing to do */ }
@@ -224,7 +288,7 @@ export class CloudSync {
   signedOut(): void {
     const st = this.load();
     if (!st?.on) return;
-    this.save({ ...st, halt: 'signed-out', pending: '' });
+    this.save({ ...st, halt: 'signed-out', pending: '', cut: st.cut + 1 });
     this.account.value = null;
     this.status.value = { state: 'waiting', reason: 'signed-out' };
   }
@@ -239,24 +303,35 @@ export class CloudSync {
 
   private fresh(): State {
     return {
-      on: false, device: this.d.random(), account: '', name: '', career: '', epoch: 0, n: 0, seen: {}, bases: [], sent: null,
-      moved: this.kept(), synced: '', changed: { mark: '', at: 0 }, at: 0, wrote: 0, fails: 0, retry: 0, pending: '', halt: '',
-      empty: 0, wiped: false,
+      v: STATE_VERSION, on: false, device: this.d.random(), account: '', name: '', career: '', epoch: 0, seen: {}, ids: {},
+      n: 0, mine: [], bases: [], sent: null, moved: this.kept(), synced: '', changed: { mark: '', at: 0 }, at: 0, wrote: 0, fails: 0, retry: 0,
+      pending: '', halt: '', empty: 0, wiped: false, cut: 0,
     };
   }
 
-  private load(): State | null {
+  private stored(): unknown {
     try {
-      const v: unknown = JSON.parse(this.d.storage.getItem(STATE_KEY) ?? 'null');
-      return isState(v) ? v : null;
+      return JSON.parse(this.d.storage.getItem(STATE_KEY) ?? 'null');
     } catch {
       return null;
     }
   }
 
+  private load(): State | null {
+    return stateOf(this.stored());
+  }
+
+  /** A newer build keeps something here that this one does not know. */
+  private ahead(): boolean {
+    const v = this.stored();
+    return isObject(v) && num(v.v) > STATE_VERSION;
+  }
+
   /** One write, read back: a state half saved would count a change twice. */
   private save(st: State): boolean {
     try {
+      // A change cut off earlier holds a state too: finished first, or this write would make it look overtaken.
+      if (!finishWrites(this.d.storage)) return false;
       const text = JSON.stringify(st);
       this.d.storage.setItem(STATE_KEY, text);
       return this.d.storage.getItem(STATE_KEY) === text;
@@ -265,8 +340,12 @@ export class CloudSync {
     }
   }
 
-  private kept(): string {
-    try { return hash(this.d.storage.getItem(BEFORE) ?? ''); } catch { return ''; }
+  private kept(before?: string | null): string {
+    try {
+      return hash((before ?? this.d.storage.getItem(BEFORE) ?? '') + (this.d.storage.getItem(MOVED) ?? ''));
+    } catch {
+      return '';
+    }
   }
 
   // ---------- One tab at a time ----------
@@ -275,7 +354,9 @@ export class CloudSync {
   private lease(): 'tab' | 'no-room' | null {
     try {
       const now = this.d.now();
-      const held = JSON.parse(this.d.storage.getItem(LEASE_KEY) ?? 'null') as { tab?: string; until?: number } | null;
+      let held = null as { tab?: string; until?: number } | null;
+      // One that cannot be read is nobody's.
+      try { held = JSON.parse(this.d.storage.getItem(LEASE_KEY) ?? 'null') as typeof held; } catch { /* taken over */ }
       // One dated further ahead than any lease lasts comes from a clock since put back.
       if (held && held.tab !== this.tab && Number(held.until) > now && Number(held.until) <= now + LEASE) return 'tab';
       const mine = JSON.stringify({ tab: this.tab, until: now + LEASE });
@@ -331,13 +412,28 @@ export class CloudSync {
   }
 
   private async round(why: Why, decision?: Decision): Promise<void> {
-    const st = this.load();
-    if (!st?.on) { this.status.value = { state: 'off' }; return; }
+    try {
+      await this.attempt(why, decision);
+    } catch {
+      // Storage that will not be read. Nothing is remembered about it: the next round may find it well.
+      this.status.value = { state: 'stopped', reason: 'unknown' };
+    }
+  }
+
+  private async attempt(why: Why, decision?: Decision): Promise<void> {
+    let st = this.load();
+    if (!st?.on) { this.status.value = this.ahead() ? { state: 'stopped', reason: 'newer' } : { state: 'off' }; return; }
+    // Something cut off while being written is finished before anything is read.
+    if (!finishWrites(this.d.storage)) { this.status.value = { state: 'stopped', reason: 'no-room' }; return; }
+    // Asked before the state is read, so that nothing waits between reading it and writing it.
+    const busy = why === 'auto' && await this.busy();
+    st = this.load();
+    if (!st?.on) return;
     const now = this.d.now();
     if (why === 'auto') {
       if (st.halt) return;
       if (now < st.retry && st.retry - now <= BACKOFF.at(-1)!) return;
-      if (st.pending === 'play' && !this.d.idle()) return;
+      if (st.pending === 'play' && (!this.d.idle() || busy)) return;
       if (!st.pending) {
         const here = this.local(st);
         if (here && hash(keyOf(here)) === st.synced) return;
@@ -349,25 +445,43 @@ export class CloudSync {
     const blocked = this.lease();
     if (blocked) { this.blocked(st, blocked); return; }
     try {
-      await this.exchange(why, decision);
+      await this.exchange(why, st.cut, decision);
     } catch (err) {
-      this.fail(err);
+      this.fail(err, st.cut);
     } finally {
       this.release();
     }
   }
 
-  private async exchange(why: Why, decision?: Decision): Promise<void> {
+  private async busy(): Promise<boolean> {
+    try {
+      return !!await this.d.elsewhere?.();
+    } catch {
+      return false;
+    }
+  }
+
+  /** The state as it is now, or null if the round that began at `cut` is to leave off. */
+  private live(cut: number): State | null {
+    const st = this.load();
+    if (!st?.on) { this.status.value = { state: 'off' }; return null; }
+    if (st.cut === cut) return st;
+    this.status.value = { state: 'waiting', reason: st.halt === 'signed-out' ? 'signed-out' : 'later' };
+    return null;
+  }
+
+  private async exchange(why: Why, cut: number, decision?: Decision): Promise<void> {
     const { d } = this;
     this.status.value = { state: 'working' };
     const who = await d.store.who();
-    if (!this.load()?.on) { this.status.value = { state: 'off' }; return; }
+    if (!this.live(cut)) return;
     this.account.value = who;
     const raw = await d.store.read();
     const dec: Decoded = await decodeDoc(raw, this.version);
+    const busy = await this.busy();
     // Read again: turning sync off while the reply was on its way counts. From here to the upload nothing waits.
-    const st = this.load();
-    if (!st?.on) { this.status.value = { state: 'off' }; return; }
+    const st = this.live(cut);
+    if (!st) return;
     const blocked = this.lease();
     if (blocked) { this.blocked(st, blocked); return; }
     st.halt = '';
@@ -380,7 +494,7 @@ export class CloudSync {
       const bundle = upgrade(dec.doc.bundle, this.steps);
       doc = { ...dec.doc, bundle, side: sideOf(bundle, dec.doc.at) };
     }
-    const round: Round = { st, why, who, raw, doc, here, decision };
+    const round: Round = { st, why, who, raw, doc, here, decision, busy };
     await this.decide(round, dec.state === 'damaged');
   }
 
@@ -390,8 +504,8 @@ export class CloudSync {
       const choice = this.ask(r, 'account', doc ? ['theirs', 'bring', 'stop'] : ['bring', 'stop'], { was: st.name, now: who.name });
       if (!choice) return;
       // Nothing remembered about the other account's cloud applies to this one.
-      Object.assign(st, { account: who.id, name: who.name, career: '', epoch: 0, seen: {}, bases: [], sent: null, empty: 0 });
-      if (choice === 'theirs') return this.take(r, doc!.side);
+      Object.assign(st, { account: who.id, name: who.name, career: '', epoch: 0, seen: {}, ids: {}, bases: [], sent: null, empty: 0 });
+      if (choice === 'theirs') return this.take(r, doc!.side, { keep: here });
       return this.upload(r, here, { career: this.d.random(), epoch: (doc?.epoch ?? 0) + 1, replaces: true });
     }
     st.account = who.id;
@@ -402,18 +516,14 @@ export class CloudSync {
       return this.upload(r, here, { career: st.career || this.d.random(), epoch: st.epoch || 1, replaces: true });
     }
 
-    // The last upload arrived, or something built on it did.
-    if (st.sent && doc && doc.career === st.career && doc.epoch === st.epoch && (doc.seen[st.device] ?? 0) >= st.sent.n) {
-      this.held(st, st.sent);
-      st.sent = null;
-    }
+    this.recognise(st, doc);
 
     if (st.career) {
       const over = { career: st.career, epoch: Math.max(st.epoch, doc?.epoch ?? 0) + 1, replaces: true };
       if (st.moved !== this.kept()) {
         const choice = this.ask(r, 'moved', doc ? ['replace', 'cloud', 'stop'] : ['replace', 'stop']);
         if (!choice) return;
-        return choice === 'cloud' ? this.take(r, doc!.side) : this.upload(r, here, over);
+        return choice === 'cloud' ? this.take(r, doc!.side, { keep: here }) : this.upload(r, here, over);
       }
       if (st.wiped) {
         st.wiped = false;
@@ -425,6 +535,8 @@ export class CloudSync {
       // Never said to have arrived, and never read back: writing it again cannot undo anyone's deletion.
       if (!st.career || (!st.bases.length && !st.wrote)) return this.upload(r, here, { career: st.career || this.d.random(), epoch: st.epoch || 1 });
       const now = this.d.now();
+      // Dated ahead of now: the clock has been put back since.
+      if (st.empty > now) st.empty = now;
       if (r.why !== 'button' && (!st.empty || now - st.empty < SURE)) {
         st.empty ||= now;
         st.pending = 'do';
@@ -439,32 +551,63 @@ export class CloudSync {
     // Nothing at all here, though there was: take the cloud's rather than upload the hole.
     if (st.career && readBundle(gather(this.d.storage)).state === 'empty') return this.take(r, doc.side);
     if (!st.career || doc.career !== st.career) return this.link(r);
-    if (doc.epoch > st.epoch) return this.take(r, doc.side, { replaced: true });
+    if (doc.epoch > st.epoch) return this.take(r, doc.side, { replaced: true, keep: here });
     // Our replacement never arrived, or an old copy was read.
     if (doc.epoch < st.epoch) return this.upload(r, here, { career: st.career, epoch: st.epoch, replaces: true });
     return this.reconcile(r);
   }
 
+  /**
+   * Looks for this device in what the cloud holds: whether its last upload arrived, or something built on it did, and
+   * whether another is writing under its name, as a copy of this browser would. Then it takes a new name.
+   */
+  private recognise(st: State, doc: Round['doc']): void {
+    if (!doc) return;
+    const by = (d: string): string | undefined => (Object.hasOwn(doc.ids, d) ? doc.ids[d] : undefined);
+    const last = (d: string): number => (Object.hasOwn(doc.seen, d) ? doc.seen[d]! : 0);
+    const own = (id: string | undefined): boolean => id !== undefined && st.mine.includes(id);
+    const { sent } = st;
+    if (sent && doc.career === st.career && doc.epoch === st.epoch
+      && (by(sent.by) === sent.id || (last(sent.by) > sent.n && own(by(sent.by))))) {
+      this.held(st, sent, sent.bundle);
+      st.sent = null;
+    }
+    const me = st.device;
+    if (!last(me) || own(by(me))) return;
+    // Only a shared state that the other has not written past under this name is still sure to be shared.
+    st.bases = st.bases.filter((b) => !b.seen[me] || (b.seen[me] === last(me) && b.ids[me] === by(me)));
+    st.sent = null;
+    delete st.seen[me];
+    delete st.ids[me];
+    Object.assign(st, { device: this.d.random(), n: 0, mine: [] });
+  }
+
   /** No shared past: the first round, or the cloud holds another career. */
   private async link(r: Round): Promise<void> {
-    const { here } = r;
+    const { here, st } = r;
     const doc = r.doc!;
     const same = { career: doc.career, epoch: doc.epoch };
     const over = { career: doc.career, epoch: doc.epoch + 1, replaces: true };
+    // What is here is to replace the cloud's. Noted with the change itself, so that a page closed before the upload
+    // sends it at the next start and asks nothing again.
+    const replacing = (side: Side, keep?: Side): boolean => {
+      Object.assign(st, { career: over.career, epoch: over.epoch, seen: {}, ids: {}, bases: [], sent: null });
+      return this.apply(r, side, keep);
+    };
     if (keyOf(here) === keyOf(doc.side)) return this.take(r, doc.side);
     // Little here: the cloud's, with what was explained and met here.
     if (little(here)) return this.take(r, join(doc.side, here), same);
     if (little(doc.side)) {
       const both = join(here, doc.side);
-      if (keyOf(both) !== keyOf(here) && !this.apply(r, both)) return;
+      if (keyOf(both) !== keyOf(here) && !replacing(both)) return;
       return this.upload(r, both, over);
     }
     const choice = this.ask(r, 'first', ['here', 'cloud', 'stop']);
     if (!choice) return;
-    if (choice === 'cloud') return this.take(r, join(doc.side, here), same);
+    if (choice === 'cloud') return this.take(r, join(doc.side, here), { ...same, keep: here });
     const both = join(here, doc.side);
     // The cloud's is the one kept to be put back.
-    if (!this.apply(r, both, doc.side)) return;
+    if (!replacing(both, doc.side)) return;
     return this.upload(r, both, over);
   }
 
@@ -476,41 +619,60 @@ export class CloudSync {
     const [mine, theirs] = [keyOf(here), keyOf(doc.side)];
     const about = { career: doc.career, epoch: doc.epoch, replaces: stale };
     if (mine === theirs) {
-      this.held(st, doc);
-      st.seen = joinSeen(st.seen, doc.seen);
+      this.read(st, doc);
       return stale ? this.upload(r, here, about) : this.done(st, mine);
     }
-    const found = this.baseFor(st, doc.seen);
-    const base = found ? sideOf(upgrade(found.bundle, this.steps), 0) : common(here, doc.side);
+    const found = this.baseFor(st, doc);
+    if (process.env.LOG) process.stdout.write(`   MERGE ${st.device} base=${found ? JSON.stringify(found.seen) + ' m=' + JSON.parse(found.bundle['deadhand.meta']!).markers : 'common'} doc=${JSON.stringify(doc.seen)} here.m=${here.meta.markers} doc.m=${doc.side.meta.markers} v${this.version} stale=${stale}\n`);
+    const base = found ? sideOf(this.lift(found.bundle), 0) : common(here, doc.side);
     const was = keyOf(base);
     if (theirs === was) return this.upload(r, here, about);
     if (mine === was) return this.take(r, doc.side);
 
     let merged = merge(base, here, doc.side);
+    /** Once the player has chosen between two runs: the side not chosen, to be put back. */
+    let keep: Side | undefined;
     if ('ask' in merged) {
       const choice = this.ask(r, 'runs', ['here', 'cloud', 'stop']);
       if (!choice) return;
       merged = merge(base, here, doc.side, choice === 'here' ? 'a' : 'b');
+      keep = choice === 'here' ? doc.side : here;
     }
     if ('ask' in merged) return;
     const side = merged.side;
-    if (merged.undone.length) side.notes = [...side.notes, this.undoneNote(st, merged.undone)];
+    if (merged.undone.length) side.notes = [...side.notes, this.undoneNote(merged.undone)];
+    this.read(st, doc);
     // Nothing new for this device: it may be uploaded from the middle of a run.
-    if (differs(side, here) && !this.apply(r, side)) return;
-    this.held(st, doc);
-    st.seen = joinSeen(st.seen, doc.seen);
-    // Saved before the upload, which may be put off or fail: this device now holds what the cloud held.
-    this.save(st);
+    if (differs(side, here) || keep) {
+      if (!this.apply(r, side, keep)) return;
+    } else {
+      // Saved before the upload, which may be put off or fail: this device now holds what the cloud held.
+      this.save(st);
+    }
     return this.upload(r, side, about);
   }
 
-  /** Makes the cloud's side this device's. */
-  private async take(r: Round, side: Side, o: { replaced?: boolean; career?: string; epoch?: number } = {}): Promise<void> {
+  /**
+   * A shared copy brought up to date. A run the update would close is left out first: what closing it pays was never
+   * shared, since each side closed it from wherever it had got to, and its receipts say which paid more.
+   */
+  private lift(bundle: Bundle): Bundle {
+    const up = upgrade(bundle, this.steps);
+    if (bundle[KEY.run] === undefined || up[KEY.run] !== undefined) return up;
+    const rest = { ...bundle };
+    delete rest[KEY.run];
+    delete rest[KEY.screen];
+    return upgrade(rest, this.steps);
+  }
+
+  /** Makes the cloud's side this device's. `keep`: what is here is being replaced for good, and can be put back. */
+  private async take(r: Round, side: Side, o: { replaced?: boolean; career?: string; epoch?: number; keep?: Side } = {}): Promise<void> {
     const { st, here } = r;
     const doc = r.doc!;
-    if (o.replaced || doc.career !== st.career || doc.epoch !== st.epoch) Object.assign(st, { bases: [], sent: null, seen: {} });
+    if (o.replaced || doc.career !== st.career || doc.epoch !== st.epoch) Object.assign(st, { bases: [], sent: null, seen: {}, ids: {} });
     st.career = doc.career;
     st.epoch = doc.epoch;
+    this.read(st, doc);
     const result = { ...side, notes: [...side.notes, ...here.notes.filter((n) => n.local && !side.notes.some((m) => m.id === n.id))] };
     if (differs(result, here)) {
       const run = here.run;
@@ -523,12 +685,10 @@ export class CloudSync {
           text: 'Progress here was replaced by a save chosen on another device. Move progress can put the old one back.',
         }];
       }
-      if (!this.apply(r, result)) return;
+      if (!this.apply(r, result, o.keep)) return;
     } else {
       st.moved = this.kept();
     }
-    this.held(st, doc);
-    st.seen = joinSeen(st.seen, doc.seen);
     const mark = keyOf(result);
     if (mark !== keyOf(doc.side) || doc.schema < this.version) {
       this.save(st);
@@ -538,36 +698,40 @@ export class CloudSync {
   }
 
   /**
-   * Replaces what is stored here, keeping a copy that can be put back: of what was here, or `keep` in its place. False
-   * when it has to wait, or could not be done.
+   * Replaces what is stored here and, with it, what is remembered about the sync: all of it or none. `keep` is what
+   * Undo is to put back; without it that copy is left as it was, so that it goes back to before the player last chose.
+   * False when it has to wait, or could not be done.
    */
   private apply(r: Round, side: Side, keep?: Side): boolean {
     const { st } = r;
     const { storage } = this.d;
-    if (!this.d.idle()) {
-      // Nothing this round had decided is remembered: it is all decided again at the title.
+    const moves = runKey(r.here) !== runKey(side);
+    // Only at the title, and never the run another tab is playing.
+    if (!this.d.idle() || (moves && r.busy)) {
+      // Nothing this round had decided is remembered: it is all decided again later.
       this.wait({ ...(this.load() ?? st), pending: 'play', halt: '' }, 'play');
       return false;
     }
+    if (this.newerHere()) { this.halt(this.load() ?? st, 'newer'); return false; }
     const now = gather(storage);
     const device: Bundle = {};
     for (const k of DEVICE_KEYS) if (now[k] !== undefined) device[k] = now[k]!;
-    const bundle = { ...device, ...bundleOf(side, this.version) };
-    const unmoved = runKey(r.here) === runKey(side);
-    const owner = storage.getItem(KEY.owner);
+    const changes = changesFor({ ...device, ...bundleOf(side, this.version) });
+    // Another tab that has the old run stops writing it. A run that stays as it is stays as stored, and goes on.
+    if (moves) changes[KEY.owner] = '"moved"';
+    else for (const k of [KEY.run, KEY.runSpare, KEY.screen]) delete changes[k];
+    // Nothing worth having is not to take the place of an earlier copy.
+    if (keep && (!little(keep) || storage.getItem(BEFORE) === null)) {
+      changes[BEFORE] = JSON.stringify({ ...device, ...bundleOf(keep, this.version) });
+    }
+    st.moved = this.kept(changes[BEFORE]);
+    changes[STATE_KEY] = JSON.stringify(st);
     try {
-      applyBundle(storage, bundle);
-      if (keep) storage.setItem(BEFORE, JSON.stringify({ ...device, ...bundleOf(keep, this.version) }));
-      // Another tab playing this very run goes on playing it.
-      if (unmoved) {
-        if (owner === null) storage.removeItem(KEY.owner);
-        else storage.setItem(KEY.owner, owner);
-      }
+      writeTogether(storage, changes);
     } catch {
       this.halt(this.load() ?? st, 'no-room');
       return false;
     }
-    st.moved = this.kept();
     this.d.applied();
     return true;
   }
@@ -585,25 +749,31 @@ export class CloudSync {
       this.wait(st, 'later');
       return;
     }
-    const n = st.n + 1;
-    const seen = joinSeen(doc?.seen, st.seen, { [st.device]: n });
+    // Each write has an id of its own, so that two copies of one device can never be taken for each other.
+    const id = this.d.random();
+    const known = joinSeen(doc ?? undefined, st);
+    const n = 1 + Math.max(st.n, Object.hasOwn(known.seen, st.device) ? known.seen[st.device]! : 0);
+    const { seen, ids } = joinSeen(known, { seen: { [st.device]: n }, ids: { [st.device]: id } });
     const bundle = bundleOf(side, this.version, true);
     st.n = n;
-    st.sent = { n, seen, bundle };
+    st.mine = [...st.mine, id].slice(-MINE_KEPT);
+    st.sent = { by: st.device, id, n, seen, ids, bundle };
     st.pending = 'do';
     // Remembered before it is sent: the reply may never come.
     if (!this.save(st)) { this.halt(st, 'no-room'); return; }
+    if (process.env.LOG) process.stdout.write(`   UP ${st.device} seen=${JSON.stringify(seen)} m=${side.meta.markers} runs=${side.meta.runs} ended=${JSON.stringify((side.meta.ended ?? []).map((e) => e.id + ':' + e.paid.markers))}\n`);
     const out = await encodeDoc({
-      format: FORMAT, schema: this.version, career: o.career, epoch: o.epoch, seen, by: st.device, at: side.at || now, bundle,
+      format: FORMAT, schema: this.version, career: o.career, epoch: o.epoch, seen, ids, by: st.device, at: side.at || now, bundle,
     });
+    if (!this.live(st.cut)) return;
     if (out.length > MAX_WRITE) { this.halt(this.load() ?? st, 'too-big'); return; }
     if (o.replaces && raw !== null) await store.writeBefore(raw);
-    if (!this.load()?.on) { this.status.value = { state: 'off' }; return; }
+    if (!this.live(st.cut)) return;
     const blocked = this.lease();
     if (blocked) { this.blocked(this.load() ?? st, blocked); return; }
     await store.write(out);
-    const after = this.load();
-    if (!after?.on) return;
+    const after = this.live(st.cut);
+    if (!after) return;
     after.wrote = this.d.now();
     this.done(after, keyOf(side));
   }
@@ -615,28 +785,33 @@ export class CloudSync {
     this.status.value = { state: 'saved', at };
   }
 
-  private held(st: State, base: Base): void {
-    const text = JSON.stringify(base.bundle);
+  /** What was read from the cloud is now part of what is here. */
+  private read(st: State, doc: NonNullable<Round['doc']>): void {
+    this.held(st, doc, bundleOf(doc.side, this.version, true));
+    Object.assign(st, joinSeen(st, doc));
+  }
+
+  private held(st: State, { seen, ids }: Writes, bundle: Bundle): void {
+    const text = JSON.stringify(bundle);
     const rest = st.bases.filter((b) => JSON.stringify(b.bundle) !== text);
-    st.bases = [...rest, { seen: base.seen, bundle: base.bundle }].slice(-BASES_KEPT);
+    st.bases = [...rest, { seen, ids, bundle }].slice(-BASES_KEPT);
   }
 
   /** The newest shared state that the document has everything of. */
-  private baseFor(st: State, seen: Vector): Base | null {
-    const size = (b: Base): number => Object.values(b.seen).reduce((a, n) => a + n, 0);
+  private baseFor(st: State, doc: Writes): Base | null {
     let best: Base | null = null;
-    for (const b of st.bases) if (covers(seen, b.seen) && (!best || size(b) >= size(best))) best = b;
+    const size = (w: Writes): number => Object.values(w.seen).reduce((t, n) => t + n, 0);
+    for (const b of st.bases) if (covers(doc, b) && sound(b) && (!best || size(b) >= size(best))) best = b;
     return best;
   }
 
-  private undoneNote(st: State, undone: readonly Undone[]): Note {
+  private undoneNote(undone: readonly Undone[]): Note {
     const names = undone.map((u) => (u.kind === 'room' ? ROOMS[u.id as RoomId]?.name : PERKS.find((p) => p.id === u.id)?.name) ?? u.id);
     return {
-      id: `undo:${st.device}:${st.n}`,
+      id: `undo:${this.d.random()}`,
       text: `Two devices spent the same markers, so ${names.join(' and ')} ${names.length > 1 ? 'were' : 'was'} sold back.`,
     };
   }
-
   /** The player's answer if it is for this very question, else null with the question put up. */
   private ask(r: Round, kind: Kind, choices: Choice[], extra: { was?: string; now?: string } = {}): Choice | null {
     const shown = hash(`${keyOf(r.here)}|${r.doc ? keyOf(r.doc.side) : r.raw ?? ''}`);
@@ -662,12 +837,13 @@ export class CloudSync {
   private refuse(kind: Kind): void {
     const st = this.load();
     // Told to leave the cloud as it is: turned on again, this is a first link.
-    if (st && kind === 'moved') this.save({ ...st, career: '', epoch: 0, bases: [], sent: null, seen: {} });
+    if (st && kind === 'moved') this.save({ ...st, career: '', epoch: 0, bases: [], sent: null, seen: {}, ids: {} });
     this.stop();
   }
 
   private wait(st: State, reason: Waiting): void {
-    if (reason === 'later' && !st.pending) st.pending = 'do';
+    // Kept in mind, so that `tick` comes back to it: the tab in the way may be closed in the middle of its round.
+    if ((reason === 'later' || reason === 'tab') && !st.pending) st.pending = 'do';
     this.save(st);
     this.status.value = { state: 'waiting', reason };
   }
@@ -677,9 +853,9 @@ export class CloudSync {
     this.status.value = { state: 'stopped', reason };
   }
 
-  private fail(err: unknown): void {
-    const st = this.load();
-    if (!st) { this.status.value = { state: 'off' }; return; }
+  private fail(err: unknown, cut?: number): void {
+    const st = cut === undefined ? this.load() : this.live(cut);
+    if (!st?.on) { this.status.value = { state: 'off' }; return; }
     const kind = err instanceof StoreError ? err.kind : null;
     if (kind === null) { this.halt(st, 'unknown'); return; }
     if (kind === 'wrong-app') { this.halt(st, 'wrong-app'); return; }

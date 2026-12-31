@@ -46,9 +46,91 @@ export const KEY = {
   notes: 'deadhand.notes',
   /** Runs booked and what each paid. A key of its own, as for the Codex. */
   ended: 'deadhand.ended',
-  /** An upgrade that was being written: finished at the next start if it was cut off. */
+  /**
+   * Several keys being changed as one, by an upgrade, a moved save or a cloud save: finished at the next start if it was
+   * cut off. See `writeTogether`.
+   */
   upgrading: 'deadhand.upgrading',
 };
+
+// ---------- Changing several keys as one ----------
+
+/** What to store under each key. Null takes the key away. */
+export type Changes = Record<string, string | null>;
+/** Those keys as they were and as they are to be. */
+interface Journal { was: Changes; set: Changes }
+
+/** What frees room goes first, so that nothing on the way takes more than the larger of before and after. */
+function put(storage: StorageLike, to: Changes): void {
+  const grows = ([k, v]: [string, string | null]): number => (v === null ? -k.length : v.length) - (storage.getItem(k)?.length ?? -k.length);
+  const order = Object.entries(to).map((e) => [e, grows(e)] as const).sort((a, b) => a[1] - b[1]);
+  for (const [[k, v]] of order) {
+    if (v === null) storage.removeItem(k);
+    else if (storage.getItem(k) !== v) storage.setItem(k, v);
+  }
+}
+
+/**
+ * Stores all of these or none: what is to be written is noted first, so that a page closed half way through is finished
+ * at the next start. Throws when it could not be done, and then nothing is changed.
+ */
+export function writeTogether(storage: StorageLike, changes: Changes): void {
+  if (!finishWrites(storage)) throw new Error('an earlier change could not be finished');
+  const journal: Journal = { was: {}, set: {} };
+  for (const [k, v] of Object.entries(changes)) {
+    const old = storage.getItem(k);
+    if (old === v) continue;
+    journal.was[k] = old;
+    journal.set[k] = v;
+  }
+  if (!Object.keys(journal.set).length) return;
+  storage.setItem(KEY.upgrading, JSON.stringify(journal));
+  try {
+    put(storage, journal.set);
+  } catch (err) {
+    // Put back as it was. If even that fails, the note stays and the next start finishes the job.
+    try {
+      put(storage, journal.was);
+      storage.removeItem(KEY.upgrading);
+    } catch { /* kept for later */ }
+    throw err;
+  }
+  try { storage.removeItem(KEY.upgrading); } catch { /* found finished at the next start */ }
+}
+
+const isChanges = (v: unknown): v is Changes =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+  && Object.entries(v).every(([k, x]) => k.startsWith('deadhand.') && (x === null || typeof x === 'string'));
+
+/**
+ * Finishes a change that was cut off: forward, or back if there is no room to go forward. False when neither can be done
+ * yet. To be called before progress is read. One that something else has written over since is not finished: what had
+ * been done of it is taken back, and what was written meanwhile is left.
+ */
+export function finishWrites(storage: StorageLike): boolean {
+  try {
+    const raw = storage.getItem(KEY.upgrading);
+    if (raw === null) return true;
+    const { was, set } = obj(read(storage, KEY.upgrading)) as Partial<Journal>;
+    if (isChanges(was) && isChanges(set)) {
+      const keys = Object.keys(set).filter((k) => was[k] !== undefined);
+      const now = (k: string): string | null => storage.getItem(k);
+      if (keys.every((k) => now(k) === was[k] || now(k) === set[k])) {
+        try {
+          put(storage, set);
+        } catch {
+          put(storage, was);
+        }
+      } else if (keys.some((k) => was[k] !== set[k] && now(k) === was[k])) {
+        put(storage, Object.fromEntries(keys.filter((k) => now(k) === set[k]).map((k) => [k, was[k]!])));
+      }
+    }
+    storage.removeItem(KEY.upgrading);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // ---------- Untrusted values ----------
 
@@ -111,10 +193,12 @@ const PAID: readonly (keyof Paid)[] = ['markers', 'xp', 'runs', 'wins', 'played'
 const characterIds = CHARACTERS.map((c) => c.id);
 const sidearmIds = SIDEARMS.map((g) => g.id);
 
-const strings = (v: unknown): string[] => [...new Set(list(v).filter((x): x is string => typeof x === 'string'))];
+/** Far more than any list here grows to: one that long did not come from the game, and would be slow to work with. */
+const LISTED = 2000;
+const strings = (v: unknown): string[] => [...new Set(list(v).filter((x): x is string => typeof x === 'string'))].slice(0, LISTED);
 const counts = (v: unknown): Record<string, number> => {
   const out: Record<string, number> = {};
-  for (const [k, n] of Object.entries(obj(v))) if (typeof n === 'number' && Number.isFinite(n)) out[k] = Math.max(0, n);
+  for (const [k, n] of Object.entries(obj(v)).slice(0, LISTED)) if (typeof n === 'number' && Number.isFinite(n)) out[k] = num(n, 0);
   return out;
 };
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
@@ -147,7 +231,8 @@ function readRecord(v: unknown): RunRecord | null {
     rooms: whole(r.rooms, 0),
     bestHit: num(r.bestHit, 0),
     seed: text(r.seed) ?? '',
-    killer: (text(r.killer) as RunRecord['killer']) ?? null,
+    killer: typeof r.killer === 'string' && (Object.hasOwn(ENEMY_STATS, r.killer) || Object.hasOwn(BOSS_STATS, r.killer))
+      ? (r.killer as RunRecord['killer']) : null,
     ...(oneOf(r.how, LOSSES) ? { how: oneOf(r.how, LOSSES)! } : {}),
     // With an id, 0 rooms past the House is kept too: it says that the climb has been booked.
     ...(whole(r.beyond, 0) || (id && r.beyond === 0) ? { beyond: whole(r.beyond, 0) } : {}),
@@ -592,4 +677,8 @@ export const claimRun = (storage: StorageLike, tab: string): void => write(stora
 export function ownsRun(storage: StorageLike, tab: string): boolean {
   const owner = read(storage, KEY.owner);
   return owner === null || owner === tab;
+}
+export function runOwner(storage: StorageLike): string | null {
+  const owner = read(storage, KEY.owner);
+  return typeof owner === 'string' ? owner : null;
 }

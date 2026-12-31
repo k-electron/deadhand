@@ -88,7 +88,7 @@ async function sample(): Promise<CloudDoc> {
   const w = new World(3);
   const d = w.device('a');
   play(w, d, 40);
-  return { format: FORMAT, schema: 3, career: 'c', epoch: 1, seen: { a: 1 }, by: 'a', at: 5, bundle: bundleOf(side(d, 5), 3, true) };
+  return { format: FORMAT, schema: 3, career: 'c', epoch: 1, seen: { a: 1 }, ids: { a: 'x' }, by: 'a', at: 5, bundle: bundleOf(side(d, 5), 3, true) };
 }
 
 describe('the cloud document', () => {

@@ -9,7 +9,9 @@ any of it, and so no player can turn it on yet. Sections marked "to build" are s
 ## Ground rules
 1. Off until the player turns it on. No Puter code is fetched before that (inside puter.com it is on, since the player is
    signed in there; see "Where it runs"). The engine makes no call and writes nothing until `start()`.
-2. A device's save is never replaced without a copy that can be put back (`deadhand.before-move`, as in "Move your save").
+2. What a player chooses away, or what a question replaces, is kept and can be put back (`deadhand.before-move`, as in
+   "Move your save"). A routine take or merge loses nothing and leaves that copy alone, so Undo goes back to before the
+   last choice, not before the last sync.
 3. "I could not read it" is never "there is nothing there". Empty, damaged and newer are told apart, and only a clear
    answer is acted on.
 4. Whatever is unknown stops syncing with a plain reason; it never guesses and never interrupts play.
@@ -18,15 +20,18 @@ any of it, and so no player can turn it on yet. Sections marked "to build" are s
 
 ## The document
 One key, `save`, in the player's key-value store: gzip+base64 of
-`{ format: 1, schema, career, epoch, seen: { device: n }, by, at, bundle }` (`src/cloud/doc.ts`).
+`{ format: 1, schema, career, epoch, seen: { device: n }, ids: { device: id }, by, at, bundle }` (`src/cloud/doc.ts`).
 - `bundle` is what "Move your save" carries, less what belongs to a device (settings, controls, access, hints).
   `deadhand.ended` in it lists the newest 100 runs that are over: id, what each paid, and a sequence number.
 - `career`: made when a save is first uploaded. Two saves with the same career share a past.
-- `seen`: a version vector. Each device counts its own uploads. A document includes a write if its count is at least that
-  write's.
+- `seen`: a version vector. Each device counts its own uploads. `ids` holds the random id of each device's last one. A
+  document includes a write if its count for that device is higher, or the same with the same id.
 - `epoch` goes up when progress is deliberately replaced (a wipe, a save moved here and then sent, a first link over the
   cloud's). A higher epoch wins over any merge.
 - `schema` is the save version inside. A higher one, or a higher `format`, is `newer` and is left alone.
+
+The document comes from outside the game. It is damaged if it unpacks past 4 MB (unpacking stops there), nests past 32
+levels, or a field has the wrong type; lists in it are cut at 2,000 entries as they are read.
 
 A career with every list full packs to under 50,000 characters. Writes over 200,000 are refused; Puter takes 399 KB.
 
@@ -34,22 +39,31 @@ A second key, `save.before`, keeps the previous document when it is about to be 
 first link over it, a damaged one, or one written by an older version.
 
 ## On the device
-- `deadhand.sync`: device id, account, career, epoch, own counter, state, and the bases. A base is a state this device and
-  the cloud have both held: `{ seen, bundle }`. The last three are kept, plus `sent`: what was last uploaded and not yet
-  known to have arrived. Written with one setItem and read back; if there is no room, syncing stops and says so.
+- `deadhand.sync` (versioned `v: 1`; a higher one is left alone): device id, account, career, epoch, own counter and the
+  ids of its last 32 writes, state, and the bases. A base is a state this device and the cloud have both held:
+  `{ seen, ids, bundle }`. The last three are kept, plus `sent`: what was last uploaded and not yet known to have
+  arrived. Read field by field, so a damaged one costs at most a stand-in base. It never travels with a save code.
+- A cloud copy put in place, a code loaded, an undo and an upgrade each change several keys. All of them go through
+  `writeTogether` (`src/run/save.ts`): what is to be written is noted in `deadhand.upgrading` first, so a page closed
+  half way is finished at the next start (or undone, if there is no room), before anything reads progress. The sync state
+  is part of the same change. `deadhand.moved` counts the player's own moves.
 - `deadhand.sync.lease`: one tab syncs at a time. A lease left behind by a closed tab runs out after a minute.
+- A tab with a run on screen holds a Web Lock (`deadhand.playing.<tab>`). No other tab replaces that run while it does.
 
 ## One sync
-1. Read the document. Validate it. Upgrade it, the local save and the bases with the same upgrade steps.
-2. If its `seen` includes `sent`, that becomes a base. Take the newest base that the document's `seen` covers. If none
-   does but the career and epoch are ours (a read older than all we remember), a stand-in base is made from what both
-   sides hold.
+1. Read the document. Validate it. Upgrade it, the local save and the bases with the same upgrade steps. A run that a
+   step would close is left out of a base first: each side closed it from wherever it had got to, and the larger receipt
+   counts once (otherwise the smaller could be taken for the only one, and markers lost).
+2. If it includes `sent`, that becomes a base. If its id for this device is one this device never wrote, a copy of this
+   browser is writing under the same name: take a new name, and trust only bases the copy has not written past. Take
+   the newest base that the document covers. If none does but the career and epoch are ours (a read older than all we
+   remember), a stand-in base is made from what both sides hold.
 3. Compare content, never counters (an old tab counts nothing).
    - neither changed since the base: nothing to do
    - only here: upload
-   - only there: take it, but never while a run is being played; it waits for the title
+   - only there: take it, but only on the title, and never over a run another tab has on screen; it waits
    - both: merge (below), save here, upload
-4. Upload: raise own counter, remember it as `sent`, write. A reply that is lost, a stale read or two devices writing at
+4. Upload: raise own counter, give the write a new id, remember it as `sent`, write. A reply that is lost, a stale read or two devices writing at
    once all come out in a later round, because `seen` shows whose write is missing, and that device still has its base and
    its own changes.
 
@@ -133,19 +147,24 @@ allowance is spent). Never during a fight. An empty cloud where there was one is
   `CloudSync`.
 - `status`: `off`, `working`, `saved(at)`, `waiting(reason)`, `ask(question)`, `stopped(reason)`. `account`: who.
 - `start()`, `sync('button')`, `stop()`, `remove()`, `signedOut()`, `wiped()` (only if the game ever gets a wipe button).
+- `remove()` answers false, having deleted nothing, if it could not, if another tab is syncing, or if another account is
+  signed in (which is then asked about). `status.waiting` with `play`: a cloud copy is waiting for the title, here or in
+  another tab.
 - `question.answer(choice)`; `question.here` and `question.cloud` summarise each side.
 - Upgrade messages and "sold back" notices already show on the title (`game.message`, `closeMessage`).
 
 ## Known limits
-- Receipts cover 100 runs. A device that stays offline for longer than that may count a shared run twice.
+- Receipts cover 100 runs. When one side has booked more than that since the last shared copy and there is no such copy
+  left, runs both have may be counted twice (markers, runs, totals given, not taken). A run's older unfinished copy could
+  also come back. A run booked after the newest both have is never taken for a shared one.
 - A build from before receipts settles runs without them, so a run finished on it and on another can pay twice.
-- Every cloud take writes the copy that "Undo" puts back, so it holds the state before the last take, not before the last
-  move by the player.
+- A copy of a browser profile is noticed once either one reads the other's write. Until then they share a name, and what
+  both did since the copy is joined from a stand-in base.
+- A browser without Web Locks (Safari before 15.4) cannot tell that another tab is playing: the tab on the title can
+  replace that run, which then stops being that tab's, as after loading a code.
+- A take that waits for another tab is decided again later; an answer given to a question meanwhile is asked again.
+- Undo holds one copy. Two choices in a row keep only the save from before the second.
 - `deadhand.sync` holds up to four copies of the career.
-- Replacing the progress here is not noted and finished like an upgrade is. A page closed in the middle of it is asked
-  about at the next sync (`moved`), where the cloud copy puts it right.
-- "A run is being played" is known per tab: with two tabs, the one on the title can replace a run the other is playing,
-  with the same effect as loading a code there.
 - The store must time its own calls out: the engine waits as long as it does.
 
 ## Where it runs (to build)
@@ -166,4 +185,6 @@ the allowance is spent, which must never happen in a game. Errors come out as on
 ## Tests
 `tests/cloud-chaos.test.ts` plays seeded devices through a store that is offline, stale, lossy and out of allowance, and
 checks the end against its own account of what was paid (`CLOUD_LONG=1` for hundreds of worlds).
-`cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one.
+`cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one,
+`cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `node scripts/cloud-check.cjs`
+runs the engine in a real browser with a pretend store (two devices, two tabs, hidden, offline, a count of requests).

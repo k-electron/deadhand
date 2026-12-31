@@ -3,6 +3,7 @@ import { expect } from 'vitest';
 import { CloudSync, type Choice, type Question, type Status, type Why } from '../src/cloud/sync';
 import { StoreError, type Account, type Store } from '../src/cloud/store';
 import { decodeDoc, type CloudDoc } from '../src/cloud/doc';
+import { keyOf, sideOf } from '../src/cloud/side';
 import { restoreRoom, ROOMS, type RoomId } from '../src/run/bar';
 import { shelf, type Bundle } from '../src/run/bundle';
 import { CONTRACTS, judge, togglePin } from '../src/run/contracts';
@@ -11,22 +12,31 @@ import { buyPerk, PERKS } from '../src/run/perks';
 import { completeNode, enterNode, newRun, openStairs, climb, reachable, settle, type Settlement } from '../src/run/run';
 import { claimRun, clearRun, loadMeta, loadRun, saveMeta, saveRun, saveSession } from '../src/run/save';
 import type { UpgradeStep } from '../src/run/steps';
-import { gather } from '../src/run/transfer';
+import { BEFORE, gather } from '../src/run/transfer';
 import { readNotes, upgrade, upgradeStored } from '../src/run/upgrade';
 import type { CharacterId, MetaState, RunState } from '../src/shared/types';
 
-export function memory(init: Record<string, string> = {}): Storage & { all(): Record<string, string>; full: boolean; quota: number; used(): number } {
+export function memory(init: Record<string, string> = {}): Storage & {
+  all(): Record<string, string>; full: boolean; quota: number; used(): number;
+  /** Asked before every change: throwing is the change not happening. */
+  trip: ((op: 'set' | 'remove') => void) | null;
+} {
   const data = new Map(Object.entries(init));
   return {
     full: false,
     quota: Infinity,
+    trip: null,
     used: () => [...data].reduce((n, [k, v]) => n + k.length + v.length, 0),
     get length() { return data.size; },
     clear: () => data.clear(),
     getItem: (k) => data.get(k) ?? null,
     key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (k) => void data.delete(k),
+    removeItem(k) {
+      this.trip?.('remove');
+      data.delete(k);
+    },
     setItem(k, v) {
+      this.trip?.('set');
       const grows = k.length + v.length - (data.has(k) ? k.length + data.get(k)!.length : 0);
       if (this.full || (grows > 0 && this.used() + grows > this.quota)) throw new Error('QuotaExceededError');
       data.set(k, v);
@@ -372,7 +382,9 @@ export class Device {
       const loser = loadRun(shelf(side));
       // Booked only if the answer was acted on: it may have been out of date, or have to wait.
       const key = loser ? `${loser.id}${loser.beyond ? '+' : ''}` : '';
-      if (loser && !had.has(key) && this.meta.ended?.some((e) => e.id === key)) {
+      // Not when what was read had it finished already: then the question was out of date, and nothing was walked from.
+      const over = read.state === 'ok' && loadMeta(shelf(read.doc.bundle)).ended?.some((e) => e.id === key);
+      if (loser && !over && !had.has(key) && this.meta.ended?.some((e) => e.id === key)) {
         // Walked away from in the career that holds it, since what that career has done decides what it pays.
         this.world.ledger.book(loser, settle(structuredClone(loser), loadMeta(shelf(side)), false, { at: this.now() }), false);
       }
@@ -441,6 +453,104 @@ export function audit(w: World, d: Device, bonus = 0, reset: readonly string[] =
   // No run that got past its first door just vanished.
   const now = d.run?.id;
   for (const id of w.ledger.begun) if (id !== now) expect(w.ledger.paid.has(id), `${label}: run ${id} lost`).toBe(true);
+}
+
+// ---------- Cut off at every change to storage ----------
+
+/** A device and its cloud at one moment, to be had again for each place to cut. */
+export interface Frozen { time: number; storage: Record<string, string>; doc: string | null; before: string | null; account: Device['store']['account']; steps: readonly UpgradeStep[] }
+export const freeze = (w: World, d: Device): Frozen => ({
+  time: w.time, storage: d.storage.all(), doc: d.store.cloud.doc, before: d.store.cloud.before, account: d.store.account, steps: d.steps,
+});
+export function thaw(f: Frozen): Device {
+  const w = new World();
+  w.time = f.time;
+  const cloud = new Cloud();
+  cloud.put(f.doc);
+  cloud.before = f.before;
+  w.clouds.set(f.account.id, cloud);
+  const d = new Device(w, 'x', 0, memory(f.storage));
+  d.store.account = f.account;
+  d.steps = f.steps;
+  d.reload();
+  return d;
+}
+
+const DEVICE_ONLY = ['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints'];
+const keyIn = (bundle: Record<string, string>): string => {
+  const b = { ...bundle };
+  for (const k of DEVICE_ONLY) delete b[k];
+  return keyOf(sideOf(b, 0));
+};
+/** The progress here, and the copy that Undo would put back. */
+export const held = (d: Device): string => {
+  const before = d.storage.getItem(BEFORE);
+  return `${keyIn(gather(d.storage))}\n${before === null ? '' : keyIn(JSON.parse(before) as Record<string, string>)}`;
+};
+const uploaded = async (raw: string | null): Promise<string> => {
+  const got = await decodeDoc(raw, 99);
+  return got.state === 'ok' ? keyIn(got.doc.bundle) : got.state;
+};
+
+export type Act = (d: Device) => Promise<unknown>;
+/** `closed`: the page is gone from that change on. `full`: that one write fails. `stuck`: that one and all after. */
+export type How = 'closed' | 'full' | 'stuck';
+
+export function cut(d: Device, at: number, how: How): () => number {
+  let n = 0;
+  d.storage.trip = (op) => {
+    const i = n++;
+    if (how === 'closed' ? i >= at : op === 'set' && (how === 'full' ? i === at : i >= at)) throw new Error('QuotaExceededError');
+  };
+  return () => n;
+}
+
+/** Runs `act` whole, then cut at each change it makes, in each way; and checks what the next start finds. */
+export async function everywhere(start: Frozen, act: Act, o: { prepare?: Act; least?: number } = {}): Promise<void> {
+  const fresh = async (): Promise<Device> => {
+    const d = thaw(start);
+    await o.prepare?.(d);
+    return d;
+  };
+  const whole = await fresh();
+  const old = held(whole);
+  // With an update waiting, the next start applies it to the old save before anything else: that is still the old one.
+  const booted = await fresh();
+  upgradeStored(booted.storage, booted.steps);
+  const olds = [old, held(booted)];
+  const oldCloud = await uploaded(whole.store.cloud.doc);
+  const count = cut(whole, Infinity, 'closed');
+  await act(whole);
+  whole.storage.trip = null;
+  const changes = count();
+  const made = held(whole);
+  const newCloud = await uploaded(whole.store.cloud.doc);
+  expect(made, 'the act changes nothing, so there is nothing to test').not.toBe(old);
+  expect(changes).toBeGreaterThanOrEqual(o.least ?? 3);
+
+  for (const how of ['closed', 'full', 'stuck'] as const) {
+    for (let at = 0; at < changes; at++) {
+      const d = await fresh();
+      const label = `${how} at change ${at} of ${changes}`;
+      cut(d, at, how);
+      // A closed page runs nothing more; whatever this throws or says is not seen.
+      await act(d).catch(() => {});
+      d.storage.trip = null;
+      // With the tab still there and room again for what takes room back, it is whole at once.
+      if (how === 'full') expect([...olds, made], `${label}: at once`).toContain(held(d));
+      // The next start: the first thing the game does with storage.
+      upgradeStored(d.storage, d.steps);
+      expect([...olds, made], `${label}: next start`).toContain(held(d));
+      const untouched = olds.includes(held(d));
+      d.reload();
+      await d.go('launch');
+      // Nothing is asked, unless what the player was answering was never acted on: then that, again.
+      if (d.question) expect(untouched && !!o.prepare && d.question.kind, `${label}: asked ${d.question.kind}`).toBeTruthy();
+      expect([...olds, made], `${label}: after a round`).toContain(held(d));
+      // Every write since, not only the last.
+      for (const raw of d.store.cloud.past.slice(2)) expect([oldCloud, newCloud], `${label}: what was uploaded`).toContain(await uploaded(raw));
+    }
+  }
 }
 
 export { shelf };

@@ -14,7 +14,7 @@ import { createController } from '../src/game/controller';
 import { loadMeta, loadRun } from '../src/run/save';
 import { applyBundle, gather } from '../src/run/transfer';
 import { copyKey, pendingNotes, upgradeStored } from '../src/run/upgrade';
-import { audit, Device, memory, shelf, World } from './cloud-kit';
+import { audit, cut, Device, everywhere, freeze, memory, shelf, World } from './cloud-kit';
 
 const nothing = (): void => {};
 const renderer: GameRenderer = {
@@ -104,6 +104,23 @@ describe('an upgrade cut off part way', () => {
     expect(cuts).toBeGreaterThan(5);
   });
 
+  it('leaves the progress whole, old or new, with storage filling at any write', () => {
+    const start = old(new World().device('a'));
+    const clean = copyOf(start.storage);
+    upgradeStored(clean);
+    for (const how of ['full', 'stuck'] as const) {
+      for (let at = 0; at < 30; at++) {
+        const disk = copyOf(start.storage);
+        const d = new Device(new World(), 'x', 0, disk);
+        cut(d, at, how);
+        upgradeStored(disk);
+        disk.trip = null;
+        upgradeStored(disk);
+        expect(disk.all(), `${how} at ${at}`).toEqual(clean.all());
+      }
+    }
+  });
+
   it('is undone at once when there is no room, and nothing writes over what is left', () => {
     const start = old(new World().device('a'));
     const disk = copyOf(start.storage);
@@ -145,6 +162,31 @@ describe('the step and the cloud', () => {
     w.pass(3);
     return { w, a, b };
   }
+
+  it('a run played further here, abandoned from an older copy there, then closed by the update: paid the larger, once', async () => {
+    const w = new World();
+    const a = w.device('a');
+    a.startRun();
+    a.playRoom();
+    a.playRoom();
+    await a.go();
+    const b = w.device('b');
+    await b.go();
+    a.playRoom();
+    a.playRoom();
+    w.pass(3);
+    await a.go();
+    // Without looking first.
+    b.abandon();
+    w.pass(3);
+    await b.go();
+    a.upgrade([STEP]);
+    w.pass(3);
+    await a.go('launch');
+    b.upgrade([STEP]);
+    await b.go('launch');
+    audit(w, a, STEP.markers!, ['nest_egg']);
+  });
 
   it('journey 15: a newer build meets an older cloud copy: upgraded before it is compared, refunded once', async () => {
     const { w, a, b } = await linked();
@@ -202,6 +244,16 @@ describe('the step and the cloud', () => {
     await b.go('button');
     await a.go();
     audit(w, a, STEP.markers, ['nest_egg']);
+  });
+
+  it('taking a copy that the update resets on the way in, cut off at every write', async () => {
+    const { w, a, b } = await linked();
+    a.playRoom();
+    a.playRoom();
+    await a.go();
+    w.pass(3);
+    b.steps = [STEP];
+    await everywhere(freeze(w, b), (d) => d.go('launch'), { least: 6 });
   });
 
   it('says its piece once per career: closed on one device, never shown on another', async () => {

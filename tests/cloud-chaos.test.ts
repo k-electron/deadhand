@@ -1,5 +1,6 @@
-// Several devices, a bad network and a lot of chance: once everyone is online and quiet, all must agree, and nothing
-// may have been made, lost or paid twice. CLOUD_LONG=1 runs many more worlds.
+// Several devices, a bad network and a lot of chance: pages closed at any write, storage filling up, a browser profile
+// copied half way. Once everyone is online and quiet, all must agree, and nothing may have been made, lost or paid
+// twice. CLOUD_LONG=1 runs many more worlds.
 import { describe, expect, it, vi } from 'vitest';
 import type { UpgradeStep } from '../src/run/steps';
 
@@ -21,8 +22,9 @@ vi.mock('../src/run/transfer', async (original) => {
 
 import { keyOf, sideOf } from '../src/cloud/side';
 import { PERKS } from '../src/run/perks';
+import { finishWrites } from '../src/run/save';
 import { readNotes } from '../src/run/upgrade';
-import { audit, CHARACTERS_HERE, Device, World } from './cloud-kit';
+import { audit, CHARACTERS_HERE, cut, Device, memory, World } from './cloud-kit';
 
 const LONG = !!process.env.CLOUD_LONG;
 
@@ -66,6 +68,14 @@ async function act(w: World, devices: Device[], d: Device, seen: Set<string>): P
       await Promise.all([d.go(why), other.go('button')]);
       d.store.slow = other.store.slow = 0;
       await settleQuestions(other, w, seen);
+    } else if (w.dice.chance(0.25)) {
+      // Closed, or out of room, at some change to storage in the middle of it.
+      cut(d, w.dice.int(10), w.dice.pick(['closed', 'closed', 'full', 'stuck'] as const));
+      await d.go(why);
+      d.storage.trip = null;
+      d.reload();
+      // A next start does this before anything is read.
+      finishWrites(d.storage);
     } else {
       await d.go(why);
     }
@@ -94,9 +104,9 @@ async function quiet(w: World, devices: Device[], seen: Set<string>): Promise<vo
   expect(new Set(devices.map(content)).size, 'devices still differ').toBe(1);
 }
 
-interface Plan { seed: number; devices: number; rounds: number; upgrade: boolean }
+interface Plan { seed: number; devices: number; rounds: number; upgrade: boolean; copied?: boolean }
 
-async function world({ seed, devices: count, rounds, upgrade }: Plan): Promise<{ asked: Set<string>; undone: number; runs: number }> {
+async function world({ seed, devices: count, rounds, upgrade, copied }: Plan): Promise<{ asked: Set<string>; undone: number; runs: number }> {
   const w = new World(seed);
   const devices = Array.from({ length: count }, (_, i) => w.device(`d${i}`, [0, -36 * 3600_000, 400 * 24 * 3600_000][i]!));
   devices[0]!.playRoom();
@@ -107,9 +117,17 @@ async function world({ seed, devices: count, rounds, upgrade }: Plan): Promise<{
     // One device gets the update early, another in the middle, and the last only at the very end.
     if (upgrade && i === Math.floor(rounds * 0.4)) devices[0]!.upgrade([STEP]);
     if (upgrade && count > 2 && i === Math.floor(rounds * 0.7)) devices[1]!.upgrade([STEP]);
+    // A browser profile copied: two devices that think they are one.
+    if (copied && i === Math.floor(rounds * 0.5)) {
+      const twin = new Device(w, 'copy', devices[0]!.skew, memory(devices[0]!.storage.all()));
+      twin.steps = devices[0]!.steps;
+      twin.reload();
+      devices.push(twin);
+    }
     const d = w.dice.pick(devices);
     await act(w, devices, d, asked);
-    if (d.status.state === 'stopped') expect(d.status.reason, `seed ${seed} step ${i}`).toBe('newer');
+    // `no-room` and `unknown` are how a round that was cut off ends.
+    if (d.status.state === 'stopped') expect(['newer', 'no-room', 'unknown'], `seed ${seed} step ${i}`).toContain(d.status.reason);
   }
   if (upgrade) for (const d of devices) if (!d.steps.length) d.upgrade([STEP]);
   await quiet(w, devices, asked);
@@ -141,7 +159,7 @@ async function many(plan: Omit<Plan, 'seed'>, seeds: number, from: number): Prom
 describe('devices that sync through a bad network', () => {
   const [seeds, rounds] = LONG ? [150, 200] : [6, 80];
   it('two agree in the end, with nothing made or lost', () => many({ devices: 2, rounds, upgrade: false }, seeds, 1), 600_000);
-  it('three agree in the end, with nothing made or lost', () => many({ devices: 3, rounds, upgrade: false }, seeds, 1001), 600_000);
-  it('a reset arriving at one first ends the same everywhere', () => many({ devices: 2, rounds, upgrade: true }, seeds, 2001), 600_000);
+  it('three agree in the end, with nothing made or lost', () => many({ devices: 3, rounds, upgrade: false, copied: true }, seeds, 1001), 600_000);
+  it('a reset arriving at one first ends the same everywhere', () => many({ devices: 2, rounds, upgrade: true, copied: true }, seeds, 2001), 600_000);
   it('so does it with three, one of them late', () => many({ devices: 3, rounds, upgrade: true }, seeds, 3001), 600_000);
 });

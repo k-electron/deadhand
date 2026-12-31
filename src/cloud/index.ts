@@ -13,7 +13,7 @@ export type { Summary } from './side';
 const TICK = 30_000;
 
 export function connect(
-  game: GameController & { adopt(): void; readonly world: World | null },
+  game: GameController & { adopt(): void; readonly world: World | null; playingElsewhere?(): Promise<boolean> },
   o: { storage: Storage; store: Store; random(): string },
 ): CloudSync {
   const sync = new CloudSync({
@@ -22,6 +22,7 @@ export function connect(
     calm: () => game.screen.peek().id !== 'combat' || game.world?.status !== 'fighting',
     idle: () => game.screen.peek().id === 'title' && !game.practice.peek(),
     applied: () => game.adopt(),
+    elsewhere: async () => !!await game.playingElsewhere?.(),
   });
   void sync.sync('launch');
   // A booked room, a purchase, the end of a run, the title: each moves one of these. Several in one go count once.

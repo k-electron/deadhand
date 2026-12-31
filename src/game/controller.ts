@@ -23,6 +23,8 @@ const MAX_DT = 1 / 20;
 const LINGER = { cleared: 1.5, dead: 2.8 };
 /** Menus, which have no run to lose when another tab takes it over. */
 const MENUS: readonly Screen['id'][] = ['title', 'setup', 'perks', 'codex', 'board', 'parlour', 'bar', 'gunsmith', 'end'];
+/** A lock each tab holds while it has a run on screen. A closed or crashed tab holds nothing. */
+const PLAYING = 'deadhand.playing.';
 const TAKEN = 'Your run is open in another tab. Press Continue to take it back.';
 const UNSAVED = 'This browser can’t save right now, so anything new will be lost when the page closes.';
 const NEWER = 'Your progress was saved by a newer version of Deadhand. This older copy has left it as it was. Update to play on.';
@@ -60,6 +62,8 @@ export function createController(deps: {
   leaving(): void;
   /** Progress was replaced under a game that is on the title (by a cloud save): read it again. */
   adopt(): void;
+  /** Another tab has the stored run on screen: it is not to be replaced. */
+  playingElsewhere(): Promise<boolean>;
   readonly world: World | null;
 } {
   const { renderer, audio } = deps;
@@ -191,6 +195,8 @@ export function createController(deps: {
   };
   /** Read before writing, so a second tab's markers and unlocks are not overwritten. */
   const updateMeta = <T,>(change: (m: MetaState) => T): T => {
+    // Another tab may have closed half way through writing.
+    save.finishWrites(deps.storage);
     const fresh = save.loadMeta(storage);
     const result = change(fresh);
     save.saveMeta(storage, fresh);
@@ -263,6 +269,7 @@ export function createController(deps: {
   };
   /** Looks again, and if a newer version has written here since, clears the table: nothing more can be kept. */
   const stale = (): boolean => {
+    save.finishWrites(deps.storage);
     outdated.value = save.newerStored(storage);
     if (!outdated.value) {
       if (notice.peek() === NEWER) notice.value = null;
@@ -724,15 +731,19 @@ export function createController(deps: {
     },
 
     sync(key) {
+      // Another tab is in the middle of changing several keys: there is nothing whole to read until it says it is done.
+      if (deps.storage.getItem(save.KEY.upgrading) !== null) return;
       // Another tab may have brought in progress from before a step, such as with a code.
       upgradeStored(deps.storage);
       if (!practice.peek() && stale()) return;
       if (run.value && !practice.peek() && !MENUS.includes(screen.value.id) && !save.ownsRun(storage, tab)) { yieldRun(); return; }
       meta.value = save.loadMeta(storage);
       readMessage();
-      if (key === LEARNED) learned.value = readLearned(storage);
+      // The end of a change of several keys stands for all of them: their own news may have come while it was under way.
+      const all = key === save.KEY.upgrading;
+      if (all || key === LEARNED) learned.value = readLearned(storage);
       if (MENUS.includes(screen.value.id)) hasSavedRun.value = save.loadRun(storage) !== null;
-      if (key === 'deadhand.settings') {
+      if (all || key === 'deadhand.settings') {
         settings.value = save.loadSettings(storage);
         renderer.applySettings(settings.value);
         audio.applySettings(settings.value);
@@ -749,6 +760,13 @@ export function createController(deps: {
       hasSavedRun.value = save.loadRun(storage) !== null;
       readMessage();
       rev.value++;
+    },
+
+    async playingElsewhere() {
+      const owner = save.runOwner(storage);
+      if (owner === null || owner === tab || !navigator.locks) return false;
+      const { held: has = [], pending = [] } = await navigator.locks.query();
+      return [...has, ...pending].some((l) => l.name === PLAYING + owner);
     },
 
     toggleCard: (id) => inFight(() => input.queueToggle(id))(),
@@ -816,6 +834,14 @@ export function createController(deps: {
   // A career from before the Codex starts with what its record proves, all of it already read.
   if (!meta.peek().codex && proven(meta.peek()).length) updateMeta((m) => { m.codex = seed(m); });
   screen.subscribe(lookAround);
+  let letGo: (() => void) | null = null;
+  screen.subscribe((s) => {
+    const playing = !MENUS.includes(s.id) && !practice.peek();
+    if (playing === !!letGo || typeof navigator === 'undefined' || !navigator.locks) return;
+    if (!playing) { letGo!(); letGo = null; return; }
+    const done = new Promise<void>((resolve) => { letGo = resolve; });
+    void navigator.locks.request(PLAYING + tab, () => done).catch(() => {});
+  });
   // What changes in place (a reroll, a vice bought) only says so through `rev`.
   rev.subscribe(lookAround);
   return api;

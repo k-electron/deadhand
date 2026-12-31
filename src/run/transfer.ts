@@ -1,6 +1,6 @@
 // Progress as one line of text, to carry between a browser, an installed app and another device.
 import { readBundle, shelf, type Bundle } from './bundle';
-import { loadMeta, loadRun, newerStored, type StorageLike } from './save';
+import { finishWrites, loadMeta, loadRun, newerStored, writeTogether, type Changes, type StorageLike } from './save';
 import { upgrade } from './upgrade';
 
 const PREFIX = 'DEADHAND1.';
@@ -13,11 +13,21 @@ const KEYS = [
 const DROP = ['deadhand.meta.bak', 'deadhand.run.bak'];
 const OWNER = 'deadhand.tab';
 const MAX_CHARS = 2_000_000;
+const MAX_BYTES = 4_000_000;
 
 export interface Progress { runs: number; wins: number; markers: number; inRun: boolean }
 
-export async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(through)).arrayBuffer());
+/** Throws rather than give more than `limit` bytes: a little text can unpack to more than a device can hold. */
+export async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream | DecompressionStream, limit = Infinity): Promise<Uint8Array<ArrayBuffer>> {
+  let left = limit;
+  const counted = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+    transform(chunk, out) {
+      left -= chunk.byteLength;
+      if (left < 0) out.error(new Error('too much'));
+      else out.enqueue(chunk);
+    },
+  });
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(through).pipeThrough(counted)).arrayBuffer());
 }
 
 /** What "Move your save" carries, as stored here. */
@@ -52,7 +62,7 @@ export async function readCode(text: string): Promise<{ bundle: Bundle; progress
   let parsed: unknown;
   try {
     const raw = atob(code.slice(PREFIX.length).replaceAll('-', '+').replaceAll('_', '/'));
-    parsed = JSON.parse(new TextDecoder().decode(await pipe(Uint8Array.from(raw, (c) => c.charCodeAt(0)), new DecompressionStream('gzip'))));
+    parsed = JSON.parse(new TextDecoder().decode(await pipe(Uint8Array.from(raw, (c) => c.charCodeAt(0)), new DecompressionStream('gzip'), MAX_BYTES)));
   } catch {
     throw new Error('That code is damaged or cut short. Copy all of it and try again.');
   }
@@ -70,31 +80,29 @@ export async function readCode(text: string): Promise<{ bundle: Bundle; progress
   return { bundle, progress: progressIn(shelf(bundle)) };
 }
 
-function put(storage: StorageLike, bundle: Bundle): void {
-  for (const k of [...KEYS, ...DROP]) {
-    const v = bundle[k];
-    if (v === undefined) storage.removeItem(k);
-    else storage.setItem(k, v);
-  }
-}
+/** The changes that make the progress stored here `bundle`. The spare copies go: they are of what was here. */
+export const changesFor = (bundle: Bundle): Changes =>
+  Object.fromEntries([...KEYS, ...DROP].map((k) => [k, bundle[k] ?? null]));
+
+/** Counts the moves the player has made, so that each shows even when the copy it keeps is the same as the last. */
+export const MOVED = 'deadhand.moved';
 
 /** Replaces the progress here and keeps the old one for `undoMove`. Reload the page straight after. */
 export function applyBundle(storage: StorageLike, bundle: Bundle): void {
   if (newerStored(storage) || readBundle(bundle).state === 'newer') {
     throw new Error('The progress here is from a newer version. Update the game first.');
   }
-  const old = gather(storage);
-  const kept = storage.getItem(BEFORE);
   try {
-    storage.setItem(BEFORE, JSON.stringify(old));
-    put(storage, bundle);
-    // Another tab may still have the old run open. It stops writing once the run is no longer its own.
-    storage.setItem(OWNER, '"moved"');
+    // Something cut off earlier first, so that the copy kept is of a whole save.
+    if (!finishWrites(storage)) throw new Error('unfinished');
+    writeTogether(storage, {
+      // Another tab may still have the old run open. It stops writing once the run is no longer its own.
+      [OWNER]: '"moved"',
+      [BEFORE]: JSON.stringify(gather(storage)),
+      [MOVED]: String((Number(storage.getItem(MOVED)) || 0) + 1),
+      ...changesFor(bundle),
+    });
   } catch {
-    // Clear first: a half-written new save must not crowd out the old one.
-    for (const k of [BEFORE, ...KEYS]) storage.removeItem(k);
-    put(storage, old);
-    if (kept !== null) storage.setItem(BEFORE, kept);
     throw new Error('There is no room to save here, so nothing was changed.');
   }
 }

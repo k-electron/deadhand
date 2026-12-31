@@ -75,7 +75,7 @@ version 2 code). A withdrawn perk drops out of `meta.perks` on load and its mark
 | `deadhand.notes` | what the player is to be told and has not closed yet, as `{ id, text }` |
 | `deadhand.learned` | what has been explained, and as `note:<id>` the messages closed |
 | `deadhand.ended` | receipts: what each of the newest 100 runs that are over paid |
-| `deadhand.upgrading` | what an upgrade is in the middle of writing |
+| `deadhand.upgrading` | what an upgrade, a moved save or a cloud take is in the middle of writing (`writeTogether`) |
 | `deadhand.sync`, `deadhand.sync.lease` | cloud saves: what was synced, and which tab is syncing |
 | `deadhand.screen`, `deadhand.tab` | where a reload lands; which tab may write the run |
 | `deadhand.controls` | key and pad bindings, stick dead zone, swapped sticks (`src/game/bindings.ts`); not versioned: anything missing or unusable falls back to the default for that action |

@@ -3,7 +3,7 @@
 import { shelf, type Bundle } from './bundle';
 import { PERKS, refundFor } from './perks';
 import { settle } from './run';
-import { KEY, loadMeta, loadRun, newerStored, saveMeta, type StorageLike } from './save';
+import { finishWrites, KEY, loadMeta, loadRun, newerStored, saveMeta, writeTogether, type Changes, type StorageLike } from './save';
 import { STEPS, type UpgradeStep } from './steps';
 import type { MetaState } from '../shared/types';
 
@@ -49,14 +49,16 @@ export interface Note {
   local?: true;
 }
 
+/** Notes may have come from the cloud: no more of them, and no longer, than the title has room for. */
 export function readNotes(raw: string | null | undefined): Note[] {
   return [parse(raw ?? undefined)].flat().flatMap((n) => {
     const { id, text, local } = obj(n);
-    return typeof id === 'string' && typeof text === 'string' ? [{ id, text, ...(local === true ? { local: true as const } : {}) }] : [];
-  });
+    return typeof id === 'string' && typeof text === 'string'
+      ? [{ id: id.slice(0, 100), text: text.slice(0, 500), ...(local === true ? { local: true as const } : {}) }] : [];
+  }).slice(-8);
 }
 export const readLearned = (raw: string | null | undefined): string[] =>
-  [parse(raw ?? undefined)].flat().filter((x): x is string => typeof x === 'string');
+  [parse(raw ?? undefined)].flat().filter((x): x is string => typeof x === 'string').slice(0, 2000);
 /** The id under which a closed note is remembered, with the explanations already given. */
 export const toldId = (note: string): string => `note:${note}`;
 
@@ -116,39 +118,13 @@ const pending = (storage: StorageLike, steps: readonly UpgradeStep[]): boolean =
   }
 };
 
-/** The keys an upgrade changes, as they were and as they are to be. Null is a key that is not there. */
-interface Journal { was: Record<string, string | null>; set: Record<string, string | null> }
-
-/** Removals first, so that a run being closed is gone before the career says that the step is done. */
-function write(storage: StorageLike, to: Journal['set']): void {
-  for (const [k, v] of Object.entries(to)) if (v === null) storage.removeItem(k);
-  for (const [k, v] of Object.entries(to)) if (v !== null) storage.setItem(k, v);
-}
-
 /**
- * Finishes an upgrade that was cut off. False when it still cannot be. One that something else has written over since
- * is forgotten, and the steps run again from what is there.
- */
-function finishUpgrade(storage: StorageLike): boolean {
-  try {
-    const raw = storage.getItem(KEY.upgrading);
-    if (raw === null) return true;
-    const { was, set } = obj(parse(raw)) as Partial<Journal>;
-    if (was && set && Object.keys(set).every((k) => [was[k], set[k]].includes(storage.getItem(k)))) write(storage, set);
-    storage.removeItem(KEY.upgrading);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Upgrades what is stored, keeping a copy of how it was. All of it or none: what is to be written is noted first, so
- * that a start cut off half way is finished at the next one. False when it could not be done, for lack of room: then
- * the progress is left as it was, and `guard` lets nothing write over it.
+ * Upgrades what is stored, keeping a copy of how it was. All of it or none (`writeTogether`), and whatever else was cut
+ * off while being written is finished here first. False when it could not be done, for lack of room: then the progress
+ * is left as it was, and `guard` lets nothing write over it.
  */
 export function upgradeStored(storage: StorageLike, steps: readonly UpgradeStep[] = STEPS): boolean {
-  if (!finishUpgrade(storage)) return false;
+  if (!finishWrites(storage)) return false;
   if (!steps.length || newerStored(storage)) return true;
   try {
     const before: Bundle = {};
@@ -161,22 +137,9 @@ export function upgradeStored(storage: StorageLike, steps: readonly UpgradeStep[
     // The copy first, and never over an earlier one.
     const copy = copyKey(versionOf(before));
     if (storage.getItem(copy) === null) storage.setItem(copy, JSON.stringify(before));
-    const journal: Journal = { was: {}, set: {} };
-    for (const k of PROGRESS) {
-      if (after[k] === before[k]) continue;
-      journal.was[k] = before[k] ?? null;
-      journal.set[k] = after[k] ?? null;
-    }
-    storage.setItem(KEY.upgrading, JSON.stringify(journal));
-    try {
-      write(storage, journal.set);
-    } catch (err) {
-      // Put back as it was. If even that fails, the note stays and the next start finishes the job.
-      write(storage, journal.was);
-      storage.removeItem(KEY.upgrading);
-      throw err;
-    }
-    storage.removeItem(KEY.upgrading);
+    const changes: Changes = {};
+    for (const k of PROGRESS) if (after[k] !== before[k]) changes[k] = after[k] ?? null;
+    writeTogether(storage, changes);
     return true;
   } catch {
     return false;

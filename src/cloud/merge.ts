@@ -324,13 +324,16 @@ function without(m: MetaState, other: MetaState): MetaState {
   const theirs = new Map((other.ended ?? []).map((e) => [e.id, e]));
   // Older than the oldest of a full list: dropped from it for room, not missing from it.
   const floor = (other.ended?.length ?? 0) >= ENDED_KEPT ? Math.min(...other.ended!.map((e) => e.n)) : 0;
+  // Booked after the newest that both have is this one's own, however far behind the other's count it is. Taking it
+  // for one dropped would leave it out of what is added, and lose it.
+  const together = Math.max(0, ...(m.ended ?? []).filter((e) => theirs.has(e.id)).map((e) => e.n));
   const out = structuredClone(m);
   let total = earned(m);
   const less = (n: number, what: number): number => Math.max(0, n - what);
   out.ended = [];
   for (const mine of m.ended ?? []) {
     const also = theirs.get(mine.id);
-    if (!also && mine.n < floor) continue;
+    if (!also && mine.n < floor && mine.n <= together) continue;
     const shared = also ? booking(mine, also, Math.min) : null;
     if (shared) out.ended.push(shared);
     const own = (k: keyof Paid): number => less(mine.paid[k] ?? 0, shared?.paid[k] ?? 0);
