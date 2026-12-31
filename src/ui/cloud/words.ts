@@ -77,3 +77,16 @@ export function shortName(name: string, most = 24): string {
 
 /** What ends a sentence that ends in `name`: one cut short already ends in its own dots. */
 export const stop = (name: string): string => (name.endsWith('…') ? '' : '.');
+
+/** How a sign-in that did not work is told. `pad`: a browser opens no window for a controller. */
+export const TRIED = {
+  closed: 'The Puter window closed before sign-in finished. Nothing has changed.',
+  blocked: 'Your browser stopped the Puter window from opening. Allow pop-ups for this page, then try again.',
+  pad: 'Your browser opens that window only for a click, a tap or a key press, not for a controller. Press the button again one of those ways.',
+  'timed-out': 'Sign-in took too long, so it was stopped. Nothing has changed.',
+  unavailable: 'Sign-in cannot start here. Check that you are online and your browser is up to date.',
+};
+
+/** Said once, when a sign-in has ended in a copy. A guest's copy does not last, and it must not say that it does. */
+export const SAVED_MOMENT = 'Your progress is in the cloud. Sign in to the same Puter account on any device to pick it up.';
+export const GUEST_MOMENT = 'Your progress is copied for this guest visit only. To keep it, finish making a full account at puter.com.';

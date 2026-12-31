@@ -1,25 +1,14 @@
 // The Cloud save sheet, reached from Settings and from the sign on the title.
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { isIos } from '../../pwa';
 import { useUi } from '../context';
 import { Button, Modal } from '../widgets';
 import {
   cancelSignIn, changed, deleteCopy, leave, leftSheet, live, pressSignIn, removal, signedIn, signing, stored, syncNow, tried, turnOff, turnOn, wanted,
 } from './live';
+import { homeScreenApple } from './invite';
 import { CloudMark, Steady } from './parts';
-import { shortName, stop, wordsFor } from './words';
-
-const homeScreenApple = (): boolean =>
-  isIos() && ((navigator as { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone)').matches);
-
-const TRIED = {
-  closed: 'The Puter window closed before sign-in finished. Nothing has changed.',
-  blocked: 'Your browser stopped the Puter window from opening. Allow pop-ups for this page, then try again.',
-  pad: 'Your browser opens that window only for a click, a tap or a key press, not for a controller. Press the button again one of those ways.',
-  'timed-out': 'Sign-in took too long, so it was stopped. Nothing has changed.',
-  unavailable: 'Sign-in cannot start here. Check that you are online and your browser is up to date.',
-};
+import { shortName, stop, TRIED, wordsFor } from './words';
 
 /** Why a deletion that was asked for did not happen. */
 function Kept() {
@@ -61,7 +50,7 @@ function Signing() {
     <>
       <p role="status"><b>Signing in.</b> Finish in the Puter window.</p>
       <div class="cloud-row">
-        <Button kind="primary" autofocus onClick={pressSignIn}>Show the window</Button>
+        <Button kind="primary" autofocus onClick={() => pressSignIn()}>Show the window</Button>
         <Button onClick={cancelSignIn}>Cancel</Button>
       </div>
     </>
@@ -82,10 +71,13 @@ function Off({ token }: { token: boolean }) {
           <p>Puter is a separate company. Signing in means using their account, under their terms.</p>
         </>
       )}
+      {!again && !token && homeScreenApple() && (
+        <p>In the app on your home screen, Puter's window may not be able to answer. If it does not, Move progress works without signing in.</p>
+      )}
       {gone === 'done' && <p class="cloud-warn" role="status">The cloud copy is deleted and cloud save is off. Your save is still on this device.</p>}
       <Kept />
       <Tried />
-      <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn() : pressSignIn}>
+      <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn() : () => pressSignIn()}>
         {token ? 'Turn on cloud save' : 'Sign in with Puter'}
       </Button>
       <p class="cloud-note">
@@ -128,7 +120,7 @@ function On({ token }: { token: boolean }) {
         <Button kind="primary" autofocus onClick={() => open({ id: 'choice' })}>Choose which save to keep</Button>
       )}
       {!token ? (
-        <Button kind="primary" autofocus={status.state !== 'ask'} onClick={pressSignIn}>Sign in with Puter</Button>
+        <Button kind="primary" autofocus={status.state !== 'ask'} onClick={() => pressSignIn()}>Sign in with Puter</Button>
       ) : status.state !== 'ask' && (
         <Button kind="primary" autofocus off={busy} onClick={() => void syncNow()}>
           Sync now

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { applyBundle, canUndo, exportCode, progressBefore, progressIn, readCode, undoMove, type Progress } from '../run/transfer';
+import { CloudPointer } from './cloud/invite';
 import { useUi } from './context';
 import { Button, Modal } from './widgets';
 
@@ -76,6 +77,7 @@ export function TransferModal() {
       {wrong && <p class="wrong" role="alert">{wrong}</p>}
       <Button off={!text.trim()} onClick={() => void load()}>Use this code</Button>
       {canUndo(storage) && <Button onClick={undo}>Undo the last move</Button>}
+      {import.meta.env.VITE_PUTER_APP && <CloudPointer>To move without a code, sign in with</CloudPointer>}
     </Modal>
   );
 }

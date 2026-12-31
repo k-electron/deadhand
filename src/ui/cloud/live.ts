@@ -6,6 +6,8 @@ import { watched, type Watched } from '../../cloud/peek';
 import { cancelSignIn, puterStore, signedIn, signIn, signOut, type SignInResult } from '../../cloud/puterIndex';
 import { device } from '../../game/input';
 import type { CloudGame } from './gate';
+import { putAway } from './visit';
+import { GUEST_MOMENT, SAVED_MOMENT } from './words';
 
 /** Set when the player turned cloud saves off, so that opening from Puter does not turn them on again. */
 const CHOSEN = 'deadhand.cloud';
@@ -20,6 +22,17 @@ export const signing = signal(false);
 export const tried = signal<Exclude<SignInResult, 'signed-in'> | 'pad' | null>(null);
 /** The player just pressed sign in or sync: a question that comes of it may be put up at once. */
 export const wanted = signal(false);
+/** What to say now that a sign-in has ended in a copy; null the rest of the time. */
+export const moment = signal<string | null>(null);
+/** A sign-in the player asked for that has not yet ended in a copy. */
+let awaiting = false;
+
+/** The player has turned away from cloud save, so the title does not put it to them again this visit. */
+function turnedAway(): void {
+  awaiting = false;
+  moment.value = null;
+  putAway.value = true;
+}
 /** Counts the sheet being put away, so that a question is not sprung on someone who has gone on to something else. */
 let left = 0;
 export function leftSheet(): void {
@@ -81,6 +94,11 @@ export function begin(held: { game: CloudGame; storage: Storage; lasts: boolean;
     window.addEventListener('pageshow', () => { leaving = false; });
     document.addEventListener('visibilitychange', () => { if (document.hidden && leaving) queueMicrotask(letGo); });
     live = { game, storage, lasts, sync, store };
+    sync.status.subscribe((status) => {
+      if (!awaiting || status.state !== 'saved') return;
+      awaiting = false;
+      moment.value = sync.account.peek()?.guest ? GUEST_MOMENT : SAVED_MOMENT;
+    });
   }
   if (launch.state === 'refused') refused.value = launch.reason;
   // Inside Puter the player is signed in already, so it is on unless they have turned it off.
@@ -121,11 +139,15 @@ export async function turnOn(): Promise<void> {
   choose(false);
   removal.value = '';
   tried.value = null;
+  awaiting = true;
   await asked(() => live!.sync.start());
 }
 
-/** Call straight from the tap: the window is opened before anything is waited for. */
-export function pressSignIn(): void {
+/**
+ * Call straight from the tap: the window is opened before anything is waited for. `signed` runs once the player is
+ * signed in, `settled` once the first round that follows is over.
+ */
+export function pressSignIn(after: { signed?(): void; settled?(): void } = {}): void {
   const answer = signIn();
   // A second press only brings the window forward.
   if (signing.peek()) return;
@@ -135,14 +157,20 @@ export function pressSignIn(): void {
   removal.value = '';
   void answer.then(async (r) => {
     signing.value = false;
-    if (r === 'signed-in') await turnOn();
-    else tried.value = r === 'blocked' && pad ? 'pad' : r;
+    if (r === 'signed-in') {
+      after.signed?.();
+      await turnOn();
+      after.settled?.();
+    } else {
+      tried.value = r === 'blocked' && pad ? 'pad' : r;
+    }
   });
 }
 
 export const syncNow = (): Promise<void> => asked(async () => live?.sync.sync('button'));
 
 export function turnOff(): void {
+  turnedAway();
   choose(true);
   tried.value = null;
   live?.sync.stop();
@@ -150,6 +178,7 @@ export function turnOff(): void {
 }
 
 export function leave(): void {
+  turnedAway();
   tried.value = null;
   signOut();
   live?.sync.signedOut();
@@ -160,7 +189,7 @@ export async function deleteCopy(): Promise<void> {
   if (!live || removal.peek() === 'busy') return;
   removal.value = 'busy';
   const gone = await live.sync.remove();
-  if (gone) choose(true);
+  if (gone) { turnedAway(); choose(true); }
   removal.value = gone ? 'done' : await whyKept();
   bump();
 }
@@ -178,6 +207,7 @@ async function whyKept(): Promise<'tab' | 'account' | 'failed'> {
 
 /** An answer of "turn it off" to a question counts like the button. */
 export function declined(): void {
+  turnedAway();
   choose(true);
   bump();
 }

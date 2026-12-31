@@ -75,8 +75,9 @@ async function boot(): Promise<void> {
     today: () => new Date().toISOString().slice(0, 10),
   });
   if (settings.reducedMotion) game.setSettings({ reducedMotion: true });
-  mountUi(document.getElementById('ui')!, game);
+  // Before the screens, which ask it what to show.
   if (import.meta.env.VITE_PUTER_APP) initCloud(game, storage, lasts(storage));
+  mountUi(document.getElementById('ui')!, game);
   // A finger going down is no gesture to a phone browser: sound may only start when it lifts.
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });

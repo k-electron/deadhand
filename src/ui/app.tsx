@@ -11,6 +11,7 @@ import { ControlsModal } from './controls';
 import { Descriptions } from './describe';
 import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
 import { CloudOverlay } from './cloud/gate';
+import { AskModal, CloudMoment } from './cloud/invite';
 import { AppButtons, InstallModal } from './install';
 import { useSystemBack } from './system-back';
 import { TransferModal } from './transfer';
@@ -230,6 +231,7 @@ function OverlayView({ overlay }: { overlay: Overlay }) {
     case 'install': return <InstallModal />;
     case 'transfer': return <TransferModal />;
     case 'cloud': case 'choice': case 'cloud-delete': return import.meta.env.VITE_PUTER_APP ? <CloudOverlay which={overlay.id} /> : null;
+    case 'cloud-ask': return import.meta.env.VITE_PUTER_APP ? <AskModal then={overlay.then} /> : null;
     case 'codex': return <Codex view={overlay.view} />;
     case 'door': return <DoorModal node={overlay.node} />;
     case 'vice': return <ViceModal vice={overlay.vice} />;
@@ -283,6 +285,7 @@ export function App() {
       ))}
       <Descriptions />
       <Unlocks />
+      {import.meta.env.VITE_PUTER_APP && <CloudMoment />}
       <Turn />
       {pad && menu && <p class="pad-hint" aria-hidden="true"><kbd>{padName(0, padStyle.value)}</kbd> Select <kbd>{padName(1, padStyle.value)}</kbd> Back</p>}
     </div>

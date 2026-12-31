@@ -13,12 +13,14 @@ import type * as Chunk from './index';
 export type CloudGame = GameController & { adopt(): void; readonly world: World | null };
 export type CloudSheet = 'cloud' | 'choice' | 'cloud-delete';
 
-const chunk = signal<typeof Chunk | null>(null);
-const failed = signal(false);
+export const chunk = signal<typeof Chunk | null>(null);
+export const failed = signal(false);
+/** How the page was opened, once known. A tab that Puter opened has to wait for its answer. */
+export const launch = signal<Launch | null>(null);
 let loading: Promise<void> | undefined;
-let held: { game: CloudGame; storage: Storage; lasts: boolean; launch: Launch } | null = null;
+export let held: { game: CloudGame; storage: Storage; lasts: boolean; launch: Launch } | null = null;
 
-function load(): Promise<void> {
+export function load(): Promise<void> {
   return (loading ??= (async () => {
     try {
       if (!import.meta.env.VITE_PUTER_APP || !held) return;
@@ -33,25 +35,23 @@ function load(): Promise<void> {
   })());
 }
 
-/** `lasts` is false when the browser keeps nothing: then there is no save to copy. */
+/** Call before the screens are first drawn. `lasts` is false when the browser keeps nothing: then there is no save to copy. */
 export function initCloud(game: CloudGame, storage: Storage, lasts: boolean): void {
   held = { game, storage, lasts, launch: { state: 'none' } };
-  void launched().then((launch) => {
-    held!.launch = launch;
+  // Without Puter's words in the address there is nothing to wait for, and the title is right from its first frame.
+  if (!location.search.includes('puter.')) launch.value = { state: 'none' };
+  void launched().then((how) => {
+    held!.launch = how;
+    launch.value = how;
     let on = false;
     try {
       on = !!(JSON.parse(storage.getItem('deadhand.sync') ?? 'null') as { on?: unknown } | null)?.on;
     } catch { /* unreadable is off */ }
-    const opened = launch.state === 'taken';
+    const opened = how.state === 'taken';
     // Already fetched by an early visit to Settings: that could not know how the page was opened.
     if (chunk.peek()) chunk.peek()!.begin(held!);
-    else if ((lasts && (on || opened)) || launch.state === 'refused') void load();
+    else if ((lasts && (on || opened)) || how.state === 'refused') void load();
   }).catch(() => {});
-}
-
-export function CloudSign() {
-  const c = chunk.value;
-  return c ? <c.TitleSign /> : null;
 }
 
 /** In Settings, beside Move progress. */
@@ -64,6 +64,8 @@ export function CloudRow() {
 export function CloudOverlay({ which }: { which: CloudSheet }) {
   const { close } = useUi();
   const c = chunk.value;
+  // The quiet button on the title opens this before anything else has asked for the rest.
+  useEffect(() => void load(), []);
   if (c) return which === 'cloud' ? <c.CloudModal /> : which === 'choice' ? <c.ChoiceModal /> : <c.DeleteModal />;
   return (
     <Modal title="Cloud save" onClose={close} class="cloud">

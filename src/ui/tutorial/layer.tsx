@@ -7,6 +7,7 @@ import { device } from '../../game/input';
 import { lens } from '../../render/aim-point';
 import { PRACTICE_VICE, STEPS, type Line, type StepId, type View } from '../../tutorial/lesson';
 import type { World } from '../../shared/types';
+import { useAskFirst } from '../cloud/invite';
 import { useUi } from '../context';
 import { hintContext } from '../hints/fight';
 import { EnemyRing, outline, useMarks } from '../hints/marks';
@@ -345,7 +346,15 @@ function LastCard() {
     for (const key of TAUGHT.end) learnHint(game, key);
     game.learn(FINISHED);
   }, []);
-  const leave = (play: boolean) => (): void => { if (armed()) game.endPractice(play); };
+  const askFirst = import.meta.env.VITE_PUTER_APP ? useAskFirst() : null;
+  const leave = (play: boolean) => (): void => {
+    if (!armed()) return;
+    // A first run: someone who has not said whether to sign in is asked on the title, and then goes to it.
+    if (play && askFirst && !game.hasSavedRun.peek() && game.meta.peek().runs === 0) {
+      game.endPractice();
+      askFirst(() => game.startRun({ character: 'gunslinger', sidearm: 'peacemaker', stake: 0 }));
+    } else game.endPractice(play);
+  };
   const card = lastCard(game.practice.peek()?.taught.has('flush') ?? false);
   return (
     <Modal title="You're ready" class="list lesson-sheet lesson-end">

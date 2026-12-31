@@ -9,6 +9,7 @@ import './late.css';
 import { useUi } from '../context';
 import { Cut } from '../glyphs';
 import { causeOfDeath, howToDeal, mostLost } from '../cause';
+import { EndCard } from '../cloud/invite';
 import { EnemyArt } from '../codex/art';
 import { Tip } from '../hints/screen';
 import { plain } from '../../codex';
@@ -127,7 +128,9 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
   const again = (): void => { if (run) game.startRun({ character: run.character, stake: run.stake, weekly: !!run.weekly }); };
 
   return (
-    <Screen name={screen.won ? 'end won' : 'end lost'} foot={(
+    <Screen name={screen.won ? 'end won' : 'end lost'} foot={(<>
+      {/* Between the news and the buttons: it covers neither, and is never where the ring starts. */}
+      {import.meta.env.VITE_PUTER_APP && <EndCard screen={screen} at="foot" />}
       <div class="end-actions">
         {screen.stairs && <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text={run && run.aces.length >= ACES ? 'To the stairs' : 'Keep playing'} /></Button>}
         <Button kind={screen.stairs ? undefined : 'primary'} class="big" autofocus={!screen.stairs} onClick={again}><Cut text="Play again" /></Button>
@@ -135,7 +138,7 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
         <Button onClick={() => game.goto('parlour')}>The Parlour</Button>
         <Button onClick={() => game.goto('title')}>Title</Button>
       </div>
-    )}>
+    </>)}>
       <div class="obituary">
         <h1><Cut text={ended ? 'The watch stops' : screen.won ? 'You walked out' : run?.beyond ? 'The stairs keep you' : 'The House keeps you'} /></h1>
         {ended ? <Ending /> : <p class="story"><Say text={wonStory(screen, run)} /></p>}
@@ -148,6 +151,8 @@ export function End({ screen }: { screen: Extract<ScreenState, { id: 'end' }> })
             </div>
           )}
           <div class="news">
+            {/* A phone on its side has no room between: there it heads this column. Only one of the two shows. */}
+            {import.meta.env.VITE_PUTER_APP && <EndCard screen={screen} at="news" />}
             <Tip at="end" />
             {screen.done.length > 0 && (
               <section class="done-list" aria-label="Contracts completed">

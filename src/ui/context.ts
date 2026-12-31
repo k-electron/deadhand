@@ -16,6 +16,8 @@ export type Overlay =
   | { id: 'cloud' }
   | { id: 'choice' }
   | { id: 'cloud-delete' }
+  /** Put once before a run to someone who has not said whether to sign in; `then` is what they were about to do. */
+  | { id: 'cloud-ask'; then(): void }
   | { id: 'codex'; view: CodexView }
   | { id: 'door'; node: number }
   | { id: 'vice'; vice: string }

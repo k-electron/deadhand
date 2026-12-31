@@ -1,5 +1,6 @@
 import { install, offlineReady, promptInstall, updateNow, updateReady } from '../pwa';
 import { CloudRow } from './cloud/gate';
+import { CloudPointer, useOffering } from './cloud/invite';
 import { useUi } from './context';
 import { Button, Modal } from './widgets';
 
@@ -8,10 +9,12 @@ const canInstall = (): boolean => install.value === 'prompt' || install.value ==
 /** On the title: a waiting update, or the way to the home screen. Nothing once neither applies. */
 export function InstallRow() {
   const { game, open } = useUi();
+  // One offer to a visit, and keeping the save safe goes first. Settings still has this one.
+  const other = import.meta.env.VITE_PUTER_APP ? useOffering() : false;
   if (updateReady.value) {
     return <div class="menu-row"><Button kind="primary" onClick={updateNow}>New version ready. Restart</Button></div>;
   }
-  if (!game.touch.value || !canInstall()) return null;
+  if (other || !game.touch.value || !canInstall()) return null;
   return <div class="menu-row"><Button onClick={() => open({ id: 'install' })}>Add to home screen</Button></div>;
 }
 
@@ -53,6 +56,9 @@ export function InstallModal() {
             ? <Button onClick={() => { close(); open({ id: 'transfer' }); }}>Move progress</Button>
             : <p>You will find Move progress on the title screen, under Settings.</p>}
         </>
+      )}
+      {import.meta.env.VITE_PUTER_APP && progress && (how === 'prompt' || how === 'menu') && (
+        <CloudPointer>You can also keep a copy of your save online:</CloudPointer>
       )}
       {offlineReady.value && <p class="quiet-note">Ready to play offline.</p>}
     </Modal>

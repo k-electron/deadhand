@@ -4,7 +4,7 @@ import { characterById } from '../../run/characters';
 import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
 import { CardBack, CardFace } from '../card';
-import { CloudSign } from '../cloud/gate';
+import { FirstButtons, TitleCloud, useAskFirst } from '../cloud/invite';
 import { CodexDoor } from '../codex/door';
 import { useUi } from '../context';
 import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
@@ -64,11 +64,21 @@ export function Title() {
   // Offered up front to someone who has finished no run and not been through it; kept, small, for everyone else.
   const offerLesson = meta.runs === 0 && !game.learned.value.has(FINISHED);
   const lesson = () => game.startPractice();
+  // Someone who has not said whether to sign in is asked before a run starts.
+  const askFirst = import.meta.env.VITE_PUTER_APP ? useAskFirst() : (then: () => void) => then();
   const play = (
     <Button kind={saved ? undefined : 'primary'} class="big" autofocus={!saved} onClick={() => game.goto('setup')}>
       <Cut text={saved ? 'New run' : 'Play'} />
     </Button>
   );
+
+  // Side by side, so that the whole menu still shows with everything else on it.
+  const usual = saved ? (
+    <div class="menu-row">
+      <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text="Continue" /></Button>
+      {play}
+    </div>
+  ) : play;
 
   return (
     <Screen name="title">
@@ -81,7 +91,7 @@ export function Title() {
           <div class="fan" aria-hidden="true">
             {DEAD_HAND.map((card, i) => <span key={i} class="fan-card">{card ? <CardFace card={card} /> : <CardBack />}</span>)}
           </div>
-          {import.meta.env.VITE_PUTER_APP && <CloudSign />}
+          {import.meta.env.VITE_PUTER_APP && <TitleCloud />}
         </div>
         <nav class="sheet menu" aria-label="Main menu">
           {game.outdated.value ? <Outdated /> : <>
@@ -93,13 +103,7 @@ export function Title() {
               <Button onClick={() => game.closeMessage()}>Got it</Button>
             </div>
           )}
-          {saved ? (
-            // Side by side, so that the whole menu still shows with everything else on it.
-            <div class="menu-row">
-              <Button kind="primary" class="big" autofocus onClick={() => game.continueRun()}><Cut text="Continue" /></Button>
-              {play}
-            </div>
-          ) : play}
+          {import.meta.env.VITE_PUTER_APP ? <FirstButtons usual={usual} /> : usual}
           {offerLesson && (
             <Button class="big learn" onClick={lesson}>
               <Cut text="Learn to play" />
@@ -111,7 +115,7 @@ export function Title() {
             onClick={() => {
               const start = () => game.startRun({ character: 'gunslinger', stake: 0, daily: true });
               if (saved) open({ id: 'confirm', title: 'Daily run', text: 'Your saved run will be abandoned.', yes: 'Start daily', onYes: start });
-              else start();
+              else askFirst(start);
             }}
           >
             <Cut text="Daily run" />
