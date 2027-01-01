@@ -490,6 +490,7 @@ const JOURNEYS = {
     await d.shot('saved');
     const up = held(world);
     ok(up && up.meta.runs === 57 && up.meta.markers === 4321, 'the career is in the account');
+    ok(!Object.keys(world.accounts.ann.store).includes('save.2'), 'and nothing is made for a Profile 2 nobody has played');
     ok(!['deadhand.settings', 'deadhand.controls', 'deadhand.access', 'deadhand.hints'].some((k) => k in up.doc.bundle), 'without this device settings');
     await d.home();
     await d.signSays('Cloud save: saved');
@@ -861,6 +862,9 @@ const JOURNEYS = {
     await d.press('Turn on cloud save');
     await d.says('Saved to the cloud just now.');
 
+    // Every key the account can hold, Profile 2's as an earlier visit elsewhere would have left them.
+    const keys = ['save', 'save.before', 'save.2', 'save.2.before'];
+    for (const k of keys.slice(1)) world.accounts.ann.store[k] ??= world.accounts.ann.store.save;
     await d.press('Delete the cloud copy');
     await d.says('Delete the cloud copy?');
     await d.says(/The save on this device stays/);
@@ -884,7 +888,7 @@ const JOURNEYS = {
     await d.press('Delete the cloud copy');
     await d.says(/The cloud copy is deleted and cloud save is off. Your save is still on this device/);
     await d.shot('deleted');
-    ok(!world.accounts.ann.store.save && !world.accounts.ann.store['save.before'], 'both copies are gone from the account');
+    ok(keys.every((k) => !world.accounts.ann.store[k]), 'every copy of both profiles is gone from the account');
     ok((await d.meta()).runs === 57 && (await d.state()) === null, 'and the save is still here');
 
     await d.press('Sign out');

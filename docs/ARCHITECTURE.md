@@ -77,8 +77,12 @@ version 2 code). A withdrawn perk drops out of `meta.perks` on load and its mark
 | `deadhand.learned` | what has been explained, and as `note:<id>` the messages closed |
 | `deadhand.ended` | receipts: what each of the newest 100 runs that are over paid |
 | `deadhand.upgrading` | what an upgrade, a moved save or a cloud take is in the middle of writing (`writeTogether`) |
-| `deadhand.sync`, `deadhand.sync.lease` | cloud saves: what was synced, and which tab is syncing |
+| `deadhand.sync`, `deadhand.sync.lease` | cloud saves: what was synced, and which tab is syncing. `on` here is the switch for both profiles |
 | `deadhand.screen`, `deadhand.tab` | where a reload lands; which tab may write the run |
+| `deadhand2.*` | Profile 2: its own of every key above and below that belongs to a profile (docs/PROFILES.md) |
+| `deadhand.played`, `deadhand2.played` | when a run was last played in that profile, for the picker |
+| `deadhand2.active` | the profile that is open, in sessionStorage for the tab and localStorage for the next visit |
+| `deadhand2.both` | what a change to both profiles at once is in the middle of writing (`writeBoth`) |
 | `deadhand.controls` | key and pad bindings, stick dead zone, swapped sticks (`src/game/bindings.ts`); not versioned: anything missing or unusable falls back to the default for that action |
 | `deadhand.access` | text size and thumb side (`src/ui/comfort.tsx`); unreadable values fall back to the defaults |
 

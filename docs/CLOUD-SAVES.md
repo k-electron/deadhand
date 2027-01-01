@@ -20,7 +20,8 @@ build with an app id (`VITE_PUTER_APP`); without one the game is exactly as befo
    are another app than that one, since data is kept per app and the wrong one would split saves.
 
 ## The document
-One key, `save`, in the player's key-value store: gzip+base64 of
+One key for each profile (docs/PROFILES.md) in the player's key-value store, `save` for Profile 1 and `save.2` for
+Profile 2: gzip+base64 of
 `{ format: 1, schema, career, epoch, seen: { device: n }, ids: { device: id }, by, at, bundle }` (`src/cloud/doc.ts`).
 - `bundle` is what "Move your save" carries, less what belongs to a device (settings, controls, access, hints).
   `deadhand.ended` in it lists the newest 100 runs that are over: id, what each paid, and a sequence number.
@@ -36,8 +37,8 @@ levels, or a field has the wrong type; lists in it are cut at 2,000 entries as t
 
 A career with every list full packs to under 50,000 characters. Writes over 200,000 are refused; Puter takes 399 KB.
 
-A second key, `save.before`, keeps the previous document when it is about to be replaced for good: an epoch going up, a
-first link over it, a damaged one, or one written by an older version.
+A second key, `save.before` (`save.2.before`), keeps the previous document when it is about to be replaced for good: an
+epoch going up, a first link over it, a damaged one, or one written by an older version.
 
 ## On the device
 - `deadhand.sync` (versioned `v: 1`; a higher one is left alone): device id, account, career, epoch, own counter and the
@@ -50,6 +51,27 @@ first link over it, a damaged one, or one written by an older version.
   is part of the same change. `deadhand.moved` counts the player's own moves.
 - `deadhand.sync.lease`: one tab syncs at a time. A lease left behind by a closed tab runs out after a minute.
 - A tab with a run on screen holds a Web Lock (`deadhand.playing.<tab>`). No other tab replaces that run while it does.
+- Profile 2 has all of these under `deadhand2.`: its own sync state, lease, Undo copy and lock.
+
+## Two profiles
+Every tab has two engines, one for each profile, each on its profile's view of the storage with a store of its own
+(`connect`, `src/cloud/index.ts`). A document only ever goes to the profile it came from; the one exception is "Keep
+both", below.
+
+- **One switch.** On or off is `on` in `deadhand.sync`, for both (`cloudOn` in `src/run/reset.ts`). What an older build
+  changes there, turning it off included, holds for Profile 2 too.
+- **The profile that is not open** is treated as another tab would treat it. It has a round at launch after the open
+  one's, after signing in, after Sync now, after it was reset and after "Keep both"; the 30-second look serves both. It
+  reads progress again through `otherApplied`, not `game.adopt()`, and waits while a tab holds its run's lock. A question
+  of its own stays in its `status` until that profile is opened.
+- **An empty Profile 2** (`little`, here and with nothing in the account) is never uploaded, made or asked about. Signed
+  in to another account it follows without a question; what is owed to the other account stays owed.
+- A Profile 2 that has met no account yet takes the account of `deadhand.sync`, so that another account is asked about
+  it too.
+- **Keep both** is a fourth answer to `first` for Profile 1, offered when Profile 2 is little here and in the account (or
+  not there). `save.2` is read only then, and a read that fails fails the round. The cloud's save becomes Profile 1 here
+  and this device's becomes Profile 2, in one change (`writeBoth`), with its sync state blank so that it is not asked
+  about again. Nothing of Profile 1 is written in the cloud; Profile 2 goes up in its own round.
 
 ## One sync
 1. Read the document. Validate it. Upgrade it, the local save and the bases with the same upgrade steps. A run that a
@@ -101,7 +123,7 @@ take the one cloud copy. Which of two rival purchases is the one sold back can d
 | only the tutorial or less | progress | take it, joining what has been explained and met |
 | progress | only the tutorial or less | keep ours, joining the same, and upload |
 | the same | the same | nothing to ask |
-| progress | progress | ask. The one not chosen is kept as the copy that can be put back; what was unlocked, met and read is joined from both, markers are not |
+| progress | progress | ask. The one not chosen is kept as the copy that can be put back; what was unlocked, met and read is joined from both, markers are not. With Profile 2 free, "Keep both" gives up neither and joins nothing |
 | anything | damaged, newer | change nothing, say which, offer what can be done |
 
 "The tutorial or less": no run finished, no perk or room bought, no run past its first door.
@@ -111,7 +133,7 @@ Nothing changes until one is answered, and an answer to a question that has gone
 
 | Kind | When | Choices |
 |---|---|---|
-| `first` | two careers meet | `here`, `cloud`, `stop` |
+| `first` | two careers meet | `here`, `cloud`, `stop`; with Profile 2 free, `both` first |
 | `runs` | two different runs in progress | `here`, `cloud`, `stop` |
 | `account` | another account is signed in | `theirs`, `bring`, `stop` |
 | `moved` | a code was loaded here, or a move undone, while linked | `replace`, `cloud`, `stop` |
@@ -133,8 +155,9 @@ The sync state is tied to one account. Another account signing in: ask; never me
 save here and stops syncing; the same account later goes on from where it was. Guests on puter.com lose their
 data when the session ends, so the screens say so (`account.guest`) and do not call it safe.
 
-Turning it off: "Turn cloud save off" (keeps both copies) and "Delete the cloud copy" (removes both keys; another linked device
-is then asked, it does not write the copy back).
+Turning it off: "Turn cloud save off" (keeps both copies) and "Delete the cloud copy" (removes all four keys, `save` last,
+and both profiles' links; another linked device is then asked, it does not write the copy back). An older build deletes
+`save` and `save.before` only.
 
 ## When it syncs
 At launch and when the page comes back into view; on progress (a room booked, a purchase, the end of a run, the title);
@@ -144,10 +167,11 @@ except by the button or an answer, none if nothing changed. Failures back off: 1
 allowance is spent). Never during a fight. An empty cloud where there was one is read again before it is believed.
 
 ## For the screens
-- `connect(game, { storage, store, random })` in `src/cloud/index.ts`: load it with a dynamic import. It returns a
-  `CloudSync`.
+- `connect(game, { base, profile, store(id), random, otherApplied })` in `src/cloud/index.ts`: load it with a dynamic
+  import. It returns `Clouds`: `first` and `second` (a `CloudSync` each), `open` and `other` (the same two by which is on
+  screen), and `start()`, `stop()`, `signedOut()`, `remove()` for both at once.
 - `status`: `off`, `working`, `saved(at)`, `waiting(reason)`, `ask(question)`, `stopped(reason)`. `account`: who.
-- `start()`, `sync('button')`, `stop()`, `remove()`, `signedOut()`.
+- `start()`, `sync('button')`, `stop()`, `remove()`, `signedOut()`. The screens use those of `Clouds` where it means both.
 - **Reset progress** (`src/run/reset.ts`) erases every copy here and leaves a mark, `reset:career:id` in `deadhand.learned`, that older builds carry on: the clean save goes up over both cloud copies at a much higher epoch (when the account is next signed in, if not now; never over another account), and a device that reads the mark takes it and keeps no Undo copy. Someone not signed in is left with no answer to the cloud question, so is asked as someone new.
 - `remove()` answers false, having deleted nothing, if it could not, if another tab is syncing, or if another account is
   signed in (which is then asked about). `status.waiting` with `play`: a cloud copy is waiting for the title, here or in
@@ -232,8 +256,10 @@ never happen in a game. Errors come out as one of: `offline`, `signed-out`,
 `tests/cloud-chaos.test.ts` plays seeded devices through a store that is offline, stale, lossy and out of allowance, and
 checks the end against its own account of what was paid (`CLOUD_LONG=1` for hundreds of worlds).
 `cloud-journeys`, `cloud-merge`, `cloud-store`, `cloud-upgrade` and `cloud-controller` hold the cases one by one,
-`cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `node scripts/cloud-tabs-check.cjs`
-runs the engine in a real browser with a pretend store (two devices, two tabs, hidden, offline, a count of requests).
+`cloud-cut` closes the page at every write, and `cloud-attack` holds the hostile ones. `cloud-profiles` has one test for
+each way two profiles and one account can meet, through `connect` itself. `node scripts/cloud-tabs-check.cjs`
+runs the engine in a real browser with a pretend store (two devices, two tabs, hidden, offline, a count of requests,
+and a tab on each profile).
 Who is asked, and the words, are tested in `tests/cloud-rules.test.ts`. The screens are checked in a browser against a
 pretend Puter by `scripts/cloud-check.cjs`. The other browser checks start on a fresh profile and press "Play on this
 device only" where it shows (`scripts/device-only.cjs`).

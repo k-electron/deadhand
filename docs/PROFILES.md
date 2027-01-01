@@ -55,7 +55,7 @@ If the release is taken back, Profile 1 is there as always. Profile 2 stays stor
   nothing when nothing was. The cost is two requests a launch when nothing changed, and none on coming back to the page.
 - **An empty Profile 2 is never uploaded and never asked about.** With little in it here and nothing in the account,
   nothing is done, whether or not it had ever been there. With a copy in the account, it is taken. Signed in to another account, it follows without a question.
-- A Profile 2 that is first synced counts as linked to the account Profile 1 is linked to. So it is not sent to
+- A Profile 2 that has met no account yet counts as linked to the account Profile 1 is linked to. So it is not sent to
   another account without being asked about.
 - "Delete the cloud copy" removes all four keys and forgets both links.
 - After a first sign-in with nothing in the open profile and something in the other, the picker opens instead of a run.
@@ -66,6 +66,7 @@ If the release is taken back, Profile 1 is there as always. Profile 2 stays stor
 the account. Both are checked when it is asked and again when it is answered.
 
 - The cloud's save becomes Profile 1 here, as it is everywhere else. This device's becomes Profile 2, run included.
+- It waits while another tab is playing either profile's run.
 - It is one local change, all of it or none. After it there is no question left, so a page closed at any moment comes
   back to either the question or both saves. Nothing has been sent yet: Profile 2 goes up in its own round.
 - Neither is joined with anything, and nothing is set aside, since nothing was given up.
