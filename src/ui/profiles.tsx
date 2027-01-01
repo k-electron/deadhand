@@ -68,10 +68,12 @@ export const lower = (words: string): string => words.charAt(0).toLowerCase() + 
 function engineOf(id: ProfileId) {
   if (!import.meta.env.VITE_PUTER_APP) return null;
   const c = chunk.value;
+  void c?.changed.value;
   const live = c?.live;
-  if (!c || !live || !cloudOn(live.base)) return null;
+  if (!c || !live) return null;
   const mine = id === activeProfile();
   const status = (mine ? live.sync : live.other).status.value;
+  if (!cloudOn(live.base)) return null;
   return { status, mine, words: () => c.wordsFor(status, mine ? live.store.code() : '') };
 }
 

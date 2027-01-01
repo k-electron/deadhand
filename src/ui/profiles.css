@@ -16,7 +16,7 @@
 .deadhand .profile-card .now { font-size: 13px; font-weight: 850; color: var(--red-deep); }
 /* The facts grow, so that the two rows of buttons line up. */
 .deadhand .profile-card .facts { flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.deadhand .profiles-body .warn { font-weight: 750; color: var(--red-deep); }
+.deadhand .profiles-body .warn { font-size: inherit; font-weight: 750; color: var(--red-deep); text-align: left; }
 .deadhand .profiles-body .wrong { font-weight: 750; color: var(--red-deep); }
 .deadhand .profile-card .acts { display: flex; gap: 8px; }
 .deadhand .profile-card .acts .btn { flex: 1 1 auto; min-height: 48px; padding-inline: 10px; font-size: 15px; }

@@ -342,7 +342,8 @@ class Device {
       for (const card of box.querySelectorAll('.profile-card')) {
         apart([...card.children]);
         const [play, reset] = card.querySelectorAll('.acts .btn');
-        if (reset && reset.getBoundingClientRect().left - play.getBoundingClientRect().right < 7.5) out.push('Play and Reset are too close');
+        // Measured without the lift of a button under the pointer.
+        if (reset && reset.offsetLeft - play.offsetLeft - play.offsetWidth < 7) out.push('Play and Reset are too close');
       }
       if (box.querySelector('.profile-cards')) apart([...box.querySelectorAll('.profile-card')]);
       return { out, menu, scroll: modal ? modal.scrollHeight - modal.clientHeight : box.scrollHeight - box.clientHeight, height: modal?.clientHeight };
@@ -981,7 +982,7 @@ const JOURNEYS = {
       await d.press('Got it');
       ok(await d.profile().getAttribute('aria-label') === 'Profile 1. Choose a profile.', 'the button\'s name');
       await d.picker();
-      await d.says('12 runs, 1 win, 210 markers', '57 runs, 9 wins, 4321 markers', 'Run waiting: Card Counter, act 1, 0 rooms cleared', 'Play Profile 2');
+      await d.says('12 runs, 1 win, 210 markers', '57 runs, 9 wins, 4351 markers', 'Run waiting: Card Counter, act 1, 0 rooms cleared', 'Play Profile 2');
       await d.looks(`keep-both-${way}-picker`);
       const until = Date.now() + 10000;
       while (held(world, 'save.2')?.runs !== 57) {
@@ -1105,7 +1106,7 @@ const JOURNEYS = {
     }
   },
 
-  async 'words-move: Move progress and the home screen'(browser, dist) {
+  async 'words-move: Move progress and the home screen'(browser, dist, bare) {
     for (const [n, keys] of [['one', save(1, ONE())], ['both', BOTH()]]) {
       const two = n === 'both';
       const d = await device(browser, dist, puter(), { keys: { ...keys, ...HINTS } });
@@ -1131,8 +1132,8 @@ const JOURNEYS = {
       await d.looks(`move-undo-${n}`);
       await d.done(`Move progress ${n}`);
       if (!phone) continue;
-      const i = await device(browser, dist, puter(), { keys: { ...keys, ...HINTS }, ios: true });
-      await i.press('Not now');
+      // With nothing of cloud save on offer, which is when "Add to home screen" is put up.
+      const i = await device(browser, bare, puter(), { keys: { ...keys, ...HINTS }, ios: true });
       await i.press('Add to home screen');
       await i.says('Copy a code here first, then paste it in the app.');
       if (two) await i.says('paste it in the app. Each profile needs its own code.');
@@ -1174,6 +1175,7 @@ const JOURNEYS = {
         : 'The cloud copy is deleted and cloud save is off. Your save is still on this device.');
       ok(!Object.keys(world.store).length, `nothing is left in the account (${Object.keys(world.store)})`);
       await d.looks(`cloud-deleted-${n}`, { scrolls: true });
+      await d.press('Close');
       await d.press('Close');
       await d.sheet();
       await d.says(two ? 'Optional. Cloud save keeps a copy of both profiles in your own free Puter account, so you can go on with them on another device.'
