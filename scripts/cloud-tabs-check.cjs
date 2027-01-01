@@ -1,6 +1,7 @@
 // Cloud sync joined to the running game in a real browser, with a pretend store: node scripts/cloud-tabs-check.cjs
 // Two devices and two tabs, the page hidden and shown, the network gone, a tab closed in the middle of a save, and a
-// count of the requests made. Nothing is sent anywhere: names do not resolve and every request is answered here.
+// count of the requests made; then two tabs on two profiles (journeys 16, 27 and 28 of tests/cloud-profiles.test.ts).
+// Nothing is sent anywhere: names do not resolve and every request is answered here.
 const { chromium } = require('playwright');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
@@ -19,24 +20,25 @@ async function make() {
     plugins: [{
       name: 'test-hook',
       transform: (code, id) => (id.endsWith('/src/main.ts')
-        ? `${code}\nwindow.loadCloud = () => Promise.all([import('./cloud'), import('./cloud/store')]);` : null),
+        ? `${code}\nwindow.loadCloud = () => Promise.all([import('./cloud'), import('./cloud/store'), import('./run/profiles'), import('./cloud/doc')]);` : null),
     }],
   });
   return out;
 }
 
-/** The one document of the pretend account, and every request made for it. */
-const cloud = { doc: null, before: null, offline: false, holdWrites: false, held: [], calls: [] };
-async function answer(device, method, arg) {
-  cloud.calls.push(`${device} ${method}`);
+/** The documents of the pretend account, one for each profile, and every request made for them. */
+const cloud = { doc: null, second: null, before: null, offline: false, holdWrites: false, held: [], calls: [] };
+async function answer(device, id, method, arg) {
+  cloud.calls.push(`${device} ${method}${id === 2 ? '.2' : ''}`);
   if (cloud.offline) return { kind: 'offline' };
+  const key = id === 2 ? 'second' : 'doc';
   if (method === 'who') return { value: { id: 'ann', name: 'Ann', guest: false } };
-  if (method === 'read') return { value: cloud.doc };
+  if (method === 'read') return { value: cloud[key] };
   if (method === 'write') {
     if (cloud.holdWrites) await new Promise((r) => cloud.held.push(r));
-    cloud.doc = arg;
+    cloud[key] = arg;
   }
-  if (method === 'writeBefore') cloud.before = arg;
+  if (method === 'writeBefore' && id === 1) cloud.before = arg;
   return { value: null };
 }
 
@@ -48,7 +50,7 @@ async function device(browser, dist, name, errors) {
     if (url.origin !== GAME || !fs.existsSync(file)) { errors.push(`unexpected request ${url.href}`); return route.abort(); }
     return route.fulfill({ contentType: TYPES[path.extname(file)] ?? 'text/plain', body: fs.readFileSync(file) });
   });
-  await ctx.exposeFunction('cloudCall', (method, arg) => answer(name, method, arg));
+  await ctx.exposeFunction('cloudCall', (id, method, arg) => answer(name, id, method, arg));
   await ctx.addInitScript(() => {
     for (const gl of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
       for (const f of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
@@ -64,19 +66,23 @@ async function device(browser, dist, name, errors) {
     await page.goto(`${GAME}/?debug=1`);
     await page.waitForFunction(() => window.deadhand && window.loadCloud, null, { timeout: 30000 });
     await page.evaluate(async () => {
-      const [{ connect }, { StoreError }] = await window.loadCloud();
-      const call = async (method, arg) => {
-        const got = await window.cloudCall(method, arg);
-        if (got.kind) throw new StoreError(got.kind);
-        return got.value;
-      };
-      window.sync = connect(window.deadhand, {
-        storage: localStorage, random: () => crypto.randomUUID(),
-        store: {
+      const [{ connect }, { StoreError }, { activeProfile }] = await window.loadCloud();
+      const store = (id) => {
+        const call = async (method, arg) => {
+          const got = await window.cloudCall(id, method, arg);
+          if (got.kind) throw new StoreError(got.kind);
+          return got.value;
+        };
+        return {
           who: () => call('who'), read: () => call('read'), write: (d) => call('write', d), writeBefore: (d) => call('writeBefore', d),
           remove: () => call('remove'),
-        },
+        };
+      };
+      window.clouds = connect(window.deadhand, {
+        base: localStorage, profile: activeProfile(), store, random: () => crypto.randomUUID(), otherApplied: () => {},
       });
+      // The engine of the profile on screen.
+      window.sync = window.clouds.open;
     });
     return page;
   };
@@ -102,16 +108,25 @@ const hide = (page, hidden) => page.evaluate((h) => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
   document.dispatchEvent(new Event('visibilitychange'));
 }, hidden);
-const progress = (page) => page.evaluate(() => {
-  const meta = JSON.parse(localStorage.getItem('deadhand.meta') ?? 'null');
-  const run = JSON.parse(localStorage.getItem('deadhand.run') ?? 'null');
+const progress = (page, own = 'deadhand.') => page.evaluate((p) => {
+  const meta = JSON.parse(localStorage.getItem(`${p}meta`) ?? 'null');
+  const run = JSON.parse(localStorage.getItem(`${p}run`) ?? 'null');
   return { runs: meta?.runs ?? 0, markers: meta?.markers ?? 0, run: run && { seed: run.seed, visited: run.visited.length } };
-});
+}, own);
+/** The seeds of the runs in an uploaded document, the one waiting included. */
+const seeds = (page, raw) => page.evaluate(async (text) => {
+  const [, , , { decodeDoc }] = await window.loadCloud();
+  const got = await decodeDoc(text, 99);
+  if (got.state !== 'ok') return [];
+  const meta = JSON.parse(got.doc.bundle['deadhand.meta'] ?? 'null');
+  const run = JSON.parse(got.doc.bundle['deadhand.run'] ?? 'null');
+  return [...(meta?.history ?? []).map((r) => r.seed), ...(run ? [run.seed] : [])];
+}, raw);
 
 /** A run begun and its first room won through the game's own frames, with the enemies made of paper. */
-const room = (page) => page.evaluate(() => {
+const room = (page, mark = 'CLOUD') => page.evaluate((m) => {
   const d = window.deadhand;
-  d.startRun({ character: 'gunslinger', stake: 0, seed: `CLOUD-${Date.now()}` });
+  d.startRun({ character: 'gunslinger', stake: 0, seed: `${m}-${Date.now()}` });
   const run = d.run.value;
   d.chooseNode(run.map.nodes.find((n) => n.row === 0).id);
   for (let i = 0; i < 6000 && d.screen.value.id === 'combat'; i++) {
@@ -130,7 +145,7 @@ const room = (page) => page.evaluate(() => {
   for (let i = 0; i < 200; i++) d.frame(0.05);
   if (d.screen.value.id === 'combat') throw new Error('the room was not won');
   return d.screen.value.id;
-});
+}, mark);
 const quit = (page) => page.evaluate(() => { window.deadhand.abandonRun(); window.deadhand.goto('title'); });
 
 (async () => {
@@ -282,6 +297,82 @@ const quit = (page) => page.evaluate(() => { window.deadhand.abandonRun(); windo
     const count = (m) => made.filter((x) => x === m).length;
     console.log(`note  ten minutes of play: ${made.length} requests (who ${count('who')}, read ${count('read')}, write ${count('write')}, writeBefore ${count('writeBefore')})`);
     ok(made.length <= 30, 'no more than a save every two minutes');
+
+    // A device with a tab on each profile. The switch itself loads the page again, as a new tab does here.
+    const open2 = async (dev) => {
+      await dev.page.evaluate(() => localStorage.setItem('deadhand2.active', '2'));
+      const page = await dev.tab();
+      await page.evaluate(() => localStorage.setItem('deadhand2.active', '1'));
+      return page;
+    };
+    const c = await device(browser, dist, 'c', errors);
+    await c.page.evaluate(() => window.clouds.start());
+    await settled(c.page);
+    const two = await open2(c);
+    await settled(two);
+    ok(await two.evaluate(() => window.sync === window.clouds.second) && !cloud.second, 'the second tab is on Profile 2, which is empty and not sent');
+
+    // 27: one on each, both playing and both syncing.
+    for (let i = 0; i < 3; i++) {
+      await pass(c.page, 3);
+      await room(c.page, 'ONE');
+      await quit(c.page);
+      await room(two, 'TWO');
+      await quit(two);
+      await pass(c.page, 3);
+    }
+    await hide(c.page, true);
+    await hide(two, true);
+    await pass(c.page, 5);
+    await settled(two);
+    const [ones, twos] = [await seeds(c.page, cloud.doc), await seeds(c.page, cloud.second)];
+    ok(ones.filter((x) => x.startsWith('ONE')).length === 3 && !ones.some((x) => x.startsWith('TWO')), '27: Profile 1\'s document has its own three runs and none of Profile 2\'s');
+    ok(twos.length === 3 && twos.every((x) => x.startsWith('TWO')), '27: Profile 2\'s has its own three and no other');
+    for (const page of [c.page, two]) {
+      const both = await page.evaluate(() => [window.clouds.first.status.value.state, window.clouds.second.status.value.state]);
+      ok(both.every((x) => x === 'saved'), `27: neither is left waiting (${both})`);
+    }
+    ok(await c.page.evaluate(() => !localStorage.getItem('deadhand.sync.lease') && !localStorage.getItem('deadhand2.sync.lease')), '27: no turn is left taken');
+
+    // 16: Profile 2's run is played in one tab while the other, on Profile 1, is given news of it.
+    await hide(two, false);
+    await room(two, 'SHARED');
+    await two.evaluate(() => window.deadhand.goto('title'));
+    await pass(two, 3);
+    const d = await device(browser, dist, 'd', errors);
+    await d.page.evaluate(() => window.clouds.start());
+    await settled(d.page);
+    const theirs = await open2(d);
+    await settled(theirs);
+    await two.evaluate(() => window.deadhand.continueRun());
+    await theirs.evaluate(() => { window.deadhand.continueRun(); window.deadhand.abandonRun(); window.deadhand.goto('title'); });
+    await pass(theirs, 3);
+    ok((await seeds(theirs, cloud.second)).length === 4, '16: another device ends the run of Profile 2');
+    const held = await c.page.evaluate(() => localStorage.getItem('deadhand2.run'));
+    await c.page.evaluate(() => window.clouds.second.sync('launch'));
+    await settled(c.page);
+    ok(await c.page.evaluate(() => window.clouds.second.status.value.reason) === 'play', '16: it waits while the other tab is on that run');
+    at = cloud.calls.length;
+    await pass(c.page, 3);
+    ok(await c.page.evaluate(() => localStorage.getItem('deadhand2.run')) === held, '16: and the run is left as it is');
+    ok(!cloud.calls.slice(at).some((x) => x.startsWith('c ') && x.endsWith('.2')), '16: asking nothing meanwhile');
+    await two.evaluate(() => window.deadhand.goto('title'));
+    await pass(c.page, 1);
+    ok((await progress(c.page, 'deadhand2.')).run === null && (await progress(c.page, 'deadhand2.')).runs === 4, '16: once that tab is at the title, the 30-second look takes it');
+
+    // 28: what it costs.
+    await hide(theirs, true);
+    await hide(d.page, true);
+    await two.close();
+    await pass(c.page, 5);
+    at = cloud.calls.length;
+    await hide(c.page, false);
+    await settled(c.page);
+    let cost = cloud.calls.slice(at).filter((x) => x.startsWith('c '));
+    ok(cost.join() === 'c who,c read', `28: coming back costs the open profile's two requests (${cost})`);
+    at = cloud.calls.length;
+    await pass(c.page, 1);
+    ok(cloud.calls.length === at, `28: a minute idle costs none (${cloud.calls.length - at})`);
 
     ok(errors.length === 0, `no page errors ${errors.join('; ')}`);
   } finally {
