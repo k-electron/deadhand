@@ -15,7 +15,7 @@ const SECOND = 'deadhand2.';
 /** The profile last switched to; in sessionStorage, the one this tab has. */
 const ACTIVE = 'deadhand2.active';
 /** The note of a change to both at once: see `writeBoth`. */
-const BOTH = 'deadhand2.both';
+export const BOTH = 'deadhand2.both';
 
 /** The name in storage under which a profile keeps `name`. */
 export const nameFor = (id: ProfileId, name: string): string =>

@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { token } from '../../cloud/session';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { isIos } from '../../pwa';
+import { cloudOn } from '../../run/reset';
 import { useUi, type Ui } from '../context';
 import { Cut } from '../glyphs';
 import { focusFirst, topLayer } from '../nav';
@@ -48,10 +49,11 @@ if (import.meta.env.VITE_PUTER_APP) {
   window.addEventListener('offline', changed);
 }
 
-function link(storage: Storage): { on: boolean; linked: boolean } {
+/** `on` is one switch for both profiles, kept with Profile 1; `linked` is of the one that is open. */
+function link(storage: Storage, base: Storage): { on: boolean; linked: boolean } {
   try {
-    const v = JSON.parse(storage.getItem('deadhand.sync') ?? 'null') as { on?: unknown; career?: unknown } | null;
-    return { on: !!v?.on, linked: !!v?.career };
+    const v = JSON.parse(storage.getItem('deadhand.sync') ?? 'null') as { career?: unknown } | null;
+    return { on: cloudOn(base), linked: !!v?.career };
   } catch {
     return { on: false, linked: false };
   }
@@ -74,8 +76,8 @@ function useStanding(): Now | null {
   const savedRun = game.hasSavedRun.value;
   const outdated = game.outdated.value;
   if (!held || !how) return null;
-  const { storage, lasts } = held;
-  const { on, linked } = link(storage);
+  const { storage, base, lasts } = held;
+  const { on, linked } = link(storage, base);
   return {
     lasts,
     linked,

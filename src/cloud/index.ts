@@ -1,11 +1,11 @@
-// Cloud saves joined to a running game. Nothing in the game imports this yet: the screens and the Puter store come
-// next, and are to load it with a dynamic import, so that a build without cloud saves carries none of it.
+// Cloud saves joined to a running game. The screens load it with a dynamic import, so that a build without cloud
+// saves carries none of it.
 import type { GameController } from '../game/contracts';
 import { nameFor, profileView, type ProfileId } from '../run/profiles';
 import { runOwner } from '../run/save';
 import type { World } from '../shared/types';
 import type { Store } from './store';
-import { CloudSync } from './sync';
+import { CloudSync, STATE_KEY } from './sync';
 
 export * from './store';
 export * from './sync';
@@ -21,6 +21,12 @@ export interface Clouds {
   /** The same two, by which is on screen. */
   open: CloudSync;
   other: CloudSync;
+  /** What the player does with both at once. Profile 1 goes first. */
+  start(): Promise<void>;
+  stop(): void;
+  signedOut(): void;
+  /** Removes the copies of both from the account and forgets both links. False if it could not: then nothing has changed. */
+  remove(): Promise<boolean>;
 }
 
 export function connect(
@@ -79,5 +85,29 @@ export function connect(
   game.rev.subscribe(poke);
   document.addEventListener('visibilitychange', () => void open.sync(document.hidden ? 'auto' : 'launch'));
   setInterval(() => { void open.tick(); void other.tick(); }, TICK);
-  return { first, second, open, other };
+  const account = (): string => {
+    try {
+      return (JSON.parse(o.base.getItem(STATE_KEY) ?? 'null') as { account?: string } | null)?.account ?? '';
+    } catch {
+      return '';
+    }
+  };
+  return {
+    first, second, open, other,
+    start: async () => {
+      await first.start();
+      await second.start();
+    },
+    stop: () => { first.stop(); second.stop(); },
+    signedOut: () => { first.signedOut(); second.signedOut(); },
+    remove: () => {
+      const was = account();
+      // Not while Profile 2 is in the middle of a round either: it would write its copy back.
+      return second.alone(async () => {
+        const gone = await first.remove();
+        if (gone) second.forget(was);
+        return gone;
+      });
+    },
+  };
 }

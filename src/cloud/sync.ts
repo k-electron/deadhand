@@ -4,8 +4,9 @@ import { signal, type Signal } from '@preact/signals';
 import { ROOMS, type RoomId } from '../run/bar';
 import { readBundle, type Bundle } from '../run/bundle';
 import { PERKS } from '../run/perks';
-import { erasedKeys, hasReset, MARKS_KEPT, markFor, marksOf, newcomerHints, newest, RESET_JUMP, resetId } from '../run/reset';
-import { finishWrites, KEY, newerStored, RUN_VERSION, saveRun, versionIn, writeTogether } from '../run/save';
+import { baseOf as realStorage, BOTH, writeBoth } from '../run/profiles';
+import { cloudOn, erasedKeys, hasReset, MARKS_KEPT, markFor, marksOf, newcomerHints, newest, RESET_JUMP, resetId, SHARED } from '../run/reset';
+import { finishWrites, KEY, newerStored, RUN_VERSION, saveRun, versionIn, writeTogether, type Changes } from '../run/save';
 import { STEPS, type UpgradeStep } from '../run/steps';
 import { BEFORE, changesFor, gather, MOVED } from '../run/transfer';
 import { upgrade, upgradeStored, type Note } from '../run/upgrade';
@@ -179,6 +180,10 @@ interface Round {
   decision: Decision | undefined;
   /** Another tab is playing the run stored here. */
   busy: boolean;
+  /** Profile 2 in the account holds nothing a player would miss, so "Keep both" can be offered if it is so here too. */
+  room: boolean;
+  /** Another tab is playing Profile 2's run, which "Keep both" would replace. */
+  taken: boolean;
 }
 
 const differs = (a: Side, b: Side): boolean => keyOf(a) !== keyOf(b) || runKey(a) !== runKey(b);
@@ -201,6 +206,23 @@ const baseOf = (v: unknown): Base | null =>
 /** A base is only any use whole: one that cannot be read would count everything twice. */
 const sound = (b: Base): boolean => readBundle(b.bundle).state === 'ok';
 const HALTS: readonly State['halt'][] = ['', 'signed-out', 'ask', 'newer', 'wrong-app', 'damaged-here', 'no-room', 'too-big', 'unknown'];
+
+const parse = (raw: string | null): unknown => {
+  try {
+    return JSON.parse(raw ?? 'null');
+  } catch {
+    return null;
+  }
+};
+/** What is stored, with the spare copies that stand in for one that cannot be read. */
+function everything(storage: Storage): Bundle {
+  const bundle: Bundle = gather(storage);
+  for (const k of [KEY.metaSpare, KEY.runSpare]) {
+    const v = storage.getItem(k);
+    if (v !== null) bundle[k] = v;
+  }
+  return bundle;
+}
 
 /** Anything at all may be under the key. Null when it is not a state of this shape; a bad field is left out. */
 function stateOf(v: unknown): State | null {
@@ -242,13 +264,20 @@ export class CloudSync {
     this.version = Math.max(3, ...this.steps.map((s) => s.to));
     this.tab = deps.random();
     const st = this.load();
-    this.status = signal<Status>(!st?.on ? { state: 'off' }
-      : st.halt && st.halt !== 'ask' && st.halt !== 'signed-out' ? { state: 'stopped', reason: st.halt }
-        : st.at ? { state: 'saved', at: st.at } : { state: 'waiting', reason: 'later' });
+    this.status = signal<Status>(!this.on ? { state: 'off' }
+      : st?.halt && st.halt !== 'ask' && st.halt !== 'signed-out' ? { state: 'stopped', reason: st.halt }
+        : st?.at ? { state: 'saved', at: st.at } : { state: 'waiting', reason: 'later' });
   }
 
+  /** For Profile 2, as Profile 1's state says: it is one switch for both. */
   get on(): boolean {
-    return !!this.load()?.on;
+    const { first } = this.d;
+    if (!first) return !!this.load()?.on;
+    try {
+      return cloudOn(first);
+    } catch {
+      return false;
+    }
   }
 
   // ---------- What the screens call ----------
@@ -280,6 +309,18 @@ export class CloudSync {
       try { this.d.storage.removeItem(STATE_KEY); } catch { /* nothing to do */ }
     }
     this.status.value = { state: 'off' };
+  }
+
+  /** Runs `job` while no round of this engine is under way. False, with nothing run, if another tab has one. */
+  alone(job: () => Promise<boolean>): Promise<boolean> {
+    return this.enqueue(async () => {
+      if (this.lease()) return false;
+      try {
+        return await job();
+      } finally {
+        this.release();
+      }
+    });
   }
 
   /** Gives up this tab's turn: the page is on its way out. */
@@ -335,8 +376,10 @@ export class CloudSync {
   // ---------- The state on the device ----------
 
   private fresh(): State {
+    // Profile 2 counts as linked where Profile 1 is, so that it is not sent to another account without being asked about.
+    const one = this.d.first ? stateOf(parse(this.d.first.getItem(STATE_KEY))) : null;
     return {
-      v: STATE_VERSION, on: false, device: this.d.random(), account: '', name: '', career: '', epoch: 0, seen: {}, ids: {},
+      v: STATE_VERSION, on: false, device: this.d.random(), account: one?.account ?? '', name: one?.name ?? '', career: '', epoch: 0, seen: {}, ids: {},
       n: 0, mine: [], bases: [], sent: null, moved: this.kept(), synced: '', changed: { mark: '', at: 0 }, at: 0, wrote: 0, fails: 0, retry: 0,
       pending: '', halt: '', empty: 0, wiped: false, cut: 0, resets: [], owed: [],
     };
@@ -351,7 +394,15 @@ export class CloudSync {
   }
 
   private load(): State | null {
-    return stateOf(this.stored());
+    const st = stateOf(this.stored());
+    // What Profile 2's own state says of on and off is of no account.
+    return st && this.d.first ? { ...st, on: this.on } : st;
+  }
+
+  /** Finishes a change that was cut off, one across both profiles included. False when that cannot be done yet. */
+  private finish(): boolean {
+    const { storage, first, second } = this.d;
+    return finishWrites(storage) && (!(first || second) || finishWrites(realStorage(storage), BOTH));
   }
 
   /** A newer build keeps something here that this one does not know. */
@@ -364,7 +415,7 @@ export class CloudSync {
   private save(st: State): boolean {
     try {
       // A change cut off earlier holds a state too: finished first, or this write would make it look overtaken.
-      if (!finishWrites(this.d.storage)) return false;
+      if (!this.finish()) return false;
       const text = JSON.stringify(st);
       this.d.storage.setItem(STATE_KEY, text);
       return this.d.storage.getItem(STATE_KEY) === text;
@@ -423,11 +474,7 @@ export class CloudSync {
   /** This device's progress, or null if it cannot be read. */
   private local(st: State): Side | null {
     const { storage } = this.d;
-    const bundle: Bundle = gather(storage);
-    for (const k of [KEY.metaSpare, KEY.runSpare]) {
-      const v = storage.getItem(k);
-      if (v !== null) bundle[k] = v;
-    }
+    const bundle = everything(storage);
     const reading = readBundle(bundle);
     if (reading.state === 'damaged' || reading.state === 'newer') return null;
     const side = sideOf(bundle, st.changed.at);
@@ -457,10 +504,15 @@ export class CloudSync {
   }
 
   private async attempt(why: Why, decision?: Decision): Promise<void> {
+    // Profile 2 has nothing remembered until its first round.
+    if (this.d.first && this.on && !this.load() && !this.ahead() && !this.save(this.fresh())) {
+      this.status.value = { state: 'stopped', reason: 'no-room' };
+      return;
+    }
     let st = this.load();
     if (!st?.on) { this.status.value = this.ahead() ? { state: 'stopped', reason: 'newer' } : { state: 'off' }; return; }
     // Something cut off while being written is finished before anything is read.
-    if (!finishWrites(this.d.storage)) { this.status.value = { state: 'stopped', reason: 'no-room' }; return; }
+    if (!this.finish()) { this.status.value = { state: 'stopped', reason: 'no-room' }; return; }
     // Asked before the state is read, so that nothing waits between reading it and writing it.
     const busy = why === 'auto' && await this.busy();
     st = this.load();
@@ -514,6 +566,8 @@ export class CloudSync {
     this.account.value = who;
     const raw = await d.store.read();
     const dec: Decoded = await decodeDoc(raw, this.version);
+    const room = await this.room(dec, who);
+    const taken = room && !!await this.d.second!.elsewhere?.().catch(() => false);
     const busy = await this.busy();
     // Read again: turning sync off while the reply was on its way counts. From here to the upload nothing waits.
     const st = this.live(cut);
@@ -530,7 +584,7 @@ export class CloudSync {
       const bundle = upgrade(dec.doc.bundle, this.steps);
       doc = { ...dec.doc, bundle, side: sideOf(bundle, dec.doc.at) };
     }
-    const round: Round = { st, why, who, raw, doc, here, decision, busy };
+    const round: Round = { st, why, who, raw, doc, here, decision, busy, room, taken };
     await this.decide(round, dec.state === 'damaged');
   }
 
@@ -541,6 +595,10 @@ export class CloudSync {
     if (owed && r.doc && hasReset(r.doc.side.learned, owed.id)) {
       this.settle(st, who.id);
       owed = undefined;
+    }
+    // A Profile 2 with nothing in it follows to another account without a question. What the other one is owed stays.
+    if (this.d.first && st.account && st.account !== who.id && little(here)) {
+      Object.assign(st, { account: who.id, name: who.name, career: '', epoch: 0, seen: {}, ids: {}, bases: [], sent: null, empty: 0, wiped: false });
     }
     if (st.account && st.account !== who.id) {
       // Due from before this device went over to another account: that cloud is erased, then asked about as ever.
@@ -582,6 +640,9 @@ export class CloudSync {
       if (!this.ask(r, 'damaged', ['replace', 'stop'])) return;
       return this.upload(r, here, { career: st.career || this.d.random(), epoch: st.epoch || 1, replaces: true });
     }
+
+    // Nothing in Profile 2 here and nothing in the account: nothing is sent, made or asked, whatever was there once.
+    if (this.d.first && !doc && little(here)) return this.done(st, keyOf(here));
 
     this.recognise(st, doc);
 
@@ -761,13 +822,60 @@ export class CloudSync {
       if (keyOf(both) !== keyOf(here) && !replacing(both)) return;
       return this.upload(r, both, over);
     }
-    const choice = this.ask(r, 'first', ['here', 'cloud', 'stop']);
+    const choice = this.ask(r, 'first', r.room && this.spare() ? ['both', 'here', 'cloud', 'stop'] : ['here', 'cloud', 'stop']);
     if (!choice) return;
+    if (choice === 'both') return this.take(r, doc.side, { ...same, second: this.handed(r) });
     if (choice === 'cloud') return this.take(r, join(doc.side, here), { ...same, keep: here });
     const both = join(here, doc.side);
     // The cloud's is the one kept to be put back.
     if (!replacing(both, doc.side)) return;
     return this.upload(r, both, over);
+  }
+
+  // ---------- Keep both ----------
+
+  /** Whether Profile 2 is free here and in the account. Read only where two saves could meet; a failed read throws. */
+  private async room(dec: Decoded, who: Account): Promise<boolean> {
+    const { second } = this.d;
+    if (!second || dec.state !== 'ok') return false;
+    const st = this.load();
+    if (st?.career === dec.doc.career || (st?.account && st.account !== who.id) || !this.spare()) return false;
+    const got = await decodeDoc(await second.read(), this.version);
+    if (got.state === 'empty') return true;
+    return got.state === 'ok' && little(sideOf(upgrade(got.doc.bundle, this.steps), 0));
+  }
+
+  /** Nothing in Profile 2 on this device that a player would miss, and nothing that cannot be told. */
+  private spare(): boolean {
+    const { storage } = this.d.second!;
+    if (!finishWrites(storage) || num((parse(storage.getItem(STATE_KEY)) as State | null)?.v) > STATE_VERSION) return false;
+    const bundle = everything(storage);
+    const reading = readBundle(bundle);
+    return reading.state === 'empty' || (reading.state === 'ok' && little(sideOf(upgrade(bundle, this.steps), 0)));
+  }
+
+  /** What Profile 2 is to hold once both are kept: this device's save, in its own names. */
+  private handed(r: Round): Changes {
+    const { storage, second } = this.d;
+    const changes: Changes = changesFor(gather(storage));
+    // A save that only its spare copy can still read goes with it.
+    for (const k of [KEY.metaSpare, KEY.runSpare]) changes[k] = storage.getItem(k);
+    for (const k of Object.keys(changes)) if (k in SHARED) delete changes[k];
+    changes[KEY.owner] = '"moved"';
+    changes[KEY.played] = storage.getItem(KEY.played);
+    changes[STATE_KEY] = this.unlinked(r.who, second!.storage.getItem(STATE_KEY));
+    return changes;
+  }
+
+  /** A sync state that has yet to meet anything in the account, so that what it is given simply goes up. */
+  private unlinked(who: Account, raw: string | null): string | null {
+    const st = stateOf(parse(raw));
+    if (!st) return null;
+    return JSON.stringify({
+      ...st, account: who.id, name: who.name, career: '', epoch: 0, seen: {}, ids: {}, bases: [], sent: null, synced: '',
+      changed: { mark: '', at: 0 }, at: 0, wrote: 0, empty: 0, wiped: false, halt: '', fails: 0, retry: 0, pending: 'do',
+      cut: st.cut + 1, owed: st.owed.filter((o) => o.account !== who.id),
+    } satisfies State);
   }
 
   /** The same career and epoch on both sides. */
@@ -825,7 +933,8 @@ export class CloudSync {
 
   /** Makes the cloud's side this device's. `keep`: what is here is being replaced for good, and can be put back. */
   private async take(
-    r: Round, side: Side, o: { replaced?: boolean; reset?: boolean; career?: string; epoch?: number; keep?: Side } = {},
+    r: Round, side: Side,
+    o: { replaced?: boolean; reset?: boolean; career?: string; epoch?: number; keep?: Side; second?: Changes } = {},
   ): Promise<void> {
     const { st, here } = r;
     const doc = r.doc!;
@@ -840,9 +949,19 @@ export class CloudSync {
         learned: [...new Set([...side.learned, ...marksOf(st.resets, doc.career)])],
         notes: [...side.notes, { id: `wiped:${this.d.random()}`, local: true, text: 'Your progress was reset on another device.' }],
       }
-      : { ...side, notes: [...side.notes, ...here.notes.filter((n) => n.local && !side.notes.some((m) => m.id === n.id))] };
+      // Keeping both, what this device had to say goes with its save.
+      : o.second ? {
+        ...side,
+        notes: [...side.notes, {
+          id: `both:${this.d.random()}`, local: true,
+          text: 'Both saves are kept. Profile 1 is the one from the cloud. Profile 2 is the one that was on this device.',
+        }],
+      }
+        : { ...side, notes: [...side.notes, ...here.notes.filter((n) => n.local && !side.notes.some((m) => m.id === n.id))] };
     if (o.reset) {
       if (!this.apply(r, result, undefined, true)) return;
+    } else if (o.second) {
+      if (!this.apply(r, result, undefined, false, o.second)) return;
     } else if (differs(result, here)) {
       const run = here.run;
       if (run && result.run?.id !== run.id && (result.meta.ended ?? []).some((e) => e.id === (run.beyond ? `${run.id}+` : run.id))) {
@@ -870,13 +989,15 @@ export class CloudSync {
    * Replaces what is stored here and, with it, what is remembered about the sync: all of it or none. `keep` is what
    * Undo is to put back; without it that copy is left as it was, so that it goes back to before the player last chose.
    * False when it has to wait, or could not be done. `wipe`: after a reset, no copy of what was here is left at all.
+   * `second`: what Profile 2 is given in the same change, so that nothing goes there until this can be replaced too.
    */
-  private apply(r: Round, side: Side, keep?: Side, wipe = false): boolean {
+  private apply(r: Round, side: Side, keep?: Side, wipe = false, second?: Changes): boolean {
     const { st } = r;
     const { storage } = this.d;
-    const moves = runKey(r.here) !== runKey(side);
+    // Keeping both, the run here goes to Profile 2 even if the cloud has the very same one.
+    const moves = !!second || runKey(r.here) !== runKey(side);
     // Only at the title, and never the run another tab is playing.
-    if (!this.d.idle() || (moves && r.busy)) {
+    if (!this.d.idle() || (moves && r.busy) || (second && r.taken)) {
       // Nothing this round had decided is remembered: it is all decided again later.
       this.wait({ ...(this.load() ?? st), pending: 'play', halt: '' }, 'play');
       return false;
@@ -898,15 +1019,18 @@ export class CloudSync {
       const hints = newcomerHints(now['deadhand.hints'] ?? null);
       if (hints !== null) changes['deadhand.hints'] = hints;
     }
+    if (second) changes[KEY.played] = null;
     st.moved = this.kept(wipe ? '' : changes[BEFORE]);
     changes[STATE_KEY] = JSON.stringify(st);
     try {
-      writeTogether(storage, changes);
+      if (second) writeBoth(realStorage(storage), changes, second);
+      else writeTogether(storage, changes);
     } catch {
       this.halt(this.load() ?? st, 'no-room');
       return false;
     }
     this.d.applied();
+    if (second) this.d.second!.filled?.();
     return true;
   }
 

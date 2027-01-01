@@ -6,6 +6,7 @@ import { useEffect } from 'preact/hooks';
 import { launched, type Launch } from '../../cloud/launch';
 import type { GameController } from '../../game/contracts';
 import { baseOf } from '../../run/profiles';
+import { cloudOn } from '../../run/reset';
 import type { World } from '../../shared/types';
 import { useUi } from '../context';
 import { Button, Modal } from '../widgets';
@@ -49,7 +50,7 @@ export function initCloud(game: CloudGame, storage: Storage, lasts: boolean): vo
     launch.value = how;
     let on = false;
     try {
-      on = !!(JSON.parse(storage.getItem('deadhand.sync') ?? 'null') as { on?: unknown } | null)?.on;
+      on = cloudOn(held!.base);
     } catch { /* unreadable is off */ }
     const opened = how.state === 'taken';
     // Already fetched by an early visit to Settings: that could not know how the page was opened.

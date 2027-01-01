@@ -114,15 +114,9 @@ export function begin(held: { game: CloudGame; storage: Storage; base: Storage; 
   // Inside Puter the player is signed in already, so it is on unless they have turned it off.
   if (launch.state === 'taken' && !launchSeen && live.lasts) {
     launchSeen = true;
-    if (!cloudOn(live.base) && chosen() !== 'off') void start(live.clouds);
+    if (!cloudOn(live.base) && chosen() !== 'off') void live.clouds.start();
   }
   bump();
-}
-
-/** On for both, Profile 1 first. */
-async function start({ first, second }: Clouds): Promise<void> {
-  await first.start();
-  await second.start();
 }
 
 function chosen(): string | null {
@@ -165,7 +159,7 @@ export async function turnOn(): Promise<void> {
   removal.value = '';
   tried.value = null;
   awaiting = true;
-  await asked(() => start(live!.clouds));
+  await asked(() => live!.clouds.start());
 }
 
 /**
@@ -206,8 +200,7 @@ export function turnOff(): void {
   turnedAway();
   choose(true);
   tried.value = null;
-  live?.clouds.first.stop();
-  live?.clouds.second.stop();
+  live?.clouds.stop();
   bump();
 }
 
@@ -215,29 +208,30 @@ export function leave(): void {
   turnedAway();
   tried.value = null;
   signOut();
-  live?.clouds.first.signedOut();
-  live?.clouds.second.signedOut();
+  live?.clouds.signedOut();
   bump();
 }
 
 export async function deleteCopy(): Promise<void> {
   if (!live || removal.peek() === 'busy') return;
   removal.value = 'busy';
-  const { first, second } = live.clouds;
-  const { account } = kept(profileView(live.base, 1));
-  const gone = await first.remove();
-  if (gone) { second.forget(account); turnedAway(); choose(true); }
+  const gone = await live.clouds.remove();
+  if (gone) { turnedAway(); choose(true); }
   removal.value = gone ? 'done' : await whyKept();
   bump();
 }
 
 /** The engine only says that it did not delete. */
 async function whyKept(): Promise<'tab' | 'account' | 'failed'> {
-  const view = profileView(live!.base, 1);
-  const held = lease(view);
-  if (held && held.tab !== live!.clouds.first.tab && Number(held.until) > Date.now()) return 'tab';
+  const { first, second } = live!.clouds;
+  const views = [profileView(live!.base, 1), profileView(live!.base, 2)];
+  const held = (view: Storage, tab: string): boolean => {
+    const at = lease(view);
+    return !!at && at.tab !== tab && Number(at.until) > Date.now();
+  };
+  if (held(views[0]!, first.tab) || held(views[1]!, second.tab)) return 'tab';
   try {
-    const { account } = kept(view);
+    const { account } = kept(views[0]!);
     if (account && (await live!.store.who()).id !== account) return 'account';
   } catch { /* cannot be told */ }
   return 'failed';
@@ -247,5 +241,7 @@ async function whyKept(): Promise<'tab' | 'account' | 'failed'> {
 export function declined(): void {
   turnedAway();
   choose(true);
+  // The engine that asked turns off its own state only, and Profile 2's is not where the switch is.
+  live?.clouds.stop();
   bump();
 }
