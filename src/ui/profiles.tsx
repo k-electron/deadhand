@@ -81,11 +81,11 @@ export function ProfileButton() {
   const ui = useUi();
   const id = activeProfile();
   // The other's question waits until it is opened: the button says that there is one.
-  const asks = engineOf(otherId())?.status.state === 'ask';
+  const asks = !!import.meta.env.VITE_PUTER_APP && engineOf(otherId())?.status.state === 'ask';
   return (
     <Button
       class="profile" onClick={() => showProfiles(ui)}
-      label={`Profile ${id}.${asks ? ` Profile ${otherId()} needs your choice.` : ''} Choose a profile.`}
+      label={`Profile ${id}.${import.meta.env.VITE_PUTER_APP && asks ? ` Profile ${otherId()} needs your choice.` : ''} Choose a profile.`}
     >
       Profile {id}{asks && <b class="profile-ask" aria-hidden="true">!</b>}
     </Button>
@@ -94,6 +94,8 @@ export function ProfileButton() {
 
 /** What cloud save has to say of a profile, when it needs something of the player. `used`: the profile is in use. */
 function cloudLine(id: ProfileId, used: boolean): string {
+  // Said here too, so that a build without cloud save carries none of these words.
+  if (!import.meta.env.VITE_PUTER_APP) return '';
   const e = engineOf(id);
   if (!e) return '';
   // Said of one that holds nothing here too: the button on the title is marked for it.

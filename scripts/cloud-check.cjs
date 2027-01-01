@@ -542,7 +542,7 @@ const JOURNEYS = {
   },
 
   async 'two careers'(browser, dist) {
-    for (const [which, button] of [['here', "Keep this device's save"], ['cloud', 'Keep the cloud save'], ['later', 'Decide later'], ['stop', 'Turn cloud save off']]) {
+    for (const [which, button] of [['here', "Keep only this device's save"], ['cloud', 'Keep only the cloud save'], ['later', 'Decide later'], ['stop', 'Turn cloud save off']]) {
       const world = puter();
       const a = await linked(browser, dist, world, career());
       await a.done('a');
@@ -1030,7 +1030,7 @@ const JOURNEYS = {
     await d.says('Which save do you want?');
     await d.page.waitForTimeout(200);
     ok(/Decide later/.test(await focus()), `the ring starts on Decide later: ${await focus()}`);
-    await reach(key, /^Keep the cloud save$/, ['ArrowUp', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
+    await reach(key, /^Keep only the cloud save$/, ['ArrowUp', 'ArrowRight', 'ArrowUp', 'ArrowLeft']);
     await d.shot('keyboard-ring');
     await key('Escape');
     await d.page.waitForTimeout(300);
@@ -1042,13 +1042,13 @@ const JOURNEYS = {
     await d.shot('pad-title');
     await pad(A);
     await d.says('Which save do you want?');
-    await reach(pad, /Keep this device's save/, [UP, LEFT, UP, RIGHT]);
+    await reach(pad, /Keep only this device's save/, [UP, LEFT, UP, RIGHT]);
     await pad(B);
     ok(await d.page.locator('.modal.choice').count() === 0, 'back is deciding later');
     ok((await d.meta()).runs === 3, 'and changes nothing');
     await reach(pad, /needs your choice/, [LEFT, UP, DOWN, LEFT]);
     await pad(A);
-    await reach(pad, /Keep this device's save/, [UP, LEFT, UP, RIGHT]);
+    await reach(pad, /Keep only this device's save/, [UP, LEFT, UP, RIGHT]);
     await pad(A);
     await d.page.waitForFunction(() => !document.querySelector('.modal.choice'));
     await d.signSays('Cloud save: saved');
