@@ -19,8 +19,13 @@ export const API = 'https://api.puter.com';
 export const TIMEOUT_MS = 15_000;
 export const KEY = 'save';
 export const BEFORE = 'save.before';
+/** Profile 2's two. The same document, and nothing of one is ever written under the other's. */
+export const KEY2 = 'save.2';
+export const BEFORE2 = 'save.2.before';
 
 export interface PuterOptions {
+  /** Whose document is read and written. */
+  profile?: 1 | 2;
   app?: string;
   /** Asked at every call. */
   token?: () => string | null;
@@ -63,6 +68,7 @@ export function puterStore(o: PuterOptions = {}): Store {
   const limit = o.timeoutMs ?? TIMEOUT_MS;
   /** The token `who` last found to be ours. */
   let checked: string | null = null;
+  const [main, spare] = o.profile === 2 ? [KEY2, BEFORE2] : [KEY, BEFORE];
 
   /** One request and its whole reply, or `offline`: no network, too slow, cut off or aborted. */
   async function send(path: string, init: RequestInit): Promise<{ status: number; text: string }> {
@@ -152,17 +158,16 @@ export function puterStore(o: PuterOptions = {}): Store {
   return {
     who,
     async read() {
-      const value = await call('get', { key: KEY });
+      const value = await call('get', { key: main });
       if (value === null) return null;
       // Something is there that the game never writes: handed on as text, to be found damaged rather than absent.
       return typeof value === 'string' ? value : JSON.stringify(value);
     },
-    write: (doc) => put(KEY, doc),
-    writeBefore: (doc) => put(BEFORE, doc),
+    write: (doc) => put(main, doc),
+    writeBefore: (doc) => put(spare, doc),
     async remove() {
-      // The copy first: stopped halfway, the save itself is still there.
-      await call('del', { key: BEFORE });
-      await call('del', { key: KEY });
+      // Both profiles, whichever this store is for. The copies first: stopped halfway, the first save is still there.
+      for (const key of [BEFORE, BEFORE2, KEY2, KEY]) await call('del', { key });
     },
   };
 }

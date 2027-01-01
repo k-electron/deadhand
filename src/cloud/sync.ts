@@ -50,9 +50,9 @@ export type Stopped =
   | 'too-big'
   | 'unknown';
 
-export type Choice = 'here' | 'cloud' | 'theirs' | 'bring' | 'replace' | 'upload' | 'stop';
+export type Choice = 'here' | 'cloud' | 'both' | 'theirs' | 'bring' | 'replace' | 'upload' | 'stop';
 /**
- * `first`: two careers, which stays. `runs`: two runs, which to finish. `account`: another account is signed in.
+ * `first`: two careers, which stays, or with `both` each in a profile of its own. `runs`: two runs, which to finish. `account`: another account is signed in.
  * `moved`: a save was moved or swapped back here. `gone`: the cloud copy is not there any more. `damaged`: it cannot
  * be read.
  */
@@ -94,8 +94,23 @@ export interface Deps {
   applied(): void;
   /** Another tab is playing the stored run: it is not to be replaced. */
   elsewhere?(): Promise<boolean>;
+  /** For Profile 2's engine: the real storage, whose `deadhand.sync` says for both whether cloud save is on. */
+  first?: Storage;
+  /** For Profile 1's engine: where "Keep both" puts this device's save. */
+  second?: Second;
   /** For tests. */
   steps?: readonly UpgradeStep[];
+}
+
+export interface Second {
+  /** Profile 2's view of the storage. */
+  storage: Storage;
+  /** Profile 2's document in the account. */
+  read(): Promise<string | null>;
+  /** Another tab is playing Profile 2's run. */
+  elsewhere?(): Promise<boolean>;
+  /** Profile 2 has just been given a save. */
+  filled?(): void;
 }
 
 /** A state this device and the cloud have both held. */
@@ -217,7 +232,8 @@ export class CloudSync {
   private readonly d: Deps;
   private readonly steps: readonly UpgradeStep[];
   private readonly version: number;
-  private readonly tab: string;
+  /** This engine's name in the lease that lets one tab sync at a time. */
+  readonly tab: string;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(deps: Deps) {
@@ -255,6 +271,20 @@ export class CloudSync {
   /** Call now and then: does whatever was put off, once it may. */
   async tick(): Promise<void> {
     if (this.load()?.pending) await this.sync('auto');
+  }
+
+  /** The account's copies were deleted: what this profile remembers of `account`'s goes. */
+  forget(account: string): void {
+    const st = this.load();
+    if (st && (st.account === account || !st.account)) {
+      try { this.d.storage.removeItem(STATE_KEY); } catch { /* nothing to do */ }
+    }
+    this.status.value = { state: 'off' };
+  }
+
+  /** Gives up this tab's turn: the page is on its way out. */
+  letGo(): void {
+    this.release();
   }
 
   /** Stops syncing. Both copies stay, and turning it on again goes on from here. */
@@ -403,7 +433,7 @@ export class CloudSync {
     const side = sideOf(bundle, st.changed.at);
     // A code from before a reset, loaded since, does not undo the reset.
     this.mark(side, marksOf(st.resets, st.career));
-    this.forget(st, side);
+    this.forgetCopy(st, side);
     // A run saved without an id is given one here, so that it is the same run from now on.
     if (reading.state === 'ok' && reading.run && !reading.run.id) saveRun(storage, side.run!);
     const mark = hash(keyOf(side));
@@ -652,7 +682,7 @@ export class CloudSync {
    * A build from before the reset takes the clean save as any replacement, and keeps the old one for Undo. That goes,
    * once this build sees it. Such a build notes the epoch, which only a reset raises this far.
    */
-  private forget(st: State, side: Side): void {
+  private forgetCopy(st: State, side: Side): void {
     const far = (id: string): boolean => Number(/^(?:note:)?epoch:(\d+)$/.exec(id)?.[1]) >= RESET_JUMP;
     const marks = marksOf(side.learned, st.career);
     if (!marks.length || ![...side.learned, ...side.notes.map((n) => n.id)].some(far)) return;

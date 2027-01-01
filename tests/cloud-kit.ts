@@ -70,6 +70,9 @@ export class Cloud {
   before: string | null = null;
   /** Every value the document has had, for reads that lag behind. */
   past: (string | null)[] = [null];
+  private second: Cloud | undefined;
+  /** What the same account keeps for Profile 2, under its own two keys. */
+  get two(): Cloud { return (this.second ??= new Cloud()); }
   put(doc: string | null): void {
     this.doc = doc;
     this.past.push(doc);
@@ -97,16 +100,26 @@ export class FakeStore implements Store {
   /** What the reads of this round returned. */
   reads: string[] = [];
   private readonly clouds: Map<string, Cloud>;
-  constructor(clouds: Map<string, Cloud>) { this.clouds = clouds; }
+  private readonly profile: 1 | 2;
+  constructor(clouds: Map<string, Cloud>, profile: 1 | 2 = 1) {
+    this.clouds = clouds;
+    this.profile = profile;
+  }
 
-  get cloud(): Cloud {
+  /** The account's copies, whichever profile's. */
+  private get all(): Cloud {
     let c = this.clouds.get(this.account.id);
     if (!c) this.clouds.set(this.account.id, (c = new Cloud()));
     return c;
   }
 
+  /** This profile's. */
+  get cloud(): Cloud {
+    return this.profile === 2 ? this.all.two : this.all;
+  }
+
   private async call(name: string): Promise<void> {
-    this.calls.push(name);
+    this.calls.push(this.profile === 2 ? `${name}.2` : name);
     for (let i = 0; i < this.slow; i++) await new Promise((r) => setTimeout(r, 0));
     if (this.wrongApp) throw new StoreError('wrong-app');
     if (this.signedOut) throw new StoreError('signed-out');
@@ -141,8 +154,10 @@ export class FakeStore implements Store {
 
   async remove(): Promise<void> {
     await this.call('remove');
-    this.cloud.put(null);
-    this.cloud.before = null;
+    for (const c of [this.all, this.all.two]) {
+      c.put(null);
+      c.before = null;
+    }
   }
 }
 
@@ -197,14 +212,26 @@ export class Device {
   steps: readonly UpgradeStep[] = [];
   applied = 0;
   sync!: CloudSync;
+  /** What was paid on it, as the test saw it. Each profile of a device has its own. */
+  ledger: Ledger;
+  private second: FakeStore | undefined;
+  /** For a device whose engines are made elsewhere (a `Pair`): what opening the game afresh does. */
+  private readonly reopen: (() => void) | undefined;
 
-  constructor(world: World, name: string, skew = 0, storage = memory()) {
+  constructor(world: World, name: string, skew = 0, storage = memory(), store = new FakeStore(world.clouds), reopen?: () => void) {
     this.world = world;
+    this.ledger = world.ledger;
     this.storage = storage;
     this.name = name;
     this.skew = skew;
-    this.store = new FakeStore(world.clouds);
-    this.reload();
+    this.store = store;
+    this.reopen = reopen;
+    if (!reopen) this.reload();
+  }
+
+  /** For `connect`, which asks for a store for each profile. */
+  storeFor(id: 1 | 2): FakeStore {
+    return id === 1 ? this.store : (this.second ??= new FakeStore(this.world.clouds, 2));
   }
 
   get version(): number { return Math.max(3, ...this.steps.map((s) => s.to)); }
@@ -212,6 +239,7 @@ export class Device {
 
   /** The game is opened afresh. */
   reload(): void {
+    if (this.reopen) return this.reopen();
     this.sync = new CloudSync({
       storage: this.storage, store: this.store, now: this.now,
       random: () => `${this.name}-${++ids}`,
@@ -241,7 +269,7 @@ export class Device {
     }
   }
   private note(meta: MetaState): void {
-    for (const c of meta.contracts) this.world.ledger.contracts.add(c);
+    for (const c of meta.contracts) this.ledger.contracts.add(c);
   }
 
   change(f: (meta: MetaState) => void): void {
@@ -252,7 +280,7 @@ export class Device {
   }
 
   private finish(run: RunState, won: boolean): void {
-    this.change((m) => this.world.ledger.book(run, settle(run, m, won, { at: this.now() }), won));
+    this.change((m) => this.ledger.book(run, settle(run, m, won, { at: this.now() }), won));
     clearRun(this.storage);
     this.storage.removeItem('deadhand.screen');
   }
@@ -277,7 +305,7 @@ export class Device {
     const doors = reachable(run);
     if (!doors.length) return;
     const node = enterNode(run, doors[0]!);
-    this.world.ledger.begun.add(run.id!);
+    this.ledger.begun.add(run.id!);
     if (!won) {
       run.hp = 0;
       this.finish(run, false);
@@ -296,7 +324,7 @@ export class Device {
     if (node.kind === 'boss' && run.act === 3 && run.beyond?.mode !== 'endless') {
       completeNode(run);
       if (run.beyond) { this.finish(run, true); return; }
-      this.change((m) => this.world.ledger.book(run, settle(run, m, true, { at: this.now() }), true));
+      this.change((m) => this.ledger.book(run, settle(run, m, true, { at: this.now() }), true));
       openStairs(run);
     } else {
       completeNode(run);
@@ -321,14 +349,14 @@ export class Device {
     let ok = false;
     this.change((m) => {
       ok = buyPerk(m, perk);
-      if (ok) this.world.ledger.perks.set(perk, Math.max(this.world.ledger.perks.get(perk) ?? 0, m.perks[perk]!));
+      if (ok) this.ledger.perks.set(perk, Math.max(this.ledger.perks.get(perk) ?? 0, m.perks[perk]!));
     });
     return ok;
   }
 
   restore(room: RoomId): boolean {
     let ok = false;
-    this.change((m) => { ok = restoreRoom(m, room); if (ok) this.world.ledger.rooms.add(room); });
+    this.change((m) => { ok = restoreRoom(m, room); if (ok) this.ledger.rooms.add(room); });
     return ok;
   }
 
@@ -338,7 +366,7 @@ export class Device {
   upgrade(steps: readonly UpgradeStep[]): void {
     const run = this.run;
     if (run && run.visited.length + run.act > 1 && steps.some((s) => s.resets?.includes('run'))) {
-      this.world.ledger.book(run, settle(structuredClone(run), this.meta, false, { closed: true }), false);
+      this.ledger.book(run, settle(structuredClone(run), this.meta, false, { closed: true }), false);
     }
     this.steps = steps;
     upgradeStored(this.storage, steps);
@@ -370,7 +398,7 @@ export class Device {
       const run = loadRun(shelf(bundle));
       if (!run || run.visited.length + run.act <= 1 || JSON.parse(bundle['deadhand.meta']!).version >= this.version) continue;
       const got = settle(structuredClone(run), loadMeta(shelf(bundle)), false, { closed: true });
-      if (this.receipt(run, got.markers)) this.world.ledger.book(run, got, false);
+      if (this.receipt(run, got.markers)) this.ledger.book(run, got, false);
     }
   }
 
@@ -393,7 +421,7 @@ export class Device {
       const over = read.state === 'ok' && loadMeta(shelf(read.doc.bundle)).ended?.some((e) => e.id === key);
       if (loser && !over && !had.has(key) && this.meta.ended?.some((e) => e.id === key)) {
         // Walked away from in the career that holds it, since what that career has done decides what it pays.
-        this.world.ledger.book(loser, settle(structuredClone(loser), loadMeta(shelf(side)), false, { at: this.now() }), false);
+        this.ledger.book(loser, settle(structuredClone(loser), loadMeta(shelf(side)), false, { at: this.now() }), false);
       }
     }
     await this.arrivals();
@@ -437,7 +465,8 @@ const costOf = (m: MetaState): number =>
 /** The test's own account of the career against what the devices ended with. */
 export function audit(w: World, d: Device, bonus = 0, reset: readonly string[] = [], label = d.name): void {
   const meta = d.meta;
-  const best = w.ledger.best();
+  const ledger = d.ledger;
+  const best = ledger.best();
   const sum = (f: (p: (typeof best)[number]) => number, over = best): number => over.reduce((n, p) => n + f(p), 0);
   const xp = (id: CharacterId): number => sum((p) => p.xp, best.filter((p) => p.character === id));
 
@@ -450,16 +479,16 @@ export function audit(w: World, d: Device, bonus = 0, reset: readonly string[] =
   for (const id of CHARACTERS_HERE) expect(meta.mastery[id] ?? 0, `${label}: xp of ${id}`).toBe(xp(id));
   expect(meta.totals.kills ?? 0, `${label}: kills`).toBe(sum((p) => p.kills));
 
-  for (const c of w.ledger.contracts) expect(meta.contracts, `${label}: contract`).toContain(c);
+  for (const c of ledger.contracts) expect(meta.contracts, `${label}: contract`).toContain(c);
   const told = readNotes(d.storage.getItem('deadhand.notes')).filter((n) => n.id.startsWith('undo:')).map((n) => n.text).join(' ');
-  for (const [perk, level] of w.ledger.perks) {
+  for (const [perk, level] of ledger.perks) {
     if (reset.includes(perk) || (meta.perks[perk] ?? 0) >= level) continue;
     expect(told, `${label}: ${perk} gone without a word`).toContain(PERKS.find((p) => p.id === perk)!.name);
   }
-  for (const room of w.ledger.rooms) if (!meta.rooms.includes(room)) expect(told, `${label}: ${room}`).toContain(ROOMS[room as RoomId].name);
+  for (const room of ledger.rooms) if (!meta.rooms.includes(room)) expect(told, `${label}: ${room}`).toContain(ROOMS[room as RoomId].name);
   // No run that got past its first door just vanished.
   const now = d.run?.id;
-  for (const id of w.ledger.begun) if (id !== now) expect(w.ledger.paid.has(id), `${label}: run ${id} lost`).toBe(true);
+  for (const id of ledger.begun) if (id !== now) expect(ledger.paid.has(id), `${label}: run ${id} lost`).toBe(true);
 }
 
 // ---------- Cut off at every change to storage ----------
@@ -503,7 +532,7 @@ export type Act = (d: Device) => Promise<unknown>;
 /** `closed`: the page is gone from that change on. `full`: that one write fails. `stuck`: that one and all after. */
 export type How = 'closed' | 'full' | 'stuck';
 
-export function cut(d: Device, at: number, how: How): () => number {
+export function cut(d: { storage: ReturnType<typeof memory> }, at: number, how: How): () => number {
   let n = 0;
   d.storage.trip = (op) => {
     const i = n++;

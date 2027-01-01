@@ -30,6 +30,6 @@ export interface Store {
   write(doc: string): Promise<void>;
   /** The second copy: the document about to be replaced for good. */
   writeBefore(doc: string): Promise<void>;
-  /** Removes the document and the second copy. */
+  /** Removes the document and the second copy, of both profiles. */
   remove(): Promise<void>;
 }

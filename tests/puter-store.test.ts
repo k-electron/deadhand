@@ -58,7 +58,17 @@ describe('requests', () => {
     for (const s of f.sent) expect(s.init.credentials).toBe('omit');
   });
 
-  it('writes the save, the copy before it, and removes both, the copy first', async () => {
+  it("keeps Profile 2's under two keys of its own", async () => {
+    const f = fake(() => ({ body: ok(true) }));
+    const s = store(f.fetch, { profile: 2 });
+    await s.write('a');
+    await s.writeBefore('b');
+    await s.read().catch(() => {});
+    expect(f.sent.slice(1).map((r) => [r.args!.method, (r.args!.args as { key: string }).key]))
+      .toEqual([['set', 'save.2'], ['set', 'save.2.before'], ['get', 'save.2']]);
+  });
+
+  it('writes the save, the copy before it, and removes both of both profiles, the copies first', async () => {
     const f = fake(() => ({ body: ok(true) }));
     const s = store(f.fetch);
     await s.write('a');
@@ -68,6 +78,8 @@ describe('requests', () => {
       ['set', { key: 'save', value: 'a' }],
       ['set', { key: 'save.before', value: 'b' }],
       ['del', { key: 'save.before' }],
+      ['del', { key: 'save.2.before' }],
+      ['del', { key: 'save.2' }],
       ['del', { key: 'save' }],
     ]);
     expect(f.sent.filter((r) => r.url.endsWith('/whoami'))).toHaveLength(1);

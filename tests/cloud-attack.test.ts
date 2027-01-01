@@ -73,7 +73,9 @@ describe('two tabs', () => {
     const title = tab(b, 'TITLE');
     const player = tab(b, 'PLAYER');
     let n = 0;
-    const sync = connect(title, { storage: b.storage, store: b.store, random: () => `b-${++n}` });
+    const { open: sync } = connect(title, {
+      base: b.storage, profile: 1, store: (id) => b.storeFor(id), random: () => `b-${++n}`, otherApplied: () => {},
+    });
     player.continueRun();
     expect(player.screen.value.id).toBe('rest');
     return { w, a, b, title, player, sync };

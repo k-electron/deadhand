@@ -5,6 +5,7 @@ import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { launched, type Launch } from '../../cloud/launch';
 import type { GameController } from '../../game/contracts';
+import { baseOf } from '../../run/profiles';
 import type { World } from '../../shared/types';
 import { useUi } from '../context';
 import { Button, Modal } from '../widgets';
@@ -15,10 +16,13 @@ export type CloudSheet = 'cloud' | 'choice' | 'cloud-delete';
 
 export const chunk = signal<typeof Chunk | null>(null);
 export const failed = signal(false);
+/** Counts the times cloud save replaced the progress of the profile that is not open, for what shows it. */
+export const otherChanged = signal(0);
 /** How the page was opened, once known. A tab that Puter opened has to wait for its answer. */
 export const launch = signal<Launch | null>(null);
 let loading: Promise<void> | undefined;
-export let held: { game: CloudGame; storage: Storage; lasts: boolean; launch: Launch } | null = null;
+/** `storage` is the open profile's view of `base`. */
+export let held: { game: CloudGame; storage: Storage; base: Storage; lasts: boolean; launch: Launch } | null = null;
 
 export function load(): Promise<void> {
   return (loading ??= (async () => {
@@ -37,7 +41,7 @@ export function load(): Promise<void> {
 
 /** Call before the screens are first drawn. `lasts` is false when the browser keeps nothing: then there is no save to copy. */
 export function initCloud(game: CloudGame, storage: Storage, lasts: boolean): void {
-  held = { game, storage, lasts, launch: { state: 'none' } };
+  held = { game, storage, base: baseOf(storage), lasts, launch: { state: 'none' } };
   // Without Puter's words in the address there is nothing to wait for, and the title is right from its first frame.
   if (!location.search.includes('puter.')) launch.value = { state: 'none' };
   void launched().then((how) => {
@@ -58,8 +62,7 @@ export function initCloud(game: CloudGame, storage: Storage, lasts: boolean): vo
 export function CloudRow() {
   const { open } = useUi();
   useEffect(() => void load(), []);
-  // Not started: there is nothing it could open.
-  return held ? <Button onClick={() => open({ id: 'cloud' })}>Cloud save</Button> : null;
+  return <Button onClick={() => open({ id: 'cloud' })}>Cloud save</Button>;
 }
 
 export function CloudOverlay({ which }: { which: CloudSheet }) {

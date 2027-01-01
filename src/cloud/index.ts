@@ -1,6 +1,8 @@
 // Cloud saves joined to a running game. Nothing in the game imports this yet: the screens and the Puter store come
 // next, and are to load it with a dynamic import, so that a build without cloud saves carries none of it.
 import type { GameController } from '../game/contracts';
+import { nameFor, profileView, type ProfileId } from '../run/profiles';
+import { runOwner } from '../run/save';
 import type { World } from '../shared/types';
 import type { Store } from './store';
 import { CloudSync } from './sync';
@@ -12,30 +14,70 @@ export type { Summary } from './side';
 /** How often something put off is looked at again. */
 const TICK = 30_000;
 
+/** One engine for each profile, in every tab. Both are on or off together, as Profile 1's says. */
+export interface Clouds {
+  first: CloudSync;
+  second: CloudSync;
+  /** The same two, by which is on screen. */
+  open: CloudSync;
+  other: CloudSync;
+}
+
 export function connect(
   game: GameController & { adopt(): void; readonly world: World | null; playingElsewhere?(): Promise<boolean> },
-  o: { storage: Storage; store: Store; random(): string },
-): CloudSync {
-  const sync = new CloudSync({
-    ...o,
+  o: {
+    base: Storage;
+    profile: ProfileId;
+    /** A new store on each call: two engines on one store would each unsettle the other's sign-in. */
+    store(id: ProfileId): Store;
+    random(): string;
+    /** Progress of the profile that is not open was replaced. */
+    otherApplied(): void;
+  },
+): Clouds {
+  /** Another tab has that profile's run on screen. This tab cannot be in it: it is on the other one. */
+  const playing = (id: ProfileId) => async (): Promise<boolean> => {
+    const owner = runOwner(profileView(o.base, id));
+    if (owner === null || typeof navigator === 'undefined' || !navigator.locks) return false;
+    const name = nameFor(id, 'deadhand.playing.') + owner;
+    const { held = [], pending = [] } = await navigator.locks.query();
+    return [...held, ...pending].some((l) => l.name === name);
+  };
+  const deps = (id: ProfileId) => ({
+    storage: profileView(o.base, id),
+    store: o.store(id),
     now: () => Date.now(),
+    random: o.random,
     calm: () => game.screen.peek().id !== 'combat' || game.world?.status !== 'fighting',
-    idle: () => game.screen.peek().id === 'title' && !game.practice.peek(),
-    applied: () => game.adopt(),
-    elsewhere: async () => !!await game.playingElsewhere?.(),
+    ...(id === o.profile ? {
+      idle: () => game.screen.peek().id === 'title' && !game.practice.peek(),
+      applied: () => game.adopt(),
+      elsewhere: async () => !!await game.playingElsewhere?.(),
+    } : { idle: () => true, applied: o.otherApplied, elsewhere: playing(id) }),
   });
-  void sync.sync('launch');
+  const first: CloudSync = new CloudSync({
+    ...deps(1),
+    second: {
+      storage: profileView(o.base, 2),
+      read: () => o.store(2).read(),
+      elsewhere: playing(2),
+      filled: () => { o.otherApplied(); void second.sync('launch'); },
+    },
+  });
+  const second: CloudSync = new CloudSync({ ...deps(2), first: o.base });
+  const [open, other] = o.profile === 2 ? [second, first] : [first, second];
+  void open.sync('launch').then(() => other.sync('launch'));
   // A booked room, a purchase, the end of a run, the title: each moves one of these. Several in one go count once.
   let due = false;
   const poke = (): void => {
     if (due) return;
     due = true;
-    setTimeout(() => { due = false; void sync.sync('auto'); }, 0);
+    setTimeout(() => { due = false; void open.sync('auto'); }, 0);
   };
   game.screen.subscribe(poke);
   game.meta.subscribe(poke);
   game.rev.subscribe(poke);
-  document.addEventListener('visibilitychange', () => void sync.sync(document.hidden ? 'auto' : 'launch'));
-  setInterval(() => void sync.tick(), TICK);
-  return sync;
+  document.addEventListener('visibilitychange', () => void open.sync(document.hidden ? 'auto' : 'launch'));
+  setInterval(() => { void open.tick(); void other.tick(); }, TICK);
+  return { first, second, open, other };
 }

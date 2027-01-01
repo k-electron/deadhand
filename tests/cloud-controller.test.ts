@@ -24,7 +24,9 @@ function game(d: Device) {
   });
   vi.stubGlobal('setInterval', (f: () => void) => ticks.push(f));
   let id = 0;
-  const sync = connect(g, { storage: d.storage, store: d.store, random: () => `${d.name}-${++id}` });
+  const { open: sync } = connect(g, {
+    base: d.storage, profile: 1, store: (p) => d.storeFor(p), random: () => `${d.name}-${++id}`, otherApplied: nothing,
+  });
   return { g, sync };
 }
 /** Everything the last move started has run its course. */
