@@ -2,6 +2,7 @@ import { signal, type Signal } from '@preact/signals';
 import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import type { GameController } from '../game/contracts';
+import type { ProfileId } from '../run/profiles';
 import type { CodexView } from './codex/model';
 
 /** Overlays the UI owns itself. Pause and card picks come from the controller. */
@@ -12,8 +13,12 @@ export type Overlay =
   | { id: 'menu' }
   | { id: 'install' }
   | { id: 'transfer' }
-  | { id: 'reset' }
-  | { id: 'reset-done' }
+  /** The two profiles, and what can be done with each. */
+  | { id: 'profiles' }
+  /** `profile`: the open one when not given. */
+  | { id: 'reset'; profile?: ProfileId }
+  /** `profile`: the one that was reset, where the words name it. */
+  | { id: 'reset-done'; profile?: ProfileId }
   /** Cloud save: its sheet, the question it may ask, and the check before deleting. Only in a build that has it. */
   | { id: 'cloud' }
   | { id: 'choice' }

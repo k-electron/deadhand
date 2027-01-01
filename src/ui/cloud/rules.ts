@@ -89,10 +89,14 @@ export const CLEARED_APP = 'Removing this app from your home screen can take you
 
 export interface Card { lead: string; more: string; action: string }
 
-/** The title's card. `off`: there is a copy in the cloud from before, so "only here" is true of what is new alone. */
-export function cardWords(kind: 'local' | 'off' | 'signed-out', n: Counts, cleared = CLEARED): Card {
+/**
+ * The title's card. `off`: there is a copy in the cloud from before, so "only here" is true of what is new alone.
+ * `kept`: when the other profile is in use, `both`, or its number where the open one holds nothing.
+ */
+export function cardWords(kind: 'local' | 'off' | 'signed-out', n: Counts, cleared = CLEARED, kept?: 'both' | 1 | 2): Card {
   const parts = career(n);
-  const has = parts.length ? joined(parts) : '';
+  // Of both profiles, one's numbers would mislead.
+  const has = parts.length && kept !== 'both' ? joined(parts) : '';
   if (kind === 'signed-out') {
     return {
       lead: 'Sign in again to keep saving to the cloud.',
@@ -102,12 +106,13 @@ export function cardWords(kind: 'local' | 'off' | 'signed-out', n: Counts, clear
   }
   if (kind === 'off') {
     return {
-      lead: 'Cloud save is off, so new progress is kept only on this device.',
+      lead: `Cloud save is off, so new progress${kept === 'both' ? ' in both profiles' : ''} is kept only on this device.`,
       more: has ? `You have ${has} here. ${cleared}` : cleared,
       action: 'Move to the cloud',
     };
   }
-  const lead = has ? `${has} ${single(parts) ? 'is' : 'are'} kept only on this device.`
+  const lead = kept ? `${kept === 'both' ? 'Both profiles are' : `Profile ${kept} is`} kept only on this device.`
+    : has ? `${has} ${single(parts) ? 'is' : 'are'} kept only on this device.`
     : `Your ${n.savedRun ? 'run' : 'progress'} is kept only on this device.`;
   return { lead, more: cleared, action: 'Move to the cloud' };
 }

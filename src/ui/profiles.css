@@ -1,0 +1,35 @@
+/* Two profiles: the button on the title and the picker behind it. */
+
+/* The button goes in the line of numbers at the foot of the menu, before them. */
+.deadhand .menu .record.profiled { align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 12px; }
+.deadhand .menu .record .btn.profile { flex: none; min-height: 44px; padding: 4px 12px; font-size: 14px; }
+.deadhand .record .tally { display: flex; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
+.deadhand .profile-ask { color: var(--red-deep); font-size: 17px; font-weight: 900; }
+
+.deadhand .modal.profiles { width: min(100%, 640px); }
+.deadhand .profiles-body { display: flex; flex-direction: column; gap: 12px; }
+.deadhand .profiles-body p { margin: 0; font-size: 14px; line-height: 1.35; }
+.deadhand .profile-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.deadhand .profile-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 3px; }
+.deadhand .profile-card header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-bottom: 6px; border-bottom: 2px dashed var(--ink); }
+.deadhand .profile-card h3 { font-size: 17px; font-weight: 850; }
+.deadhand .profile-card .now { font-size: 13px; font-weight: 850; color: var(--red-deep); }
+/* The facts grow, so that the two rows of buttons line up. */
+.deadhand .profile-card .facts { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.deadhand .profiles-body .warn { font-weight: 750; color: var(--red-deep); }
+.deadhand .profiles-body .wrong { font-weight: 750; color: var(--red-deep); }
+.deadhand .profile-card .acts { display: flex; gap: 8px; }
+.deadhand .profile-card .acts .btn { flex: 1 1 auto; min-height: 48px; padding-inline: 10px; font-size: 15px; }
+.deadhand .profile-card .acts .btn.play { flex: 3 1 auto; }
+
+@media (max-width: 559px) { .deadhand .profile-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* A phone on its side has little height. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .deadhand .modal.profiles .modal-head h2 { font-size: 20px; }
+  .deadhand .profiles-body { gap: 8px; }
+  .deadhand .profiles-body p { font-size: 12.5px; line-height: 1.3; }
+  .deadhand .profile-card { gap: 6px; padding: 6px 9px; }
+  .deadhand .profile-card h3 { font-size: 15px; }
+  .deadhand .profile-card .acts .btn { min-height: 44px; font-size: 14px; }
+}

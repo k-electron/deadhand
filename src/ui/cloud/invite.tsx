@@ -6,10 +6,12 @@ import { useEffect, useRef } from 'preact/hooks';
 import { token } from '../../cloud/session';
 import type { Screen as ScreenState } from '../../game/contracts';
 import { isIos } from '../../pwa';
+import { inUse, profileView } from '../../run/profiles';
 import { cloudOn } from '../../run/reset';
 import { useUi, type Ui } from '../context';
 import { Cut } from '../glyphs';
 import { focusFirst, topLayer } from '../nav';
+import { other, otherId, refreshOther, showProfiles } from '../profiles';
 import { Button, Modal } from '../widgets';
 import { chunk, failed, held, launch, load } from './gate';
 import styles from './invite.css?inline';
@@ -49,14 +51,16 @@ if (import.meta.env.VITE_PUTER_APP) {
   window.addEventListener('offline', changed);
 }
 
-/** `on` is one switch for both profiles, kept with Profile 1; `linked` is of the one that is open. */
-function link(storage: Storage, base: Storage): { on: boolean; linked: boolean } {
-  try {
-    const v = JSON.parse(storage.getItem('deadhand.sync') ?? 'null') as { career?: unknown } | null;
-    return { on: cloudOn(base), linked: !!v?.career };
-  } catch {
-    return { on: false, linked: false };
-  }
+/** On or off is one thing for both profiles; there is a copy in the account if either has been there. */
+function link(base: Storage): { on: boolean; linked: boolean } {
+  const linked = ([1, 2] as const).some((id) => {
+    try {
+      return !!(JSON.parse(profileView(base, id).getItem('deadhand.sync') ?? 'null') as { career?: unknown } | null)?.career;
+    } catch {
+      return false;
+    }
+  });
+  return { on: cloudOn(base), linked };
 }
 
 function turnedOff(storage: Storage): boolean {
@@ -77,7 +81,7 @@ function useStanding(): Now | null {
   const outdated = game.outdated.value;
   if (!held || !how) return null;
   const { storage, base, lasts } = held;
-  const { on, linked } = link(storage, base);
+  const { on, linked } = link(base);
   return {
     lasts,
     linked,
@@ -88,7 +92,8 @@ function useStanding(): Now | null {
       on,
       signedIn: token() !== null,
       signedOut: status?.state === 'waiting' && status.reason === 'signed-out',
-      saved: anything(meta, savedRun),
+      // With the other profile in use, nobody here is someone new.
+      saved: anything(meta, savedRun) || inUse(other.value),
       chose: choseDevice(storage) || turnedOff(storage),
     }),
   };
@@ -123,7 +128,10 @@ function signInAndPlay(ui: Ui, then: () => void, signed?: () => void): void {
       const copied = status?.state === 'saved' || (status?.state === 'waiting' && status.reason === 'later');
       if (!copied || pressing || Date.now() - since > ARRIVE_MS) return;
       if (game.screen.peek().id !== 'title' || ui.overlays.peek().length || anything(game.meta.peek(), game.hasSavedRun.peek())) return;
-      then();
+      // Nothing came down for the open profile and something for the other: that is to be seen, not a run.
+      refreshOther();
+      if (inUse(other.peek())) showProfiles(ui);
+      else then();
     },
   });
 }
@@ -339,9 +347,10 @@ export function TitleCloud() {
   }, [kind, card]);
 
   const meta = game.meta.value;
+  const kept = inUse(other.value) ? (anything(meta, game.hasSavedRun.value) ? 'both' : otherId()) : undefined;
   const words = card ? cardWords(kind === 'signed-out' ? 'signed-out' : now!.linked ? 'off' : 'local',
     { runs: meta.runs, wins: meta.wins, markers: meta.markers, savedRun: game.hasSavedRun.value },
-    homeScreenApple() ? CLEARED_APP : CLEARED) : null;
+    homeScreenApple() ? CLEARED_APP : CLEARED, kept) : null;
   return (
     <>
       {words && (

@@ -1,7 +1,10 @@
 import { install, offlineReady, promptInstall, updateNow, updateReady } from '../pwa';
+import { inUse } from '../run/profiles';
 import { CloudRow } from './cloud/gate';
 import { CloudPointer, useOffering } from './cloud/invite';
+import { anything } from './cloud/rules';
 import { useUi } from './context';
+import { other, useBoth } from './profiles';
 import { Button, Modal } from './widgets';
 
 const canInstall = (): boolean => install.value === 'prompt' || install.value === 'ios' || install.value === 'menu';
@@ -10,11 +13,13 @@ const canInstall = (): boolean => install.value === 'prompt' || install.value ==
 export function InstallRow() {
   const { game, open } = useUi();
   // One offer to a visit, and keeping the save safe goes first. Settings still has this one.
-  const other = import.meta.env.VITE_PUTER_APP ? useOffering() : false;
+  const offering = import.meta.env.VITE_PUTER_APP ? useOffering() : false;
+  // An empty profile beside one in use has the longer menu of someone new, with the button under it: no room for this.
+  const empty = !anything(game.meta.value, game.hasSavedRun.value) && inUse(other.value);
   if (updateReady.value) {
     return <div class="menu-row"><Button kind="primary" onClick={updateNow}>New version ready. Restart</Button></div>;
   }
-  if (other || !game.touch.value || !canInstall()) return null;
+  if (offering || empty || !game.touch.value || !canInstall()) return null;
   return <div class="menu-row"><Button onClick={() => open({ id: 'install' })}>Add to home screen</Button></div>;
 }
 
@@ -36,6 +41,7 @@ export function InstallModal() {
   const how = install.value;
   const meta = game.meta.value;
   const progress = meta.runs > 0 || game.hasSavedRun.value;
+  const two = useBoth();
   return (
     <Modal title="Add to home screen" onClose={close} class="install">
       <p>It opens full screen, starts faster and plays without a connection.</p>
@@ -51,7 +57,7 @@ export function InstallModal() {
       {how === 'installed' && <p><b>Done.</b> Open Deadhand from its icon.</p>}
       {how === 'ios' && progress && (
         <>
-          <p><b>Your progress does not follow by itself:</b> an iPhone keeps the app's saves apart from Safari's. Copy a code here first, then paste it in the app.</p>
+          <p><b>Your progress does not follow by itself:</b> an iPhone keeps the app's saves apart from Safari's. Copy a code here first, then paste it in the app.{two && ' Each profile needs its own code.'}</p>
           {game.screen.value.id === 'title'
             ? <Button onClick={() => { close(); open({ id: 'transfer' }); }}>Move progress</Button>
             : <p>You will find Move progress on the title screen, under Settings.</p>}

@@ -2,6 +2,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { useUi } from '../context';
+import { useBoth } from '../profiles';
 import { Button, Modal } from '../widgets';
 import {
   cancelSignIn, changed, deleteCopy, leave, leftSheet, live, pressSignIn, removal, signedIn, signing, stored, syncNow, tried, turnOff, turnOn, wanted,
@@ -12,6 +13,7 @@ import { shortName, stop, TRIED, wordsFor } from './words';
 
 /** Why a deletion that was asked for did not happen. */
 function Kept() {
+  const two = useBoth();
   const why = removal.value;
   if (why !== 'tab' && why !== 'account' && why !== 'failed') return null;
   const name = shortName(stored().name);
@@ -20,7 +22,7 @@ function Kept() {
       {why === 'tab' ? 'Another tab of the game is using cloud save, so nothing was deleted. Try again in a minute.'
         : why === 'account'
           ? <>Nothing was deleted. This copy is in another Puter account than the one you are signed in to. To delete it, sign out, then sign in{name ? <> as <bdi>{name}</bdi></> : ' to that one'}{stop(name)}</>
-          : 'The cloud copy was not deleted. Try again later.'}
+          : two ? 'The cloud copies were not deleted. Try again later.' : 'The cloud copy was not deleted. Try again later.'}
     </p>
   );
 }
@@ -62,6 +64,7 @@ function Signing() {
 
 function Off({ token }: { token: boolean }) {
   const { open } = useUi();
+  const two = useBoth();
   const gone = removal.value;
   const linked = stored().linked;
   // Once a try has been made this has been read, and what came of it needs the room.
@@ -70,11 +73,19 @@ function Off({ token }: { token: boolean }) {
     <>
       {!again && (
         <>
-          <p>Optional. Cloud save keeps a copy of your save in your own free Puter account, so you can go on with it on another device.</p>
+          <p>
+            Optional. Cloud save keeps a copy of {two ? 'both profiles' : 'your save'} in your own free Puter account, so you can go on with
+            {two ? ' them' : ' it'} on another device.
+          </p>
           <p>Puter is a separate company. Signing in means using their account, under their terms.</p>
         </>
       )}
-      {gone === 'done' && <p class="cloud-warn" role="status">The cloud copy is deleted and cloud save is off. Your save is still on this device.</p>}
+      {gone === 'done' && (
+        <p class="cloud-warn" role="status">
+          {two ? 'The cloud copies are deleted and cloud save is off. Both profiles are still on this device.'
+            : 'The cloud copy is deleted and cloud save is off. Your save is still on this device.'}
+        </p>
+      )}
       <Kept />
       <Tried />
       <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn() : () => pressSignIn()}>
@@ -87,7 +98,7 @@ function Off({ token }: { token: boolean }) {
       {token && (
         <div class="cloud-row">
           <Button onClick={leave}>Sign out</Button>
-          {linked && <Button onClick={() => open({ id: 'cloud-delete' })}>Delete the cloud copy</Button>}
+          {linked && <Button onClick={() => open({ id: 'cloud-delete' })}>{two ? 'Delete the cloud copies' : 'Delete the cloud copy'}</Button>}
         </div>
       )}
     </>
@@ -96,6 +107,7 @@ function Off({ token }: { token: boolean }) {
 
 function On({ token }: { token: boolean }) {
   const { open } = useUi();
+  const two = useBoth();
   const sync = live!.sync;
   const status = sync.status.value;
   const account = sync.account.value;
@@ -130,9 +142,13 @@ function On({ token }: { token: boolean }) {
       <div class="cloud-row">
         <Button onClick={turnOff}>Turn cloud save off</Button>
         {token && <Button onClick={leave}>Sign out</Button>}
-        {token && <Button onClick={() => open({ id: 'cloud-delete' })}>Delete the cloud copy</Button>}
+        {token && <Button onClick={() => open({ id: 'cloud-delete' })}>{two ? 'Delete the cloud copies' : 'Delete the cloud copy'}</Button>}
       </div>
-      <p class="cloud-note">Turning cloud save off keeps your save on this device and leaves the cloud copy in your account. Signing out forgets Puter on this device only.</p>
+      <p class="cloud-note">
+        {two ? 'Cloud save is for both profiles. Turning it off keeps both on this device and leaves the cloud copies in your account.'
+          : 'Turning cloud save off keeps your save on this device and leaves the cloud copy in your account.'} Signing out forgets Puter on this
+        device only.
+      </p>
     </>
   );
 }
@@ -172,14 +188,22 @@ export function CloudModal() {
 
 export function DeleteModal() {
   const { close } = useUi();
+  const two = useBoth();
   return (
-    <Modal title="Delete the cloud copy?" class="list cloud">
-      <p>
-        This removes the copy from your Puter account and turns cloud save off. The save on this device stays. Your other devices keep their
-        saves too, and one that was using the copy asks before making a new one.
-      </p>
-      <Button autofocus onClick={close}>Keep the cloud copy</Button>
-      <Button kind="primary" onClick={() => { close(); void deleteCopy(); }}>Delete the cloud copy</Button>
+    <Modal title={two ? 'Delete both cloud copies?' : 'Delete the cloud copy?'} class="list cloud">
+      {two ? (
+        <p>
+          This removes the copies of both profiles from your Puter account and turns cloud save off. Both profiles stay on this device. Your
+          other devices keep theirs too, and one that was using a copy asks before making a new one.
+        </p>
+      ) : (
+        <p>
+          This removes the copy from your Puter account and turns cloud save off. The save on this device stays. Your other devices keep their
+          saves too, and one that was using the copy asks before making a new one.
+        </p>
+      )}
+      <Button autofocus onClick={close}>{two ? 'Keep the cloud copies' : 'Keep the cloud copy'}</Button>
+      <Button kind="primary" onClick={() => { close(); void deleteCopy(); }}>{two ? 'Delete both cloud copies' : 'Delete the cloud copy'}</Button>
     </Modal>
   );
 }

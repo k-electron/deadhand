@@ -9,6 +9,7 @@ import { createRenderer } from './render';
 import { activeProfile, openProfiles, profileSummary, seenAs, switchProfile, type ProfileId } from './run/profiles';
 import { loadSettings } from './run/save';
 import { mountUi } from './ui';
+import { initProfiles, otherId, refreshOther } from './ui/profiles';
 import { eraseProfile, initReset } from './ui/reset';
 import { initTransfer } from './ui/transfer';
 
@@ -86,6 +87,7 @@ async function boot(): Promise<void> {
   initComfort(storage);
   initTransfer(storage, lasting);
   initReset(storage, lasting);
+  initProfiles(lasting);
   const game = createController({
     stage, renderer, audio, storage,
     randomSeed: () => seedFromNumbers(Date.now(), Math.random()),
@@ -119,8 +121,9 @@ async function boot(): Promise<void> {
   device.subscribe((d) => { if (d === 'pad') audio.unlock(); });
   window.addEventListener('storage', (e) => {
     const key = e.key === null ? null : seenAs(activeProfile(), e.key);
-    // Nothing of the other profile's is news here.
+    // Nothing of the other profile's is news to the game: only to what is said about it.
     if (e.key === null || key !== null) game.sync(key);
+    if (e.key === null || (key === null && seenAs(otherId(), e.key) !== null)) refreshOther();
   });
   // iOS ignores the viewport's user-scalable=no.
   document.addEventListener('gesturestart', (e) => e.preventDefault());

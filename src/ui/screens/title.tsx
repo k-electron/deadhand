@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { catchUp } from '../../pwa';
 import { characterById } from '../../run/characters';
+import { inUse } from '../../run/profiles';
 import { weekOf, weeklyTable } from '../../run/weekly';
 import type { Card } from '../../shared/types';
 import { CardBack, CardFace } from '../card';
@@ -11,6 +12,7 @@ import { newcomer, weeklyOpen, WEEKLY_AFTER } from '../disclose';
 import { Say } from '../describe';
 import { Cut } from '../glyphs';
 import { InstallRow } from '../install';
+import { other, ProfileButton, profiled } from '../profiles';
 import { FINISHED } from '../tutorial/teach';
 import '../tutorial/tutorial.css';
 import { Button, Screen } from '../widgets';
@@ -45,6 +47,8 @@ function Outdated() {
       </Button>
       <p class="quiet-note">Still here afterwards? Go online, close every Deadhand tab, then open it again.</p>
       <Button onClick={() => open({ id: 'settings' })}>Settings</Button>
+      {/* The other profile may well be playable. */}
+      {inUse(other.value) && profiled(game.meta.value.runs) && <ProfileButton />}
     </>
   );
 }
@@ -144,7 +148,20 @@ export function Title() {
             {!offerLesson && <Button class="learn-again" onClick={lesson}>Learn to play</Button>}
           </div>
           <InstallRow />
-          {!newcomer(meta) && (
+          {profiled(meta.runs) ? (
+            <div class="record profiled">
+              <ProfileButton />
+              <span class="tally">
+                {newcomer(meta) ? <span>No finished runs yet</span> : (
+                  <>
+                    <span>Runs <b>{meta.runs}</b></span>
+                    <span>Wins <b>{meta.wins}</b></span>
+                    {meta.markers > 0 && <span><b>{meta.markers}</b> <Say text={`[markers|${meta.markers === 1 ? 'marker' : 'markers'}]`} /></span>}
+                  </>
+                )}
+              </span>
+            </div>
+          ) : !newcomer(meta) && (
             <p class="record">
               <span>Runs <b>{meta.runs}</b></span>
               <span>Wins <b>{meta.wins}</b></span>

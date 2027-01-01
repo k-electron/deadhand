@@ -1,6 +1,7 @@
 // Every sentence cloud saves say about how things stand. A player who has never heard of syncing has to understand
 // each one, and none may promise what the engine does not do.
 import type { Status, Stopped, Waiting } from '../../cloud/sync';
+import { when } from '../when';
 
 export interface Words {
   /** For the sign on the title. */
@@ -39,15 +40,7 @@ const STOPPED: Record<Stopped, Words> = {
 
 const EMAIL = bad('Confirm your email', 'Puter wants your email address confirmed first. Open the email Puter sent you, follow it, then press Sync now.');
 
-const clock = (d: Date): string => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-/** A time as a player would say it: "today at 14:05", "3 Jan at 14:05". */
-export function when(at: number, now = Date.now()): string {
-  const d = new Date(at);
-  if (d.toDateString() === new Date(now).toDateString()) return `today at ${clock(d)}`;
-  const year = d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' } as const;
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...year })} at ${clock(d)}`;
-}
+export { when };
 
 export function ago(at: number, now = Date.now()): string {
   const minutes = Math.floor((now - at) / 60_000);
