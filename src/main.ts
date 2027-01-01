@@ -74,7 +74,10 @@ async function boot(): Promise<void> {
   const base = safeStorage();
   const lasting = lasts(base);
   // The open profile's view of it: all that takes storage is handed this.
-  const storage = openProfiles({ base, tab: tabStorage(), lasts: lasting, reload: () => location.reload() });
+  const storage = openProfiles({
+    base, tab: tabStorage(), lasts: lasting,
+    loadable: () => navigator.onLine || !!navigator.serviceWorker?.controller, reload: () => location.reload(),
+  });
   const settings = loadSettings(storage);
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) settings.reducedMotion = true;
   const renderer = await createRenderer(stage, settings);

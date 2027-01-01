@@ -115,6 +115,10 @@ export interface ProfileSummary {
 
 const NOTHING: ProfileSummary = { state: 'empty', runs: 0, wins: 0, markers: 0, characters: 0, run: null, lastPlayed: null };
 
+/** There is something here a player would miss, or that cannot be told. A blank save, as the lesson leaves one, is not. */
+export const inUse = (s: ProfileSummary): boolean =>
+  s.state === 'newer' || s.state === 'unreadable' || s.runs > 0 || s.wins > 0 || s.markers > 0 || s.run !== null;
+
 /** Changes nothing stored: a change cut off, and an upgrade that is due, are made in a copy held in memory. */
 export function summarise(base: Storage, id: ProfileId): ProfileSummary {
   try {
@@ -149,7 +153,7 @@ export function summarise(base: Storage, id: ProfileId): ProfileSummary {
  * stays while the other is in use, since then the player is not someone new.
  */
 export function resetProfile(base: Storage, profile: ProfileId, id: string, signedIn = false): void {
-  const another = summarise(base, profile === 1 ? 2 : 1).state !== 'empty';
+  const another = inUse(summarise(base, profile === 1 ? 2 : 1));
   resetProgress(profileView(base, profile), id, signedIn, another);
 }
 
@@ -177,6 +181,8 @@ export interface Device {
   tab: Storage | null;
   /** False when nothing stored outlives the page. */
   lasts: boolean;
+  /** False when a load would end on the browser's error page: offline, with no offline copy. */
+  loadable(): boolean;
   reload(): void;
 }
 
@@ -204,13 +210,14 @@ export const activeProfile = (): ProfileId => open;
 export const profileStorage = (id: ProfileId): ProfileStorage => profileView(device!.base, id);
 export const profileSummary = (id: ProfileId): ProfileSummary => summarise(device!.base, id);
 
-export type SwitchRefusal = 'not-title' | 'not-saving';
+export type SwitchRefusal = 'not-title' | 'not-saving' | 'offline';
 
 /** Notes the choice and loads the page again, so that nothing of one profile is in memory when the other opens. */
 export function switchProfile(id: ProfileId, game: Pick<GameController, 'screen' | 'practice'>): SwitchRefusal | null {
   if (game.screen.peek().id !== 'title' || game.practice.peek()) return 'not-title';
   if (id === open) return null;
-  if (!device?.lasts || !keepProfile(device.base, device.tab, id)) return 'not-saving';
-  device.reload();
+  if (!device!.loadable()) return 'offline';
+  if (!device!.lasts || !keepProfile(device!.base, device!.tab, id)) return 'not-saving';
+  device!.reload();
   return null;
 }

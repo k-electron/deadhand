@@ -140,6 +140,10 @@ async function journey(browser, old, now) {
   same(await all(a), was, 'and the summaries change nothing');
   ok(await a.evaluate(() => { const g = window.deadhand; g.goto('setup'); const r = window.deadhandProfiles.switchTo(2); g.goto('title'); return r; }) === 'not-title', 'no switching away from the title');
 
+  await ctx.setOffline(true);
+  ok(await a.evaluate(() => window.deadhandProfiles.switchTo(2)) === 'offline', 'nor offline with no offline copy');
+  await ctx.setOffline(false);
+
   await switchTo(a, 2);
   s = await state(a);
   ok(s.open === 2 && s.runs === 0 && !s.saved && s.master === 0.25, `Profile 2 opens as new, with the same settings (${JSON.stringify(s)})`);

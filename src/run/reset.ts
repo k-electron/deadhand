@@ -128,12 +128,20 @@ export interface CloudLink {
   owed: boolean;
 }
 
-/** Null when this device is linked to no account: then a reset is about this device alone. */
-export function cloudLink(storage: StorageLike): CloudLink | null {
+/**
+ * Whether cloud save is on, which Profile 1's sync state says for both. `base` is the real storage or Profile 1's view.
+ */
+export function cloudOn(base: StorageLike): boolean {
+  const st = parse(base.getItem(SYNC));
+  return isObject(st) && st.on === true;
+}
+
+/** Null when this save is linked to no account: then a reset is about this device alone. `base` is as for `cloudOn`. */
+export function cloudLink(storage: StorageLike, base: StorageLike = storage): CloudLink | null {
   const st = parse(storage.getItem(SYNC));
   if (!isObject(st) || !text(st.account)) return null;
   return {
-    on: st.on === true,
+    on: cloudOn(base),
     name: text(st.name),
     signedOut: st.halt === 'signed-out',
     owed: st.wiped === true || list(st.owed).some((o) => isObject(o) && o.account === st.account),
@@ -153,8 +161,9 @@ export const NOTHING_ERASED = 'The game could not save on this device, so nothin
 /**
  * The sync state without a copy of any progress, noting that the account's save is to be replaced. A player who is not
  * signed in is left as someone new is, with cloud save not yet on: signing in turns it on, and the reset goes up then.
+ * Not so while `another` profile is in use: it is one switch for both, and stays as it was.
  */
-function syncAfter(st: Obj, id: string, moved: string, signedIn: boolean): Obj {
+function syncAfter(st: Obj, id: string, moved: string, signedIn: boolean, another: boolean): Obj {
   const account = text(st.account);
   const career = text(st.career);
   const owed = list(st.owed).filter((o) => isObject(o) && o.account !== account);
@@ -163,7 +172,7 @@ function syncAfter(st: Obj, id: string, moved: string, signedIn: boolean): Obj {
     bases: [], sent: null, synced: '', changed: { mark: '', at: 0 }, moved: hash(moved), empty: 0, fails: 0, retry: 0,
     // Rounds under way, in any tab, leave off.
     cut: (Number(st.cut) || 0) + 1,
-    on: signedIn && st.on === true,
+    on: st.on === true && (signedIn || another),
     halt: !signedIn && (st.on === true || st.halt === 'signed-out') ? 'signed-out' : '',
     pending: account ? 'do' : '',
     // `wiped` is what a build from before the reset knows: replace the cloud copy with what is here.
@@ -191,7 +200,7 @@ export function resetProgress(storage: Storage, id: string, signedIn = false, an
     const raw = storage.getItem(SYNC);
     const st = parse(raw);
     // One that cannot be read may still hold progress, so it goes.
-    const next = isObject(st) && st.v === 1 ? syncAfter(st, id, moved, signedIn) : null;
+    const next = isObject(st) && st.v === 1 ? syncAfter(st, id, moved, signedIn, another) : null;
     if (raw !== null) changes[SYNC] = next ? JSON.stringify(next) : null;
     const career = next ? text(next.career) : '';
     const learned = parse(storage.getItem(KEY.learned));

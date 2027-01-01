@@ -67,7 +67,7 @@ export function cloudAfter(link: CloudLink): string {
 /** The account this save is linked to, as it stands now. A build without cloud save says nothing of any. */
 export function linkNow(storage = store): CloudLink | null {
   if (!import.meta.env.VITE_PUTER_APP || !storage) return null;
-  const link = cloudLink(storage);
+  const link = cloudLink(storage, baseOf(storage));
   return link && { ...link, signedOut: link.signedOut || token() === null };
 }
 

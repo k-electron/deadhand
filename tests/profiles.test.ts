@@ -5,10 +5,10 @@ import type { GameAudio, GameRenderer } from '../src/game/contracts';
 import { createController } from '../src/game/controller';
 import { shelf, type Bundle } from '../src/run/bundle';
 import {
-  baseOf, keepProfile, nameFor, openProfiles, profileOf, profileView, readProfile, resetProfile, seenAs, summarise, switchProfile,
-  writeBoth, type ProfileId,
+  baseOf, inUse, keepProfile, nameFor, openProfiles, profileOf, profileView, readProfile, resetProfile, seenAs, summarise,
+  switchProfile, writeBoth, type ProfileId,
 } from '../src/run/profiles';
-import { resetProgress, SHARED } from '../src/run/reset';
+import { cloudLink, cloudOn, resetProgress, SHARED } from '../src/run/reset';
 import { newRun, reachable, enterNode } from '../src/run/run';
 import { finishWrites, KEY, loadMeta, loadRun, saveMeta, saveRun, saveSession, writeTogether } from '../src/run/save';
 import { upgradeStored } from '../src/run/upgrade';
@@ -35,7 +35,7 @@ const game = (storage: Storage) => createController({
   randomSeed: () => `TAB${++tabs}`, today: () => '2030-01-02',
 });
 
-const device = (base: Storage, tab: Storage | null = memory(), lasts = true) => ({ base, tab, lasts, reload: vi.fn() });
+const device = (base: Storage, tab: Storage | null = memory(), lasts = true) => ({ base, tab, lasts, loadable: () => true, reload: vi.fn() });
 
 // ---------- Saves of every kind ----------
 
@@ -207,6 +207,10 @@ describe('which profile is open', () => {
     expect([base.getItem('deadhand2.active'), d.reload.mock.calls.length]).toEqual([null, 0]);
     openProfiles(device(base, memory(), false));
     expect(switchProfile(2, g)).toBe('not-saving');
+    // Nor where the page could not be loaded again, and then nothing is noted.
+    const away = { ...device(base), loadable: () => false };
+    openProfiles(away);
+    expect([switchProfile(2, g), base.getItem('deadhand2.active'), away.reload.mock.calls.length]).toEqual(['offline', null, 0]);
     const fine = device(base);
     openProfiles(fine);
     expect(switchProfile(2, g)).toBeNull();
@@ -347,6 +351,37 @@ describe('resetting one profile', () => {
     resetProgress(plain, '1.a');
     resetProfile(viewed, 1, '1.a');
     expect(viewed.all()).toEqual(plain.all());
+  });
+
+  it('counts a blank save as nobody’s', () => {
+    const base = memory({ ...current(), 'deadhand.cloud': 'off', 'puter.deadhand.choice': 'device' });
+    const blank = shelf({});
+    saveMeta(blank, Object.assign(loadMeta(blank), { tutorialDone: true }));
+    for (const [k, v] of Object.entries(blank.all())) profileView(base, 2).setItem(k, v);
+    expect([summarise(base, 2).state, inUse(summarise(base, 2)), inUse(summarise(base, 1))]).toEqual(['ok', false, true]);
+    expect(['a career cut short', 'from a newer version'].map((n) => inUse(summarise(memory(KINDS[n]!()), 1)))).toEqual([true, true]);
+    resetProfile(base, 1, '1.a');
+    expect([base.getItem('deadhand.cloud'), base.getItem('puter.deadhand.choice')]).toEqual([null, null]);
+  });
+
+  for (const [name, other, stays] of [['in use', true, true], ['empty', false, false]] as const) {
+    it(`leaves cloud save as it was only while the other is in use: signed out, the other ${name}`, () => {
+      const base = other ? two() : memory(current());
+      base.setItem('deadhand.sync', JSON.stringify(LINK));
+      resetProfile(base, 1, '1.a');
+      expect([cloudOn(base), cloudLink(base)]).toEqual([stays, { on: stays, name: 'Ann', signedOut: true, owed: true }]);
+    });
+  }
+
+  it('says on or off of the second as the first has it', () => {
+    const base = two();
+    base.setItem('deadhand2.sync', JSON.stringify({ ...LINK, on: false }));
+    expect(cloudLink(profileView(base, 2), base)).toMatchObject({ on: false, name: 'Ann' });
+    base.setItem('deadhand.sync', JSON.stringify(LINK));
+    expect(cloudLink(profileView(base, 2), base)).toMatchObject({ on: true });
+    // A reset of the second changes nothing of the switch.
+    resetProfile(base, 2, '1.a');
+    expect([cloudOn(base), base.getItem('deadhand.sync')]).toEqual([true, JSON.stringify(LINK)]);
   });
 
   it('by a build from before profiles is of Profile 1 alone', () => {
