@@ -30,9 +30,10 @@ export function TransferModal() {
   if (!store) return null;
   const storage = store;
   const here = progressIn(storage);
-  // A code is of one profile, so with both in use these words say which.
+  // A code is of one profile, so these words say which when both are in use, or it is Profile 2.
   const n = activeProfile();
   const rest = 3 - n;
+  const say = two || n === 2;
 
   const copy = (): void => {
     navigator.clipboard.writeText(code).then(
@@ -50,7 +51,7 @@ export function TransferModal() {
   };
   const undo = (): void => open({
     id: 'confirm', title: 'Undo the last move', yes: 'Swap back', onYes: () => replace(() => undoMove(storage)),
-    text: `${two ? `Profile ${n} now` : 'Here now'}: ${describe(here)}. From before the move: ${describe(progressBefore(storage))}. They swap places, so you can swap again.`,
+    text: `${say ? `Profile ${n} now` : 'Here now'}: ${describe(here)}. From before the move: ${describe(progressBefore(storage))}. They swap places, so you can swap again.`,
   });
   const load = async (): Promise<void> => {
     setWrong('');
@@ -59,8 +60,8 @@ export function TransferModal() {
       const { bundle, progress } = await readCode(text);
       open({
         id: 'confirm', title: 'Replace progress', yes: 'Replace',
-        text: `${two ? `Profile ${n} holds` : 'Here now'}: ${describe(here)}. The code holds: ${describe(progress)}. ` +
-          `It replaces everything ${two ? `in Profile ${n}. Profile ${rest} is not touched` : 'here'}. You can undo that from this same place.`,
+        text: `${say ? `Profile ${n} holds` : 'Here now'}: ${describe(here)}. The code holds: ${describe(progress)}. ` +
+          `It replaces everything ${say ? `in Profile ${n}. Profile ${rest} is not touched` : 'here'}. You can undo that from this same place.`,
         onYes: () => replace(() => applyBundle(storage, bundle)),
       });
     } catch (err) {
@@ -70,7 +71,7 @@ export function TransferModal() {
 
   return (
     <Modal title="Move progress" onClose={close} class="transfer">
-      <p>{two ? `Profile ${n} holds ` : 'Here now: '}{describe(here)}.</p>
+      <p>{say ? `Profile ${n} holds ` : 'Here now: '}{describe(here)}.</p>
       <Button kind="primary" off={!code} onClick={copy}>Copy my code</Button>
       <input class="code" readOnly value={code} aria-label="Your code" onFocus={(e) => e.currentTarget.select()} />
       {two && <p class="quiet-note">A code holds one profile. To copy Profile {rest}, play it first.</p>}

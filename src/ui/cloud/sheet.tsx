@@ -1,8 +1,9 @@
 // The Cloud save sheet, reached from Settings and from the sign on the title.
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
+import { inUse } from '../../run/profiles';
 import { useUi } from '../context';
-import { lower, otherId, useBoth } from '../profiles';
+import { lower, other as beside, otherId, useBoth } from '../profiles';
 import { Button, Modal } from '../widgets';
 import {
   cancelSignIn, changed, deleteCopy, leave, leftSheet, live, pressSignIn, removal, signedIn, signing, stored, syncNow, tried, turnOff, turnOn, wanted,
@@ -111,6 +112,8 @@ function On({ token }: { token: boolean }) {
   const sync = live!.sync;
   const status = sync.status.value;
   const other = live!.other.status.value;
+  // Also where only the other is in use: "Saved to the cloud" above is then of an empty one.
+  const tell = two || (inUse(beside.value) && (otherId() === 2 || other.state !== 'saved'));
   const account = sync.account.value;
   const words = wordsFor(status, live!.store.code());
   const name = shortName(account?.name ?? stored().name);
@@ -121,7 +124,7 @@ function On({ token }: { token: boolean }) {
         <CloudMark tone={words.tone} />
         <div>
           <p>{removal.value === 'busy' ? 'Deleting the cloud copy…' : words.long}</p>
-          {two && other && other.state !== 'off' && removal.value !== 'busy' && (
+          {tell && other.state !== 'off' && removal.value !== 'busy' && (
             <p class={`cloud-other ${wordsFor(other).tone}`}>Profile {otherId()}: {lower(wordsFor(other).short)}</p>
           )}
         </div>

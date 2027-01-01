@@ -1236,6 +1236,38 @@ const JOURNEYS = {
     }
   },
 
+  async 'words-move: only Profile 2 in use'(browser, dist) {
+    const d = await device(browser, dist, puter(), { keys: { ...save(2, ONE()), 'deadhand2.active': '2', ...HINTS } });
+    await d.press('Settings');
+    await d.press('Move progress');
+    await d.says('Profile 2 holds 57 runs, 9 wins, 4321 markers.');
+    await d.silent(/play it first/, 'there is no other to copy');
+    await d.page.waitForFunction(() => document.querySelector('input.code').value);
+    await d.page.locator('textarea.code').fill(await d.page.locator('input.code').inputValue());
+    await d.press('Use this code');
+    await d.says('It replaces everything in Profile 2. Profile 1 is not touched.');
+    await Promise.all([d.page.waitForEvent('load'), d.press('Replace')]);
+    await d.ready();
+    await d.press('Settings');
+    await d.press('Move progress');
+    await d.press('Undo the last move');
+    await d.says('Profile 2 now: 57 runs');
+    await d.done('Move progress of Profile 2 alone');
+  },
+
+  async 'words-cloud: progress only in the profile that is not open'(browser, dist) {
+    const world = puter();
+    const d = await device(browser, dist, world, { keys: { ...save(2, TWO()), ...HINTS } });
+    await d.link();
+    // Its copy cannot be read: "Saved to the cloud" is of the empty Profile 1, and must not stand alone.
+    world.store['save.2'] = 'not a save';
+    await d.sheet();
+    await d.press(/^Sync now/);
+    await d.says('Profile 2: needs your choice');
+    d.errors.length = 0;
+    await d.done('cloud sheet with only Profile 2');
+  },
+
   async 'words-cloud: the sheet'(browser, dist) {
     for (const [n, keys] of [['one', save(1, ONE())], ['both', BOTH()]]) {
       const two = n === 'both';
