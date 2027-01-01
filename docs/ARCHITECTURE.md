@@ -19,6 +19,7 @@ Strict one-way flow: `shared` <- `sim` / `run` <- `game` -> `render`, `ui`, `aud
 | `src/run/mastery.ts`, `story.ts` | character levels; who says what in the Parlour | `addMastery`, `ownsDeck`, `ownsSidegrade`; `nextLine`, `hear` |
 | `src/run/laws.ts`, `weekly.ts` | House Laws of the endless floors; the week's seed, character and law | `LAWS`, `lawById`, `lawChoices`; `weekOf`, `weeklyTable` |
 | `src/run/save.ts` | persistence | `newerStored, loadMeta, saveMeta, loadRun, saveRun, clearRun, loadSession, saveSession, claimRun, ownsRun, loadSettings, saveSettings` (take a `Storage`-like, tolerate corrupt data) |
+| `src/run/profiles.ts` | two profiles on one device (docs/PROFILES.md) | `profileView(storage, id)`, `openProfiles(device)`, `activeProfile`, `profileSummary`, `switchProfile`, `resetProfile`, `writeBoth` |
 | `src/render/` | Pixi scene | `createRenderer(host: HTMLElement, settings) -> Promise<GameRenderer>` |
 | `src/audio/` | WebAudio synth | `createAudio(settings) -> GameAudio` |
 | `src/ui/` | Preact screens and HUD | `mountUi(el, game: GameController)` |
