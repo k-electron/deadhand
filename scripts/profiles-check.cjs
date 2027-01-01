@@ -100,10 +100,11 @@ const press = (page, name) => page.locator(LAYER).last().getByRole('button', { n
 async function erase(page, build) {
   serving = build;
   await press(page, 'Settings');
-  await press(page, 'Reset progress');
+  // The old build says progress; the new one names the profile where there are two.
+  await press(page, /^Reset (progress|Profile [12])$/);
   const words = await page.locator('.modal.reset').innerText();
   await page.locator('.reset-acts .btn.primary:not(.off)').waitFor();
-  await Promise.all([page.waitForEvent('load'), press(page, 'Erase my progress')]);
+  await Promise.all([page.waitForEvent('load'), press(page, /^Erase (my progress|Profile [12])$/)]);
   await ready(page);
   await page.locator('.modal.reset-done').waitFor();
   await press(page, 'OK');
@@ -245,8 +246,8 @@ async function journey(browser, old, now) {
   await ctx.close();
 }
 
-/** In a build with cloud save, Profile 2 asks nothing of it until the engine knows about profiles. */
-async function noCloud(browser, now) {
+/** In a build with cloud save, Profile 2 offers it like Profile 1, and stores nothing of it until it is asked for. */
+async function untilAsked(browser, now) {
   const ctx = await browserWith(browser);
   const a = await tab(ctx, now);
   await a.evaluate(() => {
@@ -256,7 +257,7 @@ async function noCloud(browser, now) {
   await reload(a, now);
   ok((await state(a)).open === 2, 'Profile 2 is open');
   await press(a, 'Settings');
-  ok(await a.locator('.modal.settings').getByRole('button', { name: 'Cloud save' }).count() === 0, 'and Cloud save is not in Settings');
+  ok(await a.locator('.modal.settings').getByRole('button', { name: 'Cloud save' }).count() === 1, 'and Cloud save is in Settings');
   ok(!Object.keys(await all(a)).some((k) => /^deadhand2?\.sync/.test(k)), 'nothing of syncing is stored');
   await ctx.close();
 }
@@ -271,7 +272,7 @@ async function noCloud(browser, now) {
   let failed = false;
   try {
     await journey(browser, path.resolve(OLD), now);
-    await noCloud(browser, cloud);
+    await untilAsked(browser, cloud);
     ok(!errors.length, `no errors (${errors.join('; ')})`);
     ok(!stray.length, `nothing asked of anyone else (${stray.join(' ')})`);
     console.log(`all passed (${checks} checks)`);
