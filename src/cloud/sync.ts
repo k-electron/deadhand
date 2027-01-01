@@ -960,7 +960,7 @@ export class CloudSync {
         ...side,
         notes: [...side.notes, {
           id: `both:${this.d.random()}`, local: true,
-          text: 'Both saves are kept. Profile 1 is the one from the cloud. Profile 2 is the one that was on this device.',
+          text: 'Both saves are kept. Profile 1 is the one from the cloud. Profile 2 is the one that was on this device. Switch between them in Settings.',
         }],
       }
         : { ...side, notes: [...side.notes, ...here.notes.filter((n) => n.local && !side.notes.some((m) => m.id === n.id))] };

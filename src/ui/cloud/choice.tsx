@@ -197,7 +197,7 @@ export function ChoiceModal() {
         {keepBoth && (
           <div class="cloud-both">
             <Button off={busy} onClick={() => choose('both')}>Keep both</Button>
-            <p>The cloud save becomes Profile 1 and this device's save becomes Profile 2. You switch between them on the title screen.</p>
+            <p>The cloud save becomes Profile 1 and this device's save becomes Profile 2. You can switch between them in Settings.</p>
           </div>
         )}
         <div class="cloud-cards">

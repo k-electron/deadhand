@@ -13,7 +13,7 @@ import { focusFirst, moveFocus, topLayer, type Dir } from './nav';
 import { CloudOverlay } from './cloud/gate';
 import { AskModal, CloudMoment } from './cloud/invite';
 import { AppButtons, InstallModal } from './install';
-import { ProfilesModal } from './profiles';
+import { ProfilesModal, ProfilesRow } from './profiles';
 import { useSystemBack } from './system-back';
 import { ResetDone, ResetModal, ResetMoment, ResetRow } from './reset';
 import { TransferModal } from './transfer';
@@ -215,6 +215,7 @@ function SettingsExtra() {
   return (
     <>
       <ComfortRows />
+      <ProfilesRow />
       <div class="settings-more">
         <Button onClick={() => open({ id: 'controls' })}>Controls</Button>
         <AppButtons />

@@ -1,4 +1,4 @@
-// Two profiles on screen: the button on the title, the picker behind it, and when the words have to name one.
+// Two profiles on screen: the row in Settings, the picker behind it, and when the words have to name one.
 // docs/PROFILES.md, "On screen".
 import './profiles.css';
 import { signal } from '@preact/signals';
@@ -53,7 +53,7 @@ export function initProfiles(lasts: boolean): void {
   } catch { /* the card shows once more */ }
 }
 
-/** Whether the title has the button: never for someone who has not finished a run in either. */
+/** Whether Settings has the row: never for someone who has not finished a run in either. */
 export const profiled = (runs: number): boolean => lasting && (runs > 0 || inUse(other.value));
 
 export function showProfiles(ui: Ui): void {
@@ -77,17 +77,21 @@ function engineOf(id: ProfileId) {
   return { status, mine, words: () => c.wordsFor(status, mine ? live.store.code() : '') };
 }
 
-export function ProfileButton() {
+/** The way to the picker, in Settings. Only from the title, as Reset is: nowhere else can the profile be changed. */
+export function ProfilesRow() {
   const ui = useUi();
+  const { game } = ui;
+  // Where nothing but an update is offered, there is a reason to come here only if the other is in use.
+  const here = game.screen.value.id === 'title' && profiled(game.meta.value.runs) && (!game.outdated.value || inUse(other.value));
+  if (!here) return null;
   const id = activeProfile();
-  // The other's question waits until it is opened: the button says that there is one.
+  // The other's question waits until it is opened: this says that there is one.
   const asks = !!import.meta.env.VITE_PUTER_APP && engineOf(otherId())?.status.state === 'ask';
+  const words = import.meta.env.VITE_PUTER_APP && asks ? `Profile ${otherId()} needs your choice` : `Profile ${id} is open`;
   return (
-    <Button
-      class="profile" onClick={() => showProfiles(ui)}
-      label={`Profile ${id}.${import.meta.env.VITE_PUTER_APP && asks ? ` Profile ${otherId()} needs your choice.` : ''} Choose a profile.`}
-    >
-      Profile {id}{asks && <b class="profile-ask" aria-hidden="true">!</b>}
+    <Button class="profiles-row" label={`Profiles. ${words}.`} onClick={() => showProfiles(ui)}>
+      Profiles
+      <small class={asks ? 'asks' : undefined}>{words}</small>
     </Button>
   );
 }
@@ -98,7 +102,7 @@ function cloudLine(id: ProfileId, used: boolean): string {
   if (!import.meta.env.VITE_PUTER_APP) return '';
   const e = engineOf(id);
   if (!e) return '';
-  // Said of one that holds nothing here too: the button on the title is marked for it.
+  // Said of one that holds nothing here too: the row in Settings says that it asks.
   if (e.status.state === 'ask') {
     if (!e.mine) return `Cloud save needs your choice. Play Profile ${id} to answer.`;
     return used ? 'Cloud save needs your choice.' : '';

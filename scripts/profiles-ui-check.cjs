@@ -173,11 +173,54 @@ class Device {
   top() { return this.page.locator('.deadhand > .layer:not([inert])').last(); }
   button(name) { return this.top().getByRole('button', { name, exact: typeof name === 'string' }).first(); }
   press(name) { const b = this.button(name); return phone ? b.tap() : b.click(); }
-  /** The title's button for profiles. */
-  profile() { return this.page.locator('.screen-title .btn.profile'); }
+  /** The way to the picker: a row in Settings, from the title. */
+  row() { return this.page.locator('.modal.settings .btn.profiles-row'); }
+  async settings() {
+    if (await this.page.locator('.modal.settings').count()) return;
+    await this.press('Settings');
+    await this.page.locator('.modal.settings').waitFor();
+  }
   async picker() {
-    await (phone ? this.profile().tap() : this.profile().click());
+    await this.settings();
+    await (phone ? this.row().tap() : this.row().click());
     await this.page.locator('.modal.profiles').waitFor();
+  }
+  /** Closes whatever is open, from the top. */
+  async home() {
+    for (let i = 0; i < 6 && await this.page.locator('.modal').count(); i++) {
+      await this.press('Close');
+      await this.page.waitForTimeout(150);
+    }
+    ok(!await this.page.locator('.modal').count(), 'nothing is left open');
+  }
+  async noRow(what) {
+    await this.settings();
+    ok(await this.row().count() === 0, what);
+    await this.home();
+  }
+  /** The row in Settings: its words and name, its size, that it stands over the progress rows; and a picture. */
+  async rowShot(name, words) {
+    await this.settings();
+    await this.says(words);
+    ok(await this.row().getAttribute('aria-label') === `Profiles. ${words}.`, `the row is named for ${words}`);
+    await this.row().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const at = await this.row().evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const under = [...el.closest('.modal').querySelectorAll('.settings-more .btn')].map((b) => b.getBoundingClientRect().top);
+      const small = el.querySelector('small');
+      const probe = el.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--red-deep)';
+      const red = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        width: Math.round(r.width), across: Math.round(el.parentElement.querySelector('.settings-more').getBoundingClientRect().width), height: r.height,
+        over: under.length > 1 && under.every((top) => top >= r.bottom), red: getComputedStyle(small).color === red, small: small.textContent,
+      };
+    });
+    ok(at.height >= 43.5 && Math.abs(at.width - at.across) <= 1, `a full row (${JSON.stringify(at)})`);
+    ok(at.over, 'over Move progress and Cloud save');
+    ok(at.small === words && at.red === /needs your choice/.test(words), `red only when it is asked for (${JSON.stringify(at)})`);
+    await this.looks(name, { scrolls: true });
   }
   card(n) { return this.page.locator('.profile-card').nth(n - 1); }
   /** Everything said on the top layer: its text, and the names of what is drawn as lettering. */
@@ -382,12 +425,12 @@ const JOURNEYS = {
   async 'new: nothing until a run is finished'(browser, dist) {
     const world = puter();
     const d = await device(browser, dist, world);
-    ok(await d.profile().count() === 0, 'no profile button for a new player');
     await d.silent(NOT_FOR_NEWCOMERS, 'title');
     await d.looks('title-new');
     await d.press('Settings');
     await d.page.locator('.modal').waitFor();
     await d.silent(NOT_FOR_NEWCOMERS, 'Settings');
+    ok(await d.row().count() === 0, 'no row for a new player');
     ok(await d.page.locator('.reset-row').innerText() === 'Reset progress', 'and the reset row as it was');
     await d.press('Move progress');
     await d.page.locator('.modal.transfer').waitFor();
@@ -407,12 +450,11 @@ const JOURNEYS = {
       g.abandonRun();
       g.goto('title');
     });
-    await d.profile().waitFor();
-    ok(await d.profile().innerText() === 'Profile 1', 'then the button says Profile 1');
-    ok(await d.profile().getAttribute('aria-label') === 'Profile 1. Choose a profile.', 'with its name said');
+    await d.page.locator('.screen-title .record').waitFor();
     await d.says('Runs 1', 'Wins 0');
-    await d.silent(/Parlour purchase|for upgrades/, 'the line');
+    await d.silent(/Profile/, 'the title after it');
     await d.looks('title-first-run');
+    await d.rowShot('settings-first-run', 'Profile 1 is open');
     await d.picker();
     await d.says('Nothing here yet.', 'Starting it leaves Profile 1 as it is.', '1 run, 0 wins', 'Start Profile 2');
     await d.looks('picker-first-run');
@@ -420,11 +462,11 @@ const JOURNEYS = {
 
     const full = await device(browser, dist, puter(), { keys: { ...save(1, ONE()), ...HINTS }, keeps: false });
     await full.says('Runs 57');
-    ok(await full.profile().count() === 0, 'no button where nothing is kept');
     await full.says('for upgrades in the Parlour');
     await full.looks('title-nothing-kept', { tall: true });
     await full.press('Settings');
     await full.silent(NOT_FOR_NEWCOMERS, 'Settings where nothing is kept');
+    ok(await full.row().count() === 0, 'no row where nothing is kept');
     await full.done('a browser that keeps nothing');
   },
 
@@ -432,12 +474,15 @@ const JOURNEYS = {
   async 'title: everything on it'(browser, dist) {
     const d = await device(browser, dist, puter(), { keys: { ...BOTH(), ...HINTS } });
     await d.run('waiting');
-    await d.says('Continue', 'Profile 1', 'Runs 57', 'Wins 9', 'markers');
+    await d.says('Continue', 'Runs 57', 'Wins 9', 'markers');
+    await d.silent(/Profile [12]/, 'the title');
     await d.reload();
     await d.page.locator('.title-card').waitFor();
     await d.looks('title-run-and-card', { tall: phone });
     await d.press('Not now');
     await d.looks('title-run');
+    await d.rowShot('settings-run', 'Profile 1 is open');
+    await d.home();
     // A message, as the game would put one.
     await d.page.evaluate(() => { window.deadhand.message.value = 'Your save was upgraded to this version of the game.'; });
     await d.says('Got it');
@@ -460,9 +505,15 @@ const JOURNEYS = {
     await e.link();
     await e.switchTo(2);
     await e.page.locator('.cloud-sign').waitFor();
-    await e.says('Profile 2', 'No finished runs yet', 'Learn to play');
-    await e.silent(/Add to home screen|Sign in and play|Before you play/, 'an empty Profile 2');
+    await e.says('Learn to play');
+    await e.silent(/Profile [12]|Runs|No finished runs|Sign in and play|Before you play/, 'an empty Profile 2');
     await e.looks('title-empty-2');
+    // The way back is where the way there was.
+    await e.rowShot('settings-empty-2', 'Profile 2 is open');
+    await e.switchTo(1);
+    await e.says('Runs 57');
+    await e.switchTo(2);
+    await e.page.locator('.cloud-sign').waitFor();
     await e.press('Play');
     await e.page.locator('.screen-setup').waitFor();
     ok(await e.page.locator('.invite-ask').count() === 0, 'and it is not asked about signing in');
@@ -470,19 +521,20 @@ const JOURNEYS = {
 
     // A save from a newer version in the open one, with the other in use.
     const n = await device(browser, dist, puter(), { keys: { ...save(1, { ...ONE(), version: 99 }), ...save(2, TWO()), ...HINTS } });
-    await n.says('Update now', 'Settings', 'Profile 1');
-    await n.silent(/Runs/, 'the Update now title');
+    await n.says('Update now', 'Settings');
+    await n.silent(/Runs|Profile/, 'the Update now title');
     await n.looks('title-newer', { tall: phone });
+    await n.rowShot('settings-newer', 'Profile 1 is open');
     await n.picker();
     await n.says('Saved by a newer version of the game. Update to play it.', 'Play Profile 2');
     ok(await n.card(1).locator('.btn').count() === 0, 'and nothing to press on it');
     await n.looks('picker-newer-open');
     await n.loading(() => n.press('Play Profile 2'));
-    await n.says('Profile 2', 'Runs 12');
+    await n.says('Runs 12');
     await n.done('a newer save in the open one');
     const alone = await device(browser, dist, puter(), { keys: { ...save(1, { ...ONE(), version: 99 }), ...HINTS } });
     await alone.says('Update now');
-    ok(await alone.profile().count() === 0, 'no button there when the other is not in use');
+    await alone.noRow('no row there when the other is not in use');
     await alone.done('a newer save alone');
   },
 
@@ -505,7 +557,7 @@ const JOURNEYS = {
       const seen = [];
       addEventListener('pagehide', () => sessionStorage.setItem('test.seen', JSON.stringify(seen)));
       new MutationObserver(() => seen.push([...document.querySelectorAll('.profile-card .btn')].map((x) => `${x.textContent}${x.classList.contains('off') ? ' (off)' : ''}`).join(', ')))
-        .observe(document.querySelector('.modal'), { subtree: true, childList: true, characterData: true, attributes: true });
+        .observe(document.querySelector('.modal.profiles'), { subtree: true, childList: true, characterData: true, attributes: true });
       b.click(); b.click();
     });
     await d.page.waitForFunction(() => document.querySelector('.screen-title') && window.deadhandProfiles?.open() === 2, null, { timeout: 30000 });
@@ -516,8 +568,8 @@ const JOURNEYS = {
     ok(await d.page.locator('.title-card').count() === 0, 'the card put away stays away');
     ok(await d.page.locator('.modal, .screen-title .notice').count() === 0, 'and no message');
     await d.ring(/^Play$/, 'after the switch');
-    await d.says('Profile 2', 'No finished runs yet', 'Learn to play');
-    await d.silent(/Continue|Sign in and play/, 'Profile 2');
+    await d.says('Learn to play');
+    await d.silent(/Continue|Sign in and play|Runs|Profile [12]/, 'Profile 2');
 
     // Its first hand.
     await d.press('Play');
@@ -531,25 +583,34 @@ const JOURNEYS = {
     else { await d.page.keyboard.press('KeyE'); await d.page.waitForTimeout(150); await d.page.keyboard.press('KeyF'); }
     await d.page.waitForFunction(() => window.deadhand.run.value.stats.handsPlayed >= 1);
     const seedTwo = await d.page.evaluate(() => window.deadhand.run.value.seed);
+    // In a run, Settings has no way to change profiles.
+    await d.page.keyboard.press('Escape');
+    await d.settings();
+    ok(await d.row().count() === 0, 'no row in a run');
+    await d.picture('settings-in-a-run');
+    await d.page.keyboard.press('Escape');
+    await d.page.locator('.modal.settings').waitFor({ state: 'detached' });
     await d.page.evaluate(() => window.deadhand.goto('title'));
     await d.says('Continue');
     ok(await d.of(1) === one, 'Profile 1 is as it was, byte for byte');
     await d.looks('title-2-with-run');
 
     await d.switchTo(1);
-    await d.says('Profile 1', 'Runs 57', 'Wins 9', 'Continue');
+    await d.says('Runs 57', 'Wins 9', 'Continue');
     await d.ring(/^Continue$/, 'Profile 1 again');
     await d.picker();
     await d.says('Run waiting: Card Counter, act 1, 0 rooms cleared', /Run waiting: Gunslinger, act 1, 0 rooms cleared/, '0 runs, 0 wins, 0 markers', 'Last played today at', 'Play Profile 2');
     await d.looks('picker-both-runs');
     await d.press('Close');
+    await d.ring(/^Profiles\. Profile 1 is open\.$/, 'back in Settings');
+    await d.home();
     await d.press('Continue');
     await d.page.waitForFunction(() => window.deadhand.screen.value.id !== 'title');
     ok(await d.page.evaluate(() => window.deadhand.run.value.seed) === 'of-one', 'Continue is Profile 1\'s run');
     await d.page.evaluate(() => window.deadhand.goto('title'));
     const two = await d.of(2);
     await d.switchTo(2);
-    await d.says('Profile 2', 'No finished runs yet', 'Continue');
+    await d.says('Continue');
     await d.press('Continue');
     await d.page.waitForFunction(() => window.deadhand.screen.value.id !== 'title');
     ok(await d.page.evaluate(() => window.deadhand.run.value.seed) === seedTwo, 'and Continue there is Profile 2\'s');
@@ -565,7 +626,7 @@ const JOURNEYS = {
     await d.newPage();
     await d.open();
     ok(await d.active() === 2, 'the last profile is open');
-    await d.says('Profile 2', 'Runs 12');
+    await d.says('Runs 12');
     const a = d.page;
     await d.newPage();
     await d.open();
@@ -577,7 +638,7 @@ const JOURNEYS = {
     ok(await d.active() === 2, 'the first tab stays on 2 through a reload');
     await use(b).reload();
     ok(await d.active() === 1, 'and the second on 1');
-    await d.says('Profile 1', 'Runs 57');
+    await d.says('Runs 57');
     // The other profile changing in the other tab is heard.
     await d.picker();
     await d.says('12 runs');
@@ -646,8 +707,8 @@ const JOURNEYS = {
     ok(await d.of(1) === one, 'Profile 1 is the same byte for byte');
     ok(!(await d.of(2)).includes('"runs":12') && two2 !== await d.of(2), 'and Profile 2 is gone');
     await d.looks('picker-after-reset');
-    await d.press('Close');
-    await d.says('Profile 1', 'Runs 57');
+    await d.home();
+    await d.says('Runs 57');
 
     // The open one, from the picker, and then the other way round from Settings.
     await d.page.evaluate((m) => localStorage.setItem('deadhand2.meta', m), JSON.stringify(TWO()));
@@ -665,7 +726,8 @@ const JOURNEYS = {
     await d.looks('reset-1-done');
     await d.press('OK');
     ok(await d.of(2) === kept, 'Profile 2 is the same byte for byte');
-    await d.says('Profile 1', 'No finished runs yet');
+    ok(await d.active() === 1, 'still Profile 1');
+    await d.silent(/Runs/, 'and it is new');
 
     await d.switchTo(2);
     const first = await d.of(1);
@@ -680,7 +742,7 @@ const JOURNEYS = {
     await d.press('OK');
     ok(await d.of(1) === first, 'Profile 1 is the same byte for byte');
     // Nothing in either now: as it was before there were profiles.
-    ok(await d.profile().count() === 0, 'and with nothing in either, no button');
+    await d.noRow('and with nothing in either, no row');
     await d.done('reset');
 
     // One profile in use: every word as before.
@@ -787,8 +849,18 @@ const JOURNEYS = {
     await d.page.locator('.title-card').waitFor();
     await d.press('Not now');
     await d.page.locator('.screen-title .menu .btn.primary').focus();
-    await d.reach(key('ArrowDown'), /^Profile 1\. Choose a profile\.$/);
-    await d.looks('keys-title');
+    await d.reach(key('ArrowDown'), /^Settings$/);
+    const toRow = async () => {
+      await d.page.keyboard.press('Enter');
+      await d.page.locator('.modal.settings').waitFor();
+      await d.reach(key('ArrowDown'), /^Profiles\. Profile 1 is open\.$/);
+    };
+    await toRow();
+    await d.page.keyboard.press('ArrowDown');
+    await d.focused(/^(Controls|Move progress|Cloud save|Add to home screen)$/, 'down from the row');
+    await d.page.keyboard.press('ArrowUp');
+    await d.focused(/^Profiles\. /, 'and up to it');
+    await d.looks('keys-settings', { scrolls: true });
     // Held down, the key that opened the picker presses nothing in it.
     const loads = d.loads;
     for (let i = 0; i < 8; i++) await d.page.keyboard.down('Enter');
@@ -810,8 +882,12 @@ const JOURNEYS = {
     await d.page.keyboard.press('ArrowDown');
     await d.focused(/^(Play|Reset) Profile [12]$/, 'down');
     await d.page.keyboard.press('Escape');
+    await d.page.locator('.modal.profiles').waitFor({ state: 'detached' });
+    await d.focused(/^Profiles\. /, 'Escape back to the row in Settings');
+    await d.page.keyboard.press('Escape');
     await d.page.locator('.modal').waitFor({ state: 'detached' });
-    await d.focused(/^Profile 1\. Choose a profile\.$/, 'Escape back to the title');
+    await d.focused(/^Settings$/, 'and to the title');
+    await toRow();
     await d.page.keyboard.press('Enter');
     await d.page.locator('.modal.profiles').waitFor();
     await d.reach(key('ArrowRight'), /^Reset Profile 2$/);
@@ -823,7 +899,7 @@ const JOURNEYS = {
     ok(await d.page.locator('.modal.profiles').count() === 1, 'Escape closes the top sheet only');
     await d.focused(/^Reset Profile 2$/, 'and the ring goes back');
     await d.page.keyboard.press('Escape');
-    await d.focused(/^Profile 1\. Choose a profile\.$/, 'and to the title');
+    await d.focused(/^Profiles\. /, 'and to the row');
     await d.page.keyboard.press('Enter');
     await d.page.locator('.modal.profiles').waitFor();
     await d.focused(/^Play Profile 2$/, 'again');
@@ -839,7 +915,13 @@ const JOURNEYS = {
     const pad = (i) => () => d.padPress(i);
     await d.page.locator('.title-card').waitFor();
     await d.padPress(13);
-    await d.reach(pad(13), /^Profile 1\. Choose a profile\.$/).catch(() => d.reach(pad(14), /^Profile 1\. Choose a profile\.$/));
+    await d.reach(pad(13), /^Settings$/).catch(() => d.reach(pad(14), /^Settings$/));
+    const toRow = async () => {
+      await d.padPress(0);
+      await d.page.locator('.modal.settings').waitFor();
+      await d.reach(pad(13), /^Profiles\. Profile 1 is open\.$/);
+    };
+    await toRow();
     await d.padPress(0, 1200);
     await d.page.locator('.modal.profiles').waitFor();
     ok(await d.active() === 1, 'a held A switches nothing');
@@ -853,8 +935,12 @@ const JOURNEYS = {
     await d.padPress(12);
     await d.focused(/^Close$/, 'up');
     await d.padPress(1);
+    await d.page.locator('.modal.profiles').waitFor({ state: 'detached' });
+    await d.focused(/^Profiles\. /, 'B back to the row in Settings');
+    await d.padPress(1);
     await d.page.locator('.modal').waitFor({ state: 'detached' });
-    await d.focused(/^Profile 1\. Choose a profile\.$/, 'B back to the title');
+    await d.focused(/^Settings$/, 'and to the title');
+    await toRow();
     await d.padPress(0);
     await d.page.locator('.modal.profiles').waitFor();
     await d.reach(pad(15), /^Reset Profile 2$/);
@@ -890,9 +976,9 @@ const JOURNEYS = {
       server.closeAllConnections();
       await d.ctx.setOffline(true);
       await d.switchTo(2);
-      await d.says('Profile 2', 'Runs 12');
+      await d.says('Runs 12');
       await d.switchTo(1);
-      await d.says('Profile 1', 'Runs 57');
+      await d.says('Runs 57');
       d.errors.length = 0;
       await d.done('offline with a copy');
     } finally {
@@ -914,14 +1000,16 @@ const JOURNEYS = {
     const world = puter();
     const d = await device(browser, bare, world, { keys: { ...BOTH(), ...HINTS } });
     const quiet = /cloud|Puter/i;
-    await d.says('Profile 1', 'Runs 57');
+    await d.says('Runs 57');
     await d.silent(quiet, 'title');
     await d.looks('bare-title');
+    await d.rowShot('bare-settings', 'Profile 1 is open');
+    await d.silent(quiet, 'Settings with the row');
     await d.picker();
     await d.silent(quiet, 'picker');
     await d.looks('bare-picker');
     await d.loading(() => d.press('Play Profile 2'));
-    await d.says('Profile 2', 'Runs 12');
+    await d.says('Runs 12');
     await d.press('Settings');
     await d.silent(quiet, 'Settings');
     await d.press('Move progress');
@@ -955,7 +1043,7 @@ const JOURNEYS = {
       await d.press('Sign in with Puter');
       await d.page.locator('.modal.choice').waitFor();
       await d.says('Which save do you want?', 'This device and your Puter account hold different progress. Nothing changes until you choose.', 'Keep both',
-        'The cloud save becomes Profile 1 and this device\'s save becomes Profile 2. You switch between them on the title screen.',
+        'The cloud save becomes Profile 1 and this device\'s save becomes Profile 2. You can switch between them in Settings.',
         'Keep only this device\'s save', 'Keep only the cloud save',
         'If you keep only one: characters, unlocks and things you have read about are kept from both. Markers, purchases, runs and wins come from the save you keep.',
         'Turning cloud save off changes neither save.');
@@ -979,10 +1067,10 @@ const JOURNEYS = {
       }
       await d.page.locator('.modal').first().waitFor({ state: 'detached' }).catch(() => {});
       for (let i = 0; i < 4 && await d.page.locator('.modal').count(); i++) await d.press('Close');
-      await d.says('Both saves are kept. Profile 1 is the one from the cloud. Profile 2 is the one that was on this device.', 'Got it', 'Profile 1', 'Runs 12');
+      await d.says('Both saves are kept. Profile 1 is the one from the cloud. Profile 2 is the one that was on this device. Switch between them in Settings.', 'Got it', 'Runs 12');
       await d.looks(`keep-both-${way}-note`, { tall: true });
       await d.press('Got it');
-      ok(await d.profile().getAttribute('aria-label') === 'Profile 1. Choose a profile.', 'the button\'s name');
+      await d.rowShot(`keep-both-${way}-settings`, 'Profile 1 is open');
       await d.picker();
       await d.says('12 runs, 1 win, 210 markers', '57 runs, 9 wins, 4321 markers', 'Run waiting: Card Counter, act 1, 0 rooms cleared', 'Play Profile 2');
       await d.looks(`keep-both-${way}-picker`);
@@ -993,7 +1081,7 @@ const JOURNEYS = {
       }
       ok(held(world).runs === 12, 'and the cloud save is Profile 1 still');
       await d.loading(() => d.press('Play Profile 2'));
-      await d.says('Profile 2', 'Runs 57', 'Continue');
+      await d.says('Runs 57', 'Continue');
       await d.done(`keep both by ${way}`);
     }
   },
@@ -1014,12 +1102,11 @@ const JOURNEYS = {
     await d.page.locator('.modal.choice').waitFor({ state: 'detached' });
     await d.says('Profile 2: needs your choice');
     await d.looks('question-sheet', { scrolls: true });
-    await d.press('Close');
-    await d.press('Close');
-    await d.page.locator('.screen-title .profile-ask').waitFor();
-    ok(await d.profile().getAttribute('aria-label') === 'Profile 1. Profile 2 needs your choice. Choose a profile.', 'the button says so');
+    await d.home();
     ok(await d.page.locator('.modal.choice').count() === 0, 'and nothing is put on the screen');
+    await d.silent(/Profile [12]/, 'the title while Profile 2 asks');
     await d.looks('question-title');
+    await d.rowShot('question-settings', 'Profile 2 needs your choice');
     await d.picker();
     await d.says('Cloud save needs your choice. Play Profile 2 to answer.');
     await d.looks('question-picker');
@@ -1029,15 +1116,17 @@ const JOURNEYS = {
     await d.picker();
     await d.says('Cloud save needs your choice.');
     await d.looks('question-picker-open');
-    await d.press('Close');
+    await d.home();
     await d.press('Cloud save needs your choice');
     await d.page.locator('.modal.choice').waitFor();
     await d.says('This is about Profile 2.', 'Both profiles are already in use');
     await d.looks('question-2', { scrolls: true });
     await d.press('Keep the cloud save');
     await d.page.locator('.modal.choice').waitFor({ state: 'detached' });
-    await d.says('Profile 2', 'Runs 3');
-    ok(await d.page.locator('.screen-title .profile-ask').count() === 0, 'and Profile 1 asks nothing');
+    await d.says('Runs 3');
+    await d.settings();
+    await d.says('Profile 2 is open');
+    await d.silent(/needs your choice/, 'and Profile 1 asks nothing');
     await d.done('a question about Profile 2');
   },
 
@@ -1048,7 +1137,8 @@ const JOURNEYS = {
     const keys = { ...BOTH(), ...HINTS, 'puter.deadhand.token': world.token(), 'deadhand.sync': JSON.stringify(other('c-one')), 'deadhand2.sync': JSON.stringify(other('c-two')) };
     const d = await device(browser, dist, world, { keys });
     await d.page.locator('.cloud-sign.ask').waitFor();
-    await d.page.locator('.screen-title .profile-ask').waitFor();
+    await d.rowShot('account-settings', 'Profile 2 needs your choice');
+    await d.home();
     await d.press('Cloud save needs your choice');
     await d.page.locator('.modal.choice').waitFor();
     await d.says('A different Puter account', 'This is about Profile 1.', 'Profile 2 is asked about when you play it.', 'Copy Profile 1 to that account',
@@ -1067,14 +1157,15 @@ const JOURNEYS = {
     await d.page.locator('.modal.profiles').waitFor();
     await d.says('12 runs, 1 win, 210 markers', 'Play Profile 2', 'Nothing here yet.');
     ok(await d.page.evaluate(() => window.deadhand.screen.value.id === 'title' && !window.deadhand.run.value), 'and no run is started');
+    ok(await d.page.locator('.modal.settings').count() === 0, 'over the title, not Settings');
     await d.looks('signin-picker');
     await d.press('Close');
-    await d.says('Profile 1', 'No finished runs yet');
-    await d.silent(/Sign in and play/, 'no longer new');
+    await d.says('Learn to play');
+    await d.silent(/Sign in and play|Profile [12]|Runs/, 'no longer new');
     await d.looks('signin-title');
     await d.picker();
     await d.loading(() => d.press('Play Profile 2'));
-    await d.says('Profile 2', 'Runs 12');
+    await d.says('Runs 12');
     await d.done('sign in');
   },
 

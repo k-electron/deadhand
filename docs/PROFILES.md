@@ -39,8 +39,9 @@ If the release is taken back, Profile 1 is there as always. Profile 2 stays stor
 - Which is open: `deadhand2.active`, in sessionStorage for this tab and in localStorage for the next visit. Missing or
   unreadable is Profile 1. A tab writes its note as it loads, so that a switch in another tab does not move it.
 - A new Profile 2 takes over whether hints are on.
-- Switching is done on the title and loads the page again, so nothing of one is in memory with the other. It is refused,
-  with a reason, where the browser keeps nothing, and where the page could not be loaded again (offline, and no offline copy).
+- Switching is done from Settings on the title screen and loads the page again, so nothing of one is in memory with the
+  other. It is refused, with a reason, where the browser keeps nothing, and where the page could not be loaded again
+  (offline, and no offline copy).
 - Locks of a tab in a run: `deadhand.playing.<tab>` and `deadhand2.playing.<tab>`.
 - Each profile is upgraded, guarded and finished (`writeTogether`) by itself. A newer save locks its own profile only.
 - A change to both at once goes through `writeBoth`: one note, `deadhand2.both`, finished at the next start.
@@ -77,14 +78,14 @@ the account. Both are checked when it is asked and again when it is answered.
 
 "Here" and "account" count the profiles in use; one means Profile 1. **Q1** is "Which save do you want?" with Keep both,
 **Q2** the same without it, **QA** "A different Puter account", **QG** "The cloud copy is gone" (asked only after a second look a
-minute later). A question about the profile that is not open shows as a mark on the title's profile button and a line in
-the picker, and is put when that profile is opened.
+minute later). A question about the profile that is not open shows in the line under "Profiles" in Settings and as a
+line in the picker, and is put when that profile is opened.
 
 | Here / account | Never linked (first sign-in) | Linked to this account | Linked to another account |
 |---|---|---|---|
 | 0 / 0 | A blank Profile 1 goes up. Sees "Saved". | Nothing to do. | Profile 1: QA, as today. Profile 2: nothing. |
 | 0 / 1 | Profile 1 comes down. Sees their numbers on the title. | The same, no question. | Profile 1: QA. Profile 2: nothing. |
-| 0 / 2 | Both come down. Title of Profile 1; the button leads to the other. | The same. | Profile 1: QA. Profile 2 comes down, no question. |
+| 0 / 2 | Both come down. Title of Profile 1; Settings leads to the other. | The same. | Profile 1: QA. Profile 2 comes down, no question. |
 | 1 / 0 | Profile 1 goes up. | Profile 1: QG, if it had ever been there; else it goes up. | Profile 1: QA (no save there yet). |
 | 1 / 1 | **Q1.** Keep both: cloud's is Profile 1, this device's is Profile 2, and goes up. | Merged, as today. | Profile 1: QA. |
 | 1 / 2 | **Q2** for Profile 1. Profile 2 comes down. | Profile 1 merged. Profile 2 comes down. | Profile 1: QA. Profile 2 comes down. |
@@ -116,8 +117,10 @@ saves with the same start; they go their own ways, and no marker moves between t
 
 ## On screen
 
-- Title: a button with the open profile's name, at the left of the line with runs, wins and markers. It is there from the
-  first finished run, or when the other profile is in use.
+- The title screen has nothing of profiles, apart from the words of the cloud card where they speak of both.
+- Settings, opened from the title: a row "Profiles" above the progress rows, with "Profile 1 is open" under it, or
+  "Profile 2 needs your choice" when the other has a question. It is there from the first finished run, or when the other
+  profile is in use, and in Settings from the "Update now" title when the other is in use. It opens the picker.
 - The picker: two cards with numbers, the run waiting, when last played, and anything cloud save needs. Play or Start on
   the one not open, "Playing now" on the one that is, Reset on each in use.
 - An empty one opens as the game does for a new player, tutorial offered, without asking again about signing in.

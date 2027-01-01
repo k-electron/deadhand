@@ -1,10 +1,8 @@
-/* Two profiles: the button on the title and the picker behind it. */
+/* Two profiles: the row in Settings and the picker behind it. */
 
-/* The button goes in the line of numbers at the foot of the menu, before them. */
-.deadhand .menu .record.profiled { align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 12px; }
-.deadhand .menu .record .btn.profile { flex: none; min-height: 44px; padding: 4px 12px; font-size: 14px; }
-.deadhand .record .tally { display: flex; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
-.deadhand .profile-ask { color: var(--red-deep); font-size: 17px; font-weight: 900; }
+/* Across the sheet, over the rows that are about progress. */
+.deadhand .modal .btn.profiles-row { min-height: 52px; margin-top: 12px; }
+.deadhand .btn.profiles-row small.asks { color: var(--red-deep); font-weight: 800; }
 
 .deadhand .modal.profiles { width: min(100%, 640px); }
 .deadhand .profiles-body { display: flex; flex-direction: column; gap: 12px; }
