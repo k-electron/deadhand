@@ -1,5 +1,9 @@
 // A cloud that misbehaves on request, and devices that play real careers against it.
-import { expect } from 'vitest';
+import { signal } from '@preact/signals';
+import { expect, vi } from 'vitest';
+import { connect, type Clouds } from '../src/cloud';
+import type { Screen } from '../src/game/contracts';
+import { openProfiles, profileView, resetProfile, type ProfileId } from '../src/run/profiles';
 import { CloudSync, type Choice, type Question, type Status, type Why } from '../src/cloud/sync';
 import { StoreError, type Account, type Store } from '../src/cloud/store';
 import { decodeDoc, type CloudDoc } from '../src/cloud/doc';
@@ -96,6 +100,8 @@ export class FakeStore implements Store {
   allowance = Infinity;
   /** Ticks each call takes. */
   slow = 0;
+  /** A removal gets this far: that many of its four deletes happen, and the next fails. */
+  failRemove = Infinity;
   calls: string[] = [];
   /** What the reads of this round returned. */
   reads: string[] = [];
@@ -154,9 +160,12 @@ export class FakeStore implements Store {
 
   async remove(): Promise<void> {
     await this.call('remove');
-    for (const c of [this.all, this.all.two]) {
-      c.put(null);
-      c.before = null;
+    // The four keys, in the order the Puter store takes them.
+    const { all } = this;
+    const steps = [() => { all.before = null; }, () => { all.two.before = null; }, () => all.two.put(null), () => all.put(null)];
+    for (const [i, step] of steps.entries()) {
+      if (this.failRemove === i) throw new StoreError('offline');
+      step();
     }
   }
 }
@@ -444,6 +453,8 @@ export class Device {
 export class World {
   readonly clouds = new Map<string, Cloud>();
   readonly ledger = new Ledger();
+  /** What was paid in Profile 2, on any device of a `Pair`. */
+  readonly secondLedger = new Ledger();
   time = 1_900_000_000_000;
   readonly dice: ReturnType<typeof dice>;
   constructor(seed = 1) { this.dice = dice(seed); }
@@ -451,6 +462,159 @@ export class World {
   /** A second tab of the game on the same device. */
   tab(of: Device, name: string): Device { return new Device(this, name, of.skew, of.storage); }
   pass(minutes: number): void { this.time += minutes * 60_000; }
+  /** One account's copies; Profile 2's are under `.two`. */
+  account(id = 'ann'): Cloud {
+    let c = this.clouds.get(id);
+    if (!c) this.clouds.set(id, (c = new Cloud()));
+    return c;
+  }
+  pair(name: string, base = memory()): Pair { return new Pair(this, name, base); }
+}
+
+export const ANN: Account = { id: 'ann', name: 'Ann', guest: false };
+export const BOB: Account = { id: 'bob', name: 'Bob', guest: false };
+
+/** The locks of tabs in a run, across every `Pair`: a test file stubs `navigator.locks` with them. */
+export const locks = new Set<string>();
+
+/**
+ * One device with both profiles, their engines made and joined by the game's own `connect`. `one` and `two` play and
+ * answer as any `Device` does, each over its view of the one storage. The test file stubs `document`, `setInterval`
+ * and `navigator`.
+ */
+export class Pair {
+  readonly base: ReturnType<typeof memory>;
+  readonly one: Device;
+  readonly two: Device;
+  /** Every request of this device, in order; those for Profile 2's document say so with `.2`. */
+  readonly calls: string[] = [];
+  /** Which profile is on screen. */
+  open: ProfileId = 1;
+  clouds!: Clouds;
+  /** What `setInterval` and `visibilitychange` were given, by the last time the game was opened. */
+  ticks: (() => void)[] = [];
+  shown: (() => void)[] = [];
+  /** Times cloud save replaced the profile not on screen, and the one on screen. */
+  otherApplied = 0;
+  adopted = 0;
+  /** Another tab is playing the run of the open profile. */
+  elsewhere = false;
+  readonly screen = signal<Screen>({ id: 'title' });
+  private fighting = false;
+  private readonly world: World;
+
+  constructor(world: World, name: string, base = memory()) {
+    this.world = world;
+    this.base = base;
+    const device = (id: ProfileId, of: string): Device => {
+      const view = profileView(base, id) as unknown as ReturnType<typeof memory>;
+      view.all = () => Object.fromEntries(Array.from({ length: view.length }, (_, i) => view.key(i)!).sort().map((k) => [k, view.getItem(k)!]));
+      const store = new FakeStore(world.clouds, id);
+      store.calls = this.calls;
+      return new Device(world, of, 0, view, store, () => this.start());
+    };
+    this.one = device(1, name);
+    this.two = device(2, `${name}2`);
+    this.two.ledger = world.secondLedger;
+  }
+
+  of(id: ProfileId): Device { return id === 1 ? this.one : this.two; }
+
+  /** Puter's words for this device: who is signed in, and how well the network is. */
+  set(o: Partial<Pick<FakeStore, 'account' | 'offline' | 'signedOut'>>): void {
+    Object.assign(this.one.store, o);
+    Object.assign(this.two.store, o);
+  }
+
+  /** The game is opened, or loaded again, on the open profile. */
+  start(open: ProfileId = this.open): void {
+    this.open = open;
+    this.ticks = [];
+    this.shown = [];
+    vi.stubGlobal('setInterval', (f: () => void) => this.ticks.push(f));
+    vi.stubGlobal('document', { hidden: false, addEventListener: (_: string, f: () => void) => this.shown.push(f) });
+    vi.spyOn(Date, 'now').mockImplementation(() => this.world.time);
+    openProfiles({ base: this.base, tab: null, lasts: true, loadable: () => true, reload: () => {} });
+    const engines = new Set<ProfileId>();
+    const game = {
+      screen: this.screen, meta: signal(null), rev: signal(0), practice: signal(false),
+      get world() { return null; },
+      adopt: () => { this.adopted++; },
+      playingElsewhere: async () => this.elsewhere,
+    };
+    Object.defineProperty(game, 'world', { get: () => (this.fighting ? { status: 'fighting' } : null) });
+    this.clouds = connect(game as unknown as Parameters<typeof connect>[0], {
+      base: this.base, profile: open, random: () => `${this.one.name}-${++ids}`,
+      otherApplied: () => { this.otherApplied++; },
+      store: (id) => {
+        if (!engines.has(id)) {
+          engines.add(id);
+          return this.of(id).store;
+        }
+        // The one that only reads Profile 2's document for "Keep both": as the network is for Profile 2.
+        const { account, offline, signedOut } = this.two.store;
+        const extra = new FakeStore(this.world.clouds, id);
+        return Object.assign(extra, { account, offline, signedOut, calls: this.calls });
+      },
+    });
+    this.one.sync = this.clouds.first;
+    this.two.sync = this.clouds.second;
+  }
+
+  /** Until neither engine has a round under way or waiting its turn. */
+  async quiet(): Promise<void> {
+    const queue = (s: CloudSync): Promise<unknown> => (s as unknown as { queue: Promise<unknown> }).queue;
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 0));
+      await queue(this.clouds.first);
+      await queue(this.clouds.second);
+    }
+  }
+
+  /** Opens the game and lets its launch run its course. */
+  async launch(open: ProfileId = this.open): Promise<this> {
+    this.start(open);
+    await this.quiet();
+    return this;
+  }
+  /** Signs in: cloud save goes on for both. */
+  async signIn(account: Account = ANN): Promise<this> {
+    this.set({ account, signedOut: false });
+    if (!this.clouds) await this.launch();
+    await this.clouds.start();
+    await this.quiet();
+    return this;
+  }
+  /** "Sync now", as the screens do it. */
+  async syncNow(): Promise<void> {
+    await this.clouds.open.sync('button');
+    await this.clouds.other.sync('launch');
+    await this.quiet();
+  }
+  /** The 30-second look. */
+  async tick(): Promise<void> {
+    for (const f of this.ticks) f();
+    await this.quiet();
+  }
+  /** The page comes back into view. */
+  async back(): Promise<void> {
+    for (const f of this.shown) f();
+    await this.quiet();
+  }
+  async at(screen: Screen['id'], fighting = false): Promise<void> {
+    this.fighting = fighting;
+    this.screen.value = { id: screen } as Screen;
+    await this.quiet();
+  }
+
+  /** "Reset progress" of either: the open one loads the page again, the other has its round. */
+  async reset(id: ProfileId): Promise<void> {
+    const of = this.of(id);
+    resetProfile(this.base, id, resetId(this.world.time, `${of.name}-${++ids}`), !of.store.signedOut);
+    if (id === this.open) this.start();
+    else await this.clouds.other.sync('launch');
+    await this.quiet();
+  }
 }
 
 export const masteryPay = (xp: number): number => {

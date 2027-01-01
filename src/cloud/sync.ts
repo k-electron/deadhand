@@ -376,10 +376,9 @@ export class CloudSync {
   // ---------- The state on the device ----------
 
   private fresh(): State {
-    // Profile 2 counts as linked where Profile 1 is, so that it is not sent to another account without being asked about.
-    const one = this.d.first ? stateOf(parse(this.d.first.getItem(STATE_KEY))) : null;
     return {
-      v: STATE_VERSION, on: false, device: this.d.random(), account: one?.account ?? '', name: one?.name ?? '', career: '', epoch: 0, seen: {}, ids: {},
+      // Profile 2 counts as linked where Profile 1 is, so that it is not sent to another account without being asked about.
+      v: STATE_VERSION, on: false, device: this.d.random(), ...this.linkedFirst(), career: '', epoch: 0, seen: {}, ids: {},
       n: 0, mine: [], bases: [], sent: null, moved: this.kept(), synced: '', changed: { mark: '', at: 0 }, at: 0, wrote: 0, fails: 0, retry: 0,
       pending: '', halt: '', empty: 0, wiped: false, cut: 0, resets: [], owed: [],
     };
@@ -395,8 +394,15 @@ export class CloudSync {
 
   private load(): State | null {
     const st = stateOf(this.stored());
-    // What Profile 2's own state says of on and off is of no account.
-    return st && this.d.first ? { ...st, on: this.on } : st;
+    if (!st || !this.d.first) return st;
+    // What Profile 2's own state says of on and off is of no account. One that has met no account yet is Profile 1's.
+    return { ...st, on: this.on, ...(st.account ? {} : this.linkedFirst()) };
+  }
+
+  /** The account Profile 1 is linked to. */
+  private linkedFirst(): { account: string; name: string } {
+    const one = this.d.first ? stateOf(parse(this.d.first.getItem(STATE_KEY))) : null;
+    return { account: one?.account ?? '', name: one?.name ?? '' };
   }
 
   /** Finishes a change that was cut off, one across both profiles included. False when that cannot be done yet. */
