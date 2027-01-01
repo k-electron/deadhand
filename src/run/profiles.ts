@@ -162,6 +162,15 @@ const finishAll = (base: Storage): boolean =>
   [finishWrites(base), finishWrites(profileView(base, 2)), finishWrites(base, BOTH)].every(Boolean);
 
 /**
+ * Finishes whatever was cut off that a write through this view could spoil: its own change, and one to both. Without
+ * the second, a write over half of a "Keep both" has the next start take the rest back.
+ */
+export function finishCut(storage: Storage): void {
+  finishWrites(storage);
+  finishWrites(baseOf(storage), BOTH);
+}
+
+/**
  * Changes both profiles, all of it or none, each said in the profile's own `deadhand.` names. Throws when it could not be
  * done, and then nothing is changed. A build from before profiles leaves the note of it alone.
  */

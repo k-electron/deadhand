@@ -14,7 +14,7 @@ import { hear } from '../run/story';
 import { inFight as seenInFight, onScreen, proven, seed, withMet, withRead } from '../codex/discovery';
 import { entry } from '../codex';
 import { doorSighted, worthShowing } from '../ui/disclose';
-import { baseOf, nameFor, profileOf } from '../run/profiles';
+import { baseOf, finishCut, nameFor, profileOf } from '../run/profiles';
 import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
 import { Lesson, type HudPart, type Sheet } from '../tutorial/lesson';
@@ -200,7 +200,7 @@ export function createController(deps: {
   /** Read before writing, so a second tab's markers and unlocks are not overwritten. */
   const updateMeta = <T,>(change: (m: MetaState) => T): T => {
     // Another tab may have closed half way through writing.
-    save.finishWrites(deps.storage);
+    finishCut(deps.storage);
     const fresh = save.loadMeta(storage);
     const result = change(fresh);
     save.saveMeta(storage, fresh);
@@ -273,7 +273,7 @@ export function createController(deps: {
   };
   /** Looks again, and if a newer version has written here since, clears the table: nothing more can be kept. */
   const stale = (): boolean => {
-    save.finishWrites(deps.storage);
+    finishCut(deps.storage);
     outdated.value = save.newerStored(storage);
     if (!outdated.value) {
       if (notice.peek() === NEWER) notice.value = null;

@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { connect } from '../src/cloud';
 import type { GameAudio, GameRenderer } from '../src/game/contracts';
 import { createController } from '../src/game/controller';
-import { Device, World } from './cloud-kit';
+import { openProfiles, profileView, writeBoth } from '../src/run/profiles';
+import { loadMeta } from '../src/run/save';
+import { cut, Device, memory, World } from './cloud-kit';
 
 const shown: (() => void)[] = [];
 const ticks: (() => void)[] = [];
@@ -107,5 +109,28 @@ describe('the game with cloud saves joined', () => {
     await settled(() => expect(writes()).toBe(n + 1));
     await a.go('launch');
     expect(a.run!.seed).toBe('mine');
+  });
+});
+
+describe('a "Keep both" whose page died half way', () => {
+  it('is finished by another open tab before that tab writes, and this device\'s save is not lost', () => {
+    const career = (runs: number) => JSON.stringify({ version: 3, runs });
+    // A page can die before any one of the writes that follow the note.
+    for (let at = 1; at < 5; at++) {
+      const base = memory({ 'deadhand.meta': career(3), 'deadhand.learned': '["mine"]' });
+      cut({ storage: base }, at, 'closed');
+      expect(() => writeBoth(base, { 'deadhand.meta': career(7), 'deadhand.learned': '["cloud"]' },
+        { 'deadhand.meta': career(3), 'deadhand.learned': '["mine"]' })).toThrow();
+      base.trip = null;
+      const g = createController({
+        stage: { addEventListener: () => {} } as unknown as HTMLElement, renderer, audio,
+        storage: profileView(base, 1), randomSeed: () => 'seed', today: () => '2030-01-02',
+      });
+      g.hear('any');
+      // The next start.
+      openProfiles({ base, tab: memory(), lasts: true, loadable: () => true, reload: () => {} });
+      const runs = [1, 2].map((id) => loadMeta(profileView(base, id as 1 | 2)).runs);
+      expect(runs, `died at write ${at}`).toEqual([7, 3]);
+    }
   });
 });
