@@ -87,7 +87,8 @@ export function keepProfile(base: Storage, tab: Storage | null, id: ProfileId): 
     return false;
   }
   try {
-    tab!.setItem(ACTIVE, String(id));
+    // A tab with no storage of its own goes by the shared note, which is written.
+    tab?.setItem(ACTIVE, String(id));
     return true;
   } catch {
     quietly(() => (was === null ? base.removeItem(ACTIVE) : base.setItem(ACTIVE, was)));

@@ -217,6 +217,14 @@ describe('which profile is open', () => {
     expect([base.getItem('deadhand2.active'), fine.tab!.getItem('deadhand2.active'), fine.reload.mock.calls.length]).toEqual(['2', '2', 1]);
   });
 
+  it('is switched where the browser blocks sessionStorage alone, and is still that one after the load', () => {
+    const base = memory();
+    const d = device(base, null);
+    const g = game(openProfiles(d));
+    expect(switchProfile(2, g)).toBeNull();
+    expect([d.reload.mock.calls.length, openProfiles(device(base, null)).profile]).toEqual([1, 2]);
+  });
+
   it('gives a new Profile 2 the first one’s say about hints, once', () => {
     const base = memory(current());
     const tab = memory({ 'deadhand2.active': '2' });
