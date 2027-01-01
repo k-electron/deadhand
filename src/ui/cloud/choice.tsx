@@ -10,7 +10,7 @@ import { BEFORE, gather } from '../../run/transfer';
 import { useUi } from '../context';
 import { both, named, otherId, refreshOther } from '../profiles';
 import { Button, Modal } from '../widgets';
-import { declined, live, syncOther } from './live';
+import { declined, live } from './live';
 import { Steady } from './parts';
 import { anything } from './rules';
 import { shortName, stop, when, wordsFor } from './words';
@@ -152,8 +152,8 @@ export function ChoiceModal() {
       setBusy(false);
       const after = sync.status.peek();
       if (after.state === 'ask') { setAgain(true); return; }
-      // This device's save is in the other profile now: it is to be shown, and to go up.
-      if (choice === 'both') { refreshOther(); syncOther(); }
+      // This device's save is in the other profile now, and is to be shown.
+      if (choice === 'both') refreshOther();
       if (after.state === 'saved' || after.state === 'off') close();
       else setAsked(q);
     });
