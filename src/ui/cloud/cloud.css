@@ -9,6 +9,9 @@
 .deadhand .cloud-status { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 750; }
 .deadhand .cloud-status.bad { color: var(--red-deep); }
 .deadhand .cloud-status .cloud-mark { width: 40px; height: 30px; }
+/* How the other profile stands, under the open one's words. */
+.deadhand .cloud-status .cloud-other { margin-top: 2px; color: var(--mute); font-size: 14px; }
+.deadhand .cloud-status .cloud-other.bad { color: var(--red-deep); }
 .deadhand .cloud bdi { overflow-wrap: anywhere; }
 
 .deadhand .cloud-mark { flex: none; width: 24px; height: 18px; fill: currentColor; }
@@ -34,6 +37,11 @@
 
 /* ---------- The question ---------- */
 
+/* The third answer stands across both cards. */
+.deadhand .cloud-both { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 3px; }
+.deadhand .cloud-both .btn { flex: none; }
+.deadhand .cloud-both p { font-size: 14px; line-height: 1.3; }
+
 .deadhand .modal.cloud.choice { width: min(100%, 700px); }
 .deadhand .choice .cloud-body { gap: 10px; }
 .deadhand .cloud-lead { font-size: 15px; }
@@ -56,6 +64,8 @@
   .deadhand .cloud-body, .deadhand .choice .cloud-body { gap: 8px; }
   .deadhand .cloud-status { font-size: 15px; }
   .deadhand .cloud-lead { font-size: 13px; line-height: 1.3; }
+  .deadhand .cloud-both { padding: 6px 9px; gap: 10px; }
+  .deadhand .cloud-both p { font-size: 12.5px; }
   .deadhand .cloud .btn { min-height: 44px; }
   .deadhand .modal.cloud .modal-head h2 { font-size: 20px; }
   .deadhand .cloud-card { row-gap: 5px; padding: 6px 9px; }

@@ -5,11 +5,14 @@ import { factsHere, factsIn, type Facts } from '../../cloud/peek';
 import { little, sideOf, type Summary } from '../../cloud/side';
 import type { Choice, Question } from '../../cloud/sync';
 import { characterById } from '../../run/characters';
+import { activeProfile, type ProfileId } from '../../run/profiles';
 import { BEFORE, gather } from '../../run/transfer';
 import { useUi } from '../context';
+import { both, named, otherId, refreshOther } from '../profiles';
 import { Button, Modal } from '../widgets';
-import { declined, live } from './live';
+import { declined, live, syncOther } from './live';
 import { Steady } from './parts';
+import { anything } from './rules';
 import { shortName, stop, when, wordsFor } from './words';
 
 interface Pick { choice: Choice; label: string; then: string }
@@ -18,19 +21,24 @@ interface Page { title: string; lead: string; also?: string; here?: Pick; cloud?
 /** The engine keeps one copy: of what the last choice or move replaced. */
 const UNDO = 'Move progress can bring it back ("Undo the last move") until a later choice or move takes its place.';
 
-/** `keeps`: whether what is here would be kept. One with next to nothing in it does not push out an earlier copy. */
-function page(q: Question, keeps: boolean): Page {
+/**
+ * `keeps`: whether what is here would be kept. One with next to nothing in it does not push out an earlier copy.
+ * `n`: the profile, where the words name it.
+ */
+function page(q: Question, keeps: boolean, n?: ProfileId): Page {
   const now = shortName(q.now ?? '') || 'another account';
   const was = shortName(q.was ?? '') || 'another account';
   const aside = (what: string): string =>
     keeps ? `${what} is set aside. ${UNDO}` : 'This device has no finished run or purchase yet, so no copy of it is kept.';
+  const both = q.choices.includes('both');
   switch (q.kind) {
     case 'first': return {
       title: 'Which save do you want?',
       lead: 'This device and your Puter account hold different progress. Nothing changes until you choose.',
-      also: 'Characters, unlocks and things you have read about are kept from both. Markers, purchases, runs and wins come from the save you keep.',
-      here: { choice: 'here', label: "Keep this device's save", then: `The cloud save is set aside on this device. ${UNDO}` },
-      cloud: { choice: 'cloud', label: 'Keep the cloud save', then: aside("This device's save") },
+      also: both ? 'If you keep only one: characters, unlocks and things you have read about are kept from both. Markers, purchases, runs and wins come from the save you keep.'
+        : 'Characters, unlocks and things you have read about are kept from both. Markers, purchases, runs and wins come from the save you keep.',
+      here: { choice: 'here', label: both ? "Keep only this device's save" : "Keep this device's save", then: `The cloud save is set aside on this device. ${UNDO}` },
+      cloud: { choice: 'cloud', label: both ? 'Keep only the cloud save' : 'Keep the cloud save', then: aside("This device's save") },
     };
     case 'runs': return {
       title: 'Which run do you finish?',
@@ -49,10 +57,16 @@ function page(q: Question, keeps: boolean): Page {
       title: 'A different Puter account',
       lead: `Nothing changes until you choose. Last time you were signed in to Puter as ${was}. You are now signed in as ${now}${stop(now)}`,
       here: {
-        choice: 'bring', label: 'Copy this save to that account',
-        then: q.cloud ? 'The save already in that account is replaced, and the game cannot bring it back.' : 'That account has no save yet, so nothing is replaced.',
+        choice: 'bring', label: n ? `Copy Profile ${n} to that account` : 'Copy this save to that account',
+        then: q.cloud ? `${n ? `Profile ${n}` : 'The save already'} in that account is replaced, and the game cannot bring it back.`
+          : `That account has no ${n ? `Profile ${n}` : 'save'} yet, so nothing is replaced.`,
       },
-      ...(q.choices.includes('theirs') ? { cloud: { choice: 'theirs' as const, label: "Use that account's save", then: aside("This device's save") } } : { none: 'No save yet.' }),
+      ...(q.choices.includes('theirs') ? {
+        cloud: {
+          choice: 'theirs' as const, label: n ? `Use that account's Profile ${n}` : "Use that account's save",
+          then: aside(n ? `This device's Profile ${n}` : "This device's save"),
+        },
+      } : { none: 'No save yet.' }),
     };
     case 'moved': return {
       title: 'Which save stays?',
@@ -65,7 +79,7 @@ function page(q: Question, keeps: boolean): Page {
     };
     case 'gone': return {
       title: 'The cloud copy is gone',
-      lead: 'It is no longer in your Puter account. It may have been deleted from another device. Your save here is fine.',
+      lead: `${n ? 'Its copy' : 'It'} is no longer in your Puter account. It may have been deleted from another device. Your save here is fine.`,
       here: { choice: 'upload', label: 'Make a new cloud copy', then: 'Nothing is replaced: there is no copy there now.' },
       none: 'Nothing there.',
     };
@@ -106,7 +120,7 @@ function Card({ name, summary, facts, pick, none, busy, choose }: {
 }
 
 export function ChoiceModal() {
-  const { close } = useUi();
+  const { game, close } = useUi();
   const sync = live!.sync;
   const status = sync.status.value;
   // The question stays up while the cloud is looked at again.
@@ -138,6 +152,8 @@ export function ChoiceModal() {
       setBusy(false);
       const after = sync.status.peek();
       if (after.state === 'ask') { setAgain(true); return; }
+      // This device's save is in the other profile now: it is to be shown, and to go up.
+      if (choice === 'both') { refreshOther(); syncOther(); }
       if (after.state === 'saved' || after.state === 'off') close();
       else setAsked(q);
     });
@@ -156,15 +172,34 @@ export function ChoiceModal() {
   }
 
   const keeps = !little(sideOf(gather(live!.storage), 0)) || live!.storage.getItem(BEFORE) === null;
-  const p = page(q, keeps);
-  const also = [p.also, 'Turning cloud save off changes neither save.'].filter(Boolean).join(' ');
+  // The question is always about the open profile, which the words name once there is another to mean.
+  const mine = anything(game.meta.value, game.hasSavedRun.value);
+  const two = both(mine);
+  const n = activeProfile();
+  const name = named(n, mine) ? n : undefined;
+  const p = page(q, keeps, name);
+  const keepBoth = q.choices.includes('both');
+  const waits = q.kind === 'account' && live!.other.status.value.state === 'ask';
+  const lead = [name && `This is about Profile ${name}.`, p.lead, waits && `Profile ${otherId()} is asked about when you play it.`]
+    .filter(Boolean).join(' ');
+  const also = [
+    !keepBoth && two && q.kind === 'first' && 'Both profiles are already in use, so only one of these two saves can stay.',
+    p.also,
+    two ? 'Turning cloud save off is for both profiles, and changes neither save.' : 'Turning cloud save off changes neither save.',
+  ].filter(Boolean).join(' ');
   const here = factsHere(live!.storage);
   return (
     <Modal title={p.title} class="cloud choice">
       <Steady view={`${q.kind} ${busy}`}>
-        <p class="cloud-lead">{p.lead}</p>
+        <p class="cloud-lead">{lead}</p>
         {again && <p class="cloud-warn" role="alert">Something changed while you were choosing. Please look again.</p>}
         {busy && <p role="status"><b>Working…</b></p>}
+        {keepBoth && (
+          <div class="cloud-both">
+            <Button off={busy} onClick={() => choose('both')}>Keep both</Button>
+            <p>The cloud save becomes Profile 1 and this device's save becomes Profile 2. You switch between them on the title screen.</p>
+          </div>
+        )}
         <div class="cloud-cards">
           <Card name="On this device" summary={q.here} facts={here} pick={p.here} none={undefined} busy={busy} choose={choose} />
           <Card name="In the cloud" summary={q.cloud} facts={theirs?.q === q ? theirs.facts : null} pick={p.cloud} none={p.none} busy={busy} choose={choose} />

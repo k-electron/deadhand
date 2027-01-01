@@ -2,7 +2,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { useUi } from '../context';
-import { useBoth } from '../profiles';
+import { lower, otherId, useBoth } from '../profiles';
 import { Button, Modal } from '../widgets';
 import {
   cancelSignIn, changed, deleteCopy, leave, leftSheet, live, pressSignIn, removal, signedIn, signing, stored, syncNow, tried, turnOff, turnOn, wanted,
@@ -110,6 +110,7 @@ function On({ token }: { token: boolean }) {
   const two = useBoth();
   const sync = live!.sync;
   const status = sync.status.value;
+  const other = live!.other.status.value;
   const account = sync.account.value;
   const words = wordsFor(status, live!.store.code());
   const name = shortName(account?.name ?? stored().name);
@@ -118,7 +119,12 @@ function On({ token }: { token: boolean }) {
     <>
       <div class={`cloud-status ${words.tone}`} role="status">
         <CloudMark tone={words.tone} />
-        <p>{removal.value === 'busy' ? 'Deleting the cloud copy…' : words.long}</p>
+        <div>
+          <p>{removal.value === 'busy' ? 'Deleting the cloud copy…' : words.long}</p>
+          {two && other && other.state !== 'off' && removal.value !== 'busy' && (
+            <p class={`cloud-other ${wordsFor(other).tone}`}>Profile {otherId()}: {lower(wordsFor(other).short)}</p>
+          )}
+        </div>
       </div>
       {token && name && <p>Signed in to Puter as <b><bdi>{name}</bdi></b>{stop(name)}</p>}
       {token && account?.guest && (

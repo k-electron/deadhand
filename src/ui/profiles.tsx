@@ -9,7 +9,8 @@ import { characterById } from '../run/characters';
 import {
   activeProfile, inUse, profileStorage, profileSummary, switchProfile, type ProfileId, type ProfileSummary, type SwitchRefusal,
 } from '../run/profiles';
-import { resetBarred } from '../run/reset';
+import { cloudOn, resetBarred } from '../run/reset';
+import { chunk, otherChanged } from './cloud/gate';
 import { anything } from './cloud/rules';
 import { putAway } from './cloud/visit';
 import { useUi, type Ui } from './context';
@@ -43,6 +44,8 @@ export function initProfiles(lasts: boolean): void {
   lasting = lasts;
   refreshOther();
   if (!import.meta.env.VITE_PUTER_APP) return;
+  // Cloud save may replace the other at any time.
+  otherChanged.subscribe(() => refreshOther());
   try {
     if (sessionStorage.getItem(SWITCHED) === null) return;
     sessionStorage.removeItem(SWITCHED);
@@ -58,14 +61,48 @@ export function showProfiles(ui: Ui): void {
   ui.open({ id: 'profiles' });
 }
 
+/** A word of the title's sign, as it reads inside a sentence. */
+export const lower = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);
+
+/** The engine of a profile, once cloud save is loaded and on. */
+function engineOf(id: ProfileId) {
+  if (!import.meta.env.VITE_PUTER_APP) return null;
+  const c = chunk.value;
+  const live = c?.live;
+  if (!c || !live || !cloudOn(live.base)) return null;
+  const mine = id === activeProfile();
+  const status = (mine ? live.sync : live.other).status.value;
+  return { status, mine, words: () => c.wordsFor(status, mine ? live.store.code() : '') };
+}
+
 export function ProfileButton() {
   const ui = useUi();
   const id = activeProfile();
+  // The other's question waits until it is opened: the button says that there is one.
+  const asks = engineOf(otherId())?.status.state === 'ask';
   return (
-    <Button class="profile" label={`Profile ${id}. Choose a profile.`} onClick={() => showProfiles(ui)}>
-      Profile {id}
+    <Button
+      class="profile" onClick={() => showProfiles(ui)}
+      label={`Profile ${id}.${asks ? ` Profile ${otherId()} needs your choice.` : ''} Choose a profile.`}
+    >
+      Profile {id}{asks && <b class="profile-ask" aria-hidden="true">!</b>}
     </Button>
   );
+}
+
+/** What cloud save has to say of a profile, when it needs something of the player. `used`: the profile is in use. */
+function cloudLine(id: ProfileId, used: boolean): string {
+  const e = engineOf(id);
+  if (!e) return '';
+  // Said of one that holds nothing here too: the button on the title is marked for it.
+  if (e.status.state === 'ask') {
+    if (!e.mine) return `Cloud save needs your choice. Play Profile ${id} to answer.`;
+    return used ? 'Cloud save needs your choice.' : '';
+  }
+  // Signed out, the title's card says it for both.
+  if (!used || (e.status.state === 'waiting' && e.status.reason === 'signed-out')) return '';
+  const words = e.words();
+  return words.tone === 'bad' ? `Cloud save: ${lower(words.short)}` : '';
 }
 
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -95,13 +132,17 @@ function Facts({ p, mine }: { p: ProfileSummary; mine: boolean }) {
 }
 
 function Card({ id, p, mine, children }: { id: ProfileId; p: ProfileSummary; mine: boolean; children: ComponentChildren }) {
+  const cloud = cloudLine(id, inUse(p));
   return (
     <section class="profile-card" aria-label={`Profile ${id}`}>
       <header>
         <h3>Profile {id}</h3>
         {mine && <span class="now">Playing now</span>}
       </header>
-      <div class="facts"><Facts p={p} mine={mine} /></div>
+      <div class="facts">
+        <Facts p={p} mine={mine} />
+        {cloud && <p class="warn">{cloud}</p>}
+      </div>
       <div class="acts">{children}</div>
     </section>
   );

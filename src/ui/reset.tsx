@@ -8,7 +8,7 @@ import { activeProfile, baseOf, nameFor, profileView, resetProfile, type Profile
 import { cloudLink, resetBarred, resetId, type CloudLink } from '../run/reset';
 import { loadMeta, loadRun } from '../run/save';
 import type { MetaState } from '../shared/types';
-import type { CloudGame } from './cloud/gate';
+import { chunk, type CloudGame } from './cloud/gate';
 import { anything } from './cloud/rules';
 import { useUi } from './context';
 import { initHints } from './hints/prefs';
@@ -152,6 +152,8 @@ export function ResetModal({ profile }: { profile?: ProfileId | undefined }) {
     // The one that is not open: nothing of it is in memory, so the page stays.
     if (!mine) {
       refreshOther();
+      // Its clean save goes up without waiting for the next launch.
+      if (import.meta.env.VITE_PUTER_APP) chunk.peek()?.syncOther();
       close();
       open({ id: 'reset-done', ...said });
       return;
