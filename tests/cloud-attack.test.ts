@@ -78,6 +78,10 @@ describe('two tabs', () => {
     });
     player.continueRun();
     expect(player.screen.value.id).toBe('rest');
+    // The round that joining starts, and what the first poke asks for, are over before the other device moves. One still
+    // out would have read the cloud as it was, and would write over what that device sends meanwhile.
+    await new Promise((r) => setTimeout(r, 0));
+    await sync.sync('auto');
     return { w, a, b, title, player, sync };
   }
 
