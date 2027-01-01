@@ -46,6 +46,8 @@ export const KEY = {
   notes: 'deadhand.notes',
   /** Runs booked and what each paid. A key of its own, as for the Codex. */
   ended: 'deadhand.ended',
+  /** When a run was last played here, for telling profiles apart. */
+  played: 'deadhand.played',
   /**
    * Several keys being changed as one, by an upgrade, a moved save or a cloud save: finished at the next start if it was
    * cut off. See `writeTogether`.
@@ -72,10 +74,10 @@ function put(storage: StorageLike, to: Changes): void {
 
 /**
  * Stores all of these or none: what is to be written is noted first, so that a page closed half way through is finished
- * at the next start. Throws when it could not be done, and then nothing is changed.
+ * at the next start. Throws when it could not be done, and then nothing is changed. `note` is where that is kept.
  */
-export function writeTogether(storage: StorageLike, changes: Changes): void {
-  if (!finishWrites(storage)) throw new Error('an earlier change could not be finished');
+export function writeTogether(storage: StorageLike, changes: Changes, note = KEY.upgrading): void {
+  if (!finishWrites(storage, note)) throw new Error('an earlier change could not be finished');
   const journal: Journal = { was: {}, set: {} };
   for (const [k, v] of Object.entries(changes)) {
     const old = storage.getItem(k);
@@ -84,34 +86,34 @@ export function writeTogether(storage: StorageLike, changes: Changes): void {
     journal.set[k] = v;
   }
   if (!Object.keys(journal.set).length) return;
-  storage.setItem(KEY.upgrading, JSON.stringify(journal));
+  storage.setItem(note, JSON.stringify(journal));
   try {
     put(storage, journal.set);
   } catch (err) {
     // Put back as it was. If even that fails, the note stays and the next start finishes the job.
     try {
       put(storage, journal.was);
-      storage.removeItem(KEY.upgrading);
+      storage.removeItem(note);
     } catch { /* kept for later */ }
     throw err;
   }
-  try { storage.removeItem(KEY.upgrading); } catch { /* found finished at the next start */ }
+  try { storage.removeItem(note); } catch { /* found finished at the next start */ }
 }
 
 const isChanges = (v: unknown): v is Changes =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
-  && Object.entries(v).every(([k, x]) => k.startsWith('deadhand.') && (x === null || typeof x === 'string'));
+  && Object.entries(v).every(([k, x]) => /^deadhand2?\./.test(k) && (x === null || typeof x === 'string'));
 
 /**
  * Finishes a change that was cut off: forward, or back if there is no room to go forward. False when neither can be done
  * yet. To be called before progress is read. One that something else has written over since is not finished: what had
  * been done of it is taken back, and what was written meanwhile is left.
  */
-export function finishWrites(storage: StorageLike): boolean {
+export function finishWrites(storage: StorageLike, note = KEY.upgrading): boolean {
   try {
-    const raw = storage.getItem(KEY.upgrading);
+    const raw = storage.getItem(note);
     if (raw === null) return true;
-    const { was, set } = obj(read(storage, KEY.upgrading)) as Partial<Journal>;
+    const { was, set } = obj(read(storage, note)) as Partial<Journal>;
     if (isChanges(was) && isChanges(set)) {
       const keys = Object.keys(set).filter((k) => was[k] !== undefined);
       const now = (k: string): string | null => storage.getItem(k);
@@ -125,7 +127,7 @@ export function finishWrites(storage: StorageLike): boolean {
         put(storage, Object.fromEntries(keys.filter((k) => now(k) === set[k]).map((k) => [k, was[k]!])));
       }
     }
-    storage.removeItem(KEY.upgrading);
+    storage.removeItem(note);
     return true;
   } catch {
     return false;
@@ -673,6 +675,7 @@ export function clearSession(storage: StorageLike): void {
 
 // ---------- Two tabs ----------
 
+export const stampPlayed = (storage: StorageLike): void => write(storage, KEY.played, Date.now());
 export const claimRun = (storage: StorageLike, tab: string): void => write(storage, KEY.owner, tab);
 export function ownsRun(storage: StorageLike, tab: string): boolean {
   const owner = read(storage, KEY.owner);

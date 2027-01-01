@@ -27,12 +27,32 @@ export const MARKS_KEPT = 32;
 
 // ---------- Every key ----------
 
+/** `erased`: it is progress, or a copy of it. `kept`: how the device is set up, or no progress. `renewed`: written again without the progress. */
+type Fate = 'erased' | 'kept' | 'renewed';
+
+/** What there is one of for both profiles, under the same name from either (profiles.ts), and what a reset does with it. */
+export const SHARED: Record<string, Fate> = {
+  'deadhand.settings': 'kept',
+  'deadhand.controls': 'kept',
+  'deadhand.access': 'kept',
+  'deadhand.probe': 'kept',
+  /** Cloud save turned off: an answer. Someone new has given none, so it goes unless the player is signed in. */
+  'deadhand.cloud': 'renewed',
+  // Not `deadhand.` keys, so never part of the save.
+  /** The sign-in at Puter. */
+  'puter.deadhand.token': 'kept',
+  'puter.deadhand.launch': 'kept',
+  /** "Play on this device only", which the invitation remembers: someone new is asked again. */
+  'puter.deadhand.choice': 'erased',
+};
+
 /**
- * What a reset does with everything the game stores. `erased`: it is progress, or a copy of it. `kept`: it is how the
- * device is set up, or holds no progress. `renewed`: written again without the progress. A key that is not listed is
- * erased, and a test fails until someone has decided about it. A name ending in a dot is a prefix.
+ * What a reset does with everything the game stores: what is shared, and what each profile has of its own. A key that is
+ * not listed is a profile's own and is erased, and a test fails until someone has decided about it, by putting it here or
+ * in `SHARED`. A name ending in a dot is a prefix.
  */
-export const DECIDED: Record<string, 'erased' | 'kept' | 'renewed'> = {
+export const DECIDED: Record<string, Fate> = {
+  ...SHARED,
   'deadhand.meta': 'erased',
   'deadhand.meta.bak': 'erased',
   'deadhand.meta.v1': 'erased',
@@ -43,6 +63,7 @@ export const DECIDED: Record<string, 'erased' | 'kept' | 'renewed'> = {
   'deadhand.screen': 'erased',
   'deadhand.codex': 'erased',
   'deadhand.ended': 'erased',
+  'deadhand.played': 'erased',
   'deadhand.notes': 'erased',
   /** The copy Undo puts back. */
   'deadhand.before-move': 'erased',
@@ -56,30 +77,18 @@ export const DECIDED: Record<string, 'erased' | 'kept' | 'renewed'> = {
   'deadhand.tab': 'renewed',
   /** The link to the account stays; every copy of progress in it goes. */
   'deadhand.sync': 'renewed',
-  'deadhand.settings': 'kept',
-  'deadhand.controls': 'kept',
-  'deadhand.access': 'kept',
-  /** Cloud save turned off: an answer. Someone new has given none, so it goes unless the player is signed in. */
-  'deadhand.cloud': 'renewed',
   /** A count of moves, and nothing of what was moved. */
   'deadhand.moved': 'kept',
   'deadhand.sync.lease': 'kept',
   /** The note of the change under way, gone when it is done. */
   'deadhand.upgrading': 'kept',
-  'deadhand.probe': 'kept',
   /** Not stored: the names of the Web Locks of tabs in a run. */
   'deadhand.playing.': 'kept',
   /** In sessionStorage: that this tab has just reset. */
   'deadhand.reset-done': 'kept',
-  // Not `deadhand.` keys, so never part of the save.
-  /** The sign-in at Puter. */
-  'puter.deadhand.token': 'kept',
-  'puter.deadhand.launch': 'kept',
-  /** "Play on this device only", which the invitation remembers: someone new is asked again. */
-  'puter.deadhand.choice': 'erased',
 };
 
-const decided = (key: string): 'erased' | 'kept' | 'renewed' =>
+const decided = (key: string): Fate =>
   DECIDED[key] ?? Object.entries(DECIDED).find(([name]) => name.endsWith('.') && key.startsWith(name))?.[1] ?? 'erased';
 
 /** The keys of progress: every one that is stored here, and every one that could be. */
@@ -169,9 +178,9 @@ function syncAfter(st: Obj, id: string, moved: string, signedIn: boolean): Obj {
 /**
  * Erases all progress stored here. All of it or none: a page closed half way is finished at the next start. Throws an
  * Error whose message is for the player, having changed nothing. `id` is from `resetId`; `signedIn`, whether there is a
- * sign-in at Puter here that still works.
+ * sign-in at Puter here that still works; `another`, whether the other profile is in use.
  */
-export function resetProgress(storage: Storage, id: string, signedIn = false): void {
+export function resetProgress(storage: Storage, id: string, signedIn = false, another = false): void {
   if (resetBarred(storage)) throw new Error('Your save is from a newer version of the game. Update first.');
   try {
     // Something cut off earlier first: it may be about to write progress.
@@ -191,10 +200,11 @@ export function resetProgress(storage: Storage, id: string, signedIn = false): v
     changes[KEY.learned] = marks.length ? JSON.stringify(marks) : null;
     changes['deadhand.hints'] = newcomerHints(storage.getItem('deadhand.hints'));
     changes[KEY.owner] = '"reset"';
-    if (!signedIn) changes['deadhand.cloud'] = null;
+    if (!signedIn && !another) changes['deadhand.cloud'] = null;
     writeTogether(storage, changes);
   } catch {
     throw new Error(NOTHING_ERASED);
   }
+  if (another) return;
   try { storage.removeItem('puter.deadhand.choice'); } catch { /* they are not asked again, which loses nothing */ }
 }
