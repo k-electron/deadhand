@@ -58,7 +58,8 @@ export function initCloud(game: CloudGame, storage: Storage, lasts: boolean): vo
 export function CloudRow() {
   const { open } = useUi();
   useEffect(() => void load(), []);
-  return <Button onClick={() => open({ id: 'cloud' })}>Cloud save</Button>;
+  // Not started: there is nothing it could open.
+  return held ? <Button onClick={() => open({ id: 'cloud' })}>Cloud save</Button> : null;
 }
 
 export function CloudOverlay({ which }: { which: CloudSheet }) {

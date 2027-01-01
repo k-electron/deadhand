@@ -49,7 +49,7 @@ const SYNC = {
 const everything = (s: Storage): string => Array.from({ length: s.length }, (_, i) => `${s.key(i)}=${s.getItem(s.key(i)!)}`).join('\n');
 
 describe('every key the game stores', () => {
-  it('has been decided about: add a new one to DECIDED in src/run/reset.ts', () => {
+  it('has been decided about: add a new one to DECIDED (a profile\'s own) or SHARED in src/run/reset.ts', () => {
     const found = new Set<string>(Object.values(KEY));
     for (const file of sources(src)) {
       for (const [, name] of readFileSync(file, 'utf8').matchAll(/['"`]((?:puter\.)?deadhand\.[\w.-]*)/g)) found.add(name!);

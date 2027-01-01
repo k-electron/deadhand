@@ -14,6 +14,7 @@ import { hear } from '../run/story';
 import { inFight as seenInFight, onScreen, proven, seed, withMet, withRead } from '../codex/discovery';
 import { entry } from '../codex';
 import { doorSighted, worthShowing } from '../ui/disclose';
+import { baseOf, nameFor, profileOf } from '../run/profiles';
 import type { GameAudio, GameController, GameRenderer, HudFrame, Screen, Unlock } from './contracts';
 import { InputManager } from './input';
 import { Lesson, type HudPart, type Sheet } from '../tutorial/lesson';
@@ -70,6 +71,8 @@ export function createController(deps: {
   // Nothing below reaches the real storage but through the gate, bar the upgrade itself.
   const storage = guard(deps.storage);
   const tab = deps.randomSeed();
+  /** The name of the lock of a tab in a run, which says which profile: Profile 1's is what it always was. */
+  const playing = nameFor(profileOf(deps.storage), PLAYING);
   const screen = signal<Screen>({ id: 'title' });
   const run = signal<RunState | null>(null);
   const rev = signal(0);
@@ -86,7 +89,7 @@ export function createController(deps: {
   const hasSavedRun = signal(save.loadRun(storage) !== null);
   // main.ts hands over a stand-in held in memory when the browser refuses its own storage.
   const blocked = ((): boolean => {
-    try { return !!window.localStorage && deps.storage !== window.localStorage; } catch { return true; }
+    try { return !!window.localStorage && baseOf(deps.storage) !== window.localStorage; } catch { return true; }
   })();
   const notice = signal<string | null>(blocked || stuck ? UNSAVED : null);
   if (upgraded) {
@@ -189,6 +192,7 @@ export function createController(deps: {
       // After judging: what was just unlocked may change the offer.
       screen.value = retold(run.value, screen.value);
       save.saveRun(storage, run.value);
+      save.stampPlayed(storage);
       hasSavedRun.value = true;
     }
     remember(screen.value);
@@ -766,7 +770,7 @@ export function createController(deps: {
       const owner = save.runOwner(storage);
       if (owner === null || owner === tab || !navigator.locks) return false;
       const { held: has = [], pending = [] } = await navigator.locks.query();
-      return [...has, ...pending].some((l) => l.name === PLAYING + owner);
+      return [...has, ...pending].some((l) => l.name === playing + owner);
     },
 
     toggleCard: (id) => inFight(() => input.queueToggle(id))(),
@@ -836,11 +840,11 @@ export function createController(deps: {
   screen.subscribe(lookAround);
   let letGo: (() => void) | null = null;
   screen.subscribe((s) => {
-    const playing = !MENUS.includes(s.id) && !practice.peek();
-    if (playing === !!letGo || typeof navigator === 'undefined' || !navigator.locks) return;
-    if (!playing) { letGo!(); letGo = null; return; }
+    const inRun = !MENUS.includes(s.id) && !practice.peek();
+    if (inRun === !!letGo || typeof navigator === 'undefined' || !navigator.locks) return;
+    if (!inRun) { letGo!(); letGo = null; return; }
     const done = new Promise<void>((resolve) => { letGo = resolve; });
-    void navigator.locks.request(PLAYING + tab, () => done).catch(() => {});
+    void navigator.locks.request(playing + tab, () => done).catch(() => {});
   });
   // What changes in place (a reroll, a vice bought) only says so through `rev`.
   rev.subscribe(lookAround);

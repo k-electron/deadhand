@@ -4,7 +4,8 @@ import { useSignalEffect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { entry } from '../codex/index';
 import { token } from '../cloud/session';
-import { cloudLink, resetBarred, resetId, resetProgress, type CloudLink } from '../run/reset';
+import { baseOf, nameFor, profileOf, profileView, resetProfile, type ProfileId } from '../run/profiles';
+import { cloudLink, resetBarred, resetId, type CloudLink } from '../run/reset';
 import type { MetaState } from '../shared/types';
 import type { CloudGame } from './cloud/gate';
 import { useUi } from './context';
@@ -63,10 +64,10 @@ export function cloudAfter(link: CloudLink): string {
   return 'Your cloud copy is not erased yet. It will be as soon as the game can reach Puter.';
 }
 
-/** The account this device is linked to, as it stands now. A build without cloud save says nothing of any. */
-function linkNow(): CloudLink | null {
-  if (!import.meta.env.VITE_PUTER_APP || !store) return null;
-  const link = cloudLink(store);
+/** The account this save is linked to, as it stands now. A build without cloud save says nothing of any. */
+export function linkNow(storage = store): CloudLink | null {
+  if (!import.meta.env.VITE_PUTER_APP || !storage) return null;
+  const link = cloudLink(storage);
   return link && { ...link, signedOut: link.signedOut || token() === null };
 }
 
@@ -81,11 +82,24 @@ export function ResetRow() {
   );
 }
 
-/** Another tab has a fight on screen, and would carry on writing to the save. */
-async function playedElsewhere(): Promise<boolean> {
+/** Another tab has a fight of this profile on screen, and would carry on writing to its save. */
+async function playedElsewhere(id: ProfileId): Promise<boolean> {
   if (!navigator.locks) return false;
   const { held = [], pending = [] } = await navigator.locks.query();
-  return [...held, ...pending].some((l) => l.name?.startsWith(PLAYING));
+  return [...held, ...pending].some((l) => l.name?.startsWith(nameFor(id, PLAYING)));
+}
+
+/**
+ * Resets a profile, open or not. Throws an Error whose message is for the player, having changed nothing. If it was the
+ * open one, the page is then to be loaded again, as `ResetModal` does.
+ */
+export async function eraseProfile(id: ProfileId): Promise<void> {
+  if (!store || !lasting) throw new Error('Nothing is being saved on this device right now, so nothing was erased.');
+  if (await playedElsewhere(id)) throw new Error('Deadhand is in a run in another tab. Close that tab, then try again. Nothing was erased.');
+  const base = baseOf(store);
+  // Said again here: the sign-in may have ended since the warning was drawn.
+  const signedIn = !!import.meta.env.VITE_PUTER_APP && token() !== null && !cloudLink(profileView(base, id))?.signedOut;
+  resetProfile(base, id, resetId(Date.now(), Math.random().toString(36).slice(2, 10)), signedIn);
 }
 
 export function ResetModal() {
@@ -108,11 +122,7 @@ export function ResetModal() {
     busy.current = true;
     setWrong('');
     try {
-      if (!lasting) throw new Error('Nothing is being saved on this device right now, so nothing was erased.');
-      if (await playedElsewhere()) throw new Error('Deadhand is in a run in another tab. Close that tab, then try again. Nothing was erased.');
-      // Said again here: the sign-in may have ended since the warning was drawn.
-      const signedIn = !!import.meta.env.VITE_PUTER_APP && token() !== null && !cloudLink(storage)?.signedOut;
-      resetProgress(storage, resetId(Date.now(), Math.random().toString(36).slice(2, 10)), signedIn);
+      await eraseProfile(profileOf(storage));
     } catch (err) {
       busy.current = false;
       setWrong((err as Error).message);

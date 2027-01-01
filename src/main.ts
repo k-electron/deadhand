@@ -6,9 +6,10 @@ import { initCloud } from './ui/cloud/gate';
 import { initComfort } from './ui/comfort';
 import { initPwa, initWakeLock, keepSave, rescue, updateAtLaunch } from './pwa';
 import { createRenderer } from './render';
+import { activeProfile, openProfiles, profileSummary, seenAs, switchProfile, type ProfileId } from './run/profiles';
 import { loadSettings } from './run/save';
 import { mountUi } from './ui';
-import { initReset } from './ui/reset';
+import { eraseProfile, initReset } from './ui/reset';
 import { initTransfer } from './ui/transfer';
 
 /** Private mode can make localStorage throw on access; the game then just forgets. */
@@ -22,7 +23,7 @@ function safeStorage(): Storage {
     const m = new Map<string, string>();
     // Full rather than blocked: it can still be read, so carry on from what is there.
     try {
-      for (const k of Object.keys(window.localStorage)) if (k.startsWith('deadhand.')) m.set(k, window.localStorage.getItem(k)!);
+      for (const k of Object.keys(window.localStorage)) if (/^deadhand2?\./.test(k)) m.set(k, window.localStorage.getItem(k)!);
     } catch { /* blocked outright */ }
     return {
       get length() { return m.size; },
@@ -44,6 +45,14 @@ function lasts(storage: Storage): boolean {
   }
 }
 
+function tabStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 function fatal(message: string): void {
   const el = document.getElementById('fatal')!;
   el.textContent = message;
@@ -62,23 +71,26 @@ async function boot(): Promise<void> {
   if (await updateAtLaunch(launch)) return;
   initPwa();
   const stage = document.getElementById('stage')!;
-  const storage = safeStorage();
+  const base = safeStorage();
+  const lasting = lasts(base);
+  // The open profile's view of it: all that takes storage is handed this.
+  const storage = openProfiles({ base, tab: tabStorage(), lasts: lasting, reload: () => location.reload() });
   const settings = loadSettings(storage);
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) settings.reducedMotion = true;
   const renderer = await createRenderer(stage, settings);
   const audio = createAudio(settings, matchMedia('(pointer: coarse)').matches);
   initInput(storage, window.matchMedia('(pointer: coarse)').matches);
   initComfort(storage);
-  initTransfer(storage, lasts(storage));
-  initReset(storage, lasts(storage));
+  initTransfer(storage, lasting);
+  initReset(storage, lasting);
   const game = createController({
     stage, renderer, audio, storage,
     randomSeed: () => seedFromNumbers(Date.now(), Math.random()),
     today: () => new Date().toISOString().slice(0, 10),
   });
   if (settings.reducedMotion) game.setSettings({ reducedMotion: true });
-  // Before the screens, which ask it what to show.
-  if (import.meta.env.VITE_PUTER_APP) initCloud(game, storage, lasts(storage));
+  // Before the screens, which ask it what to show. The engine knows of one cloud save, which is Profile 1's.
+  if (import.meta.env.VITE_PUTER_APP && activeProfile() === 1) initCloud(game, storage, lasting);
   mountUi(document.getElementById('ui')!, game);
   // A finger going down is no gesture to a phone browser: sound may only start when it lifts.
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
@@ -102,7 +114,11 @@ async function boot(): Promise<void> {
   stage.addEventListener('webglcontextlost', () => game.setPaused(true), true);
   // Some browsers count a pad press as the gesture that may start sound; others wait for a key or a click.
   device.subscribe((d) => { if (d === 'pad') audio.unlock(); });
-  window.addEventListener('storage', (e) => game.sync(e.key));
+  window.addEventListener('storage', (e) => {
+    const key = e.key === null ? null : seenAs(activeProfile(), e.key);
+    // Nothing of the other profile's is news here.
+    if (e.key === null || key !== null) game.sync(key);
+  });
   // iOS ignores the viewport's user-scalable=no.
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 
@@ -116,7 +132,10 @@ async function boot(): Promise<void> {
   };
   requestAnimationFrame(loop);
   // Playtest scripts read state through this: always in dev, and in a build only when asked with ?debug.
-  if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { deadhand: game });
+  if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
+    const profiles = { open: activeProfile, summary: profileSummary, switchTo: (id: ProfileId) => switchProfile(id, game), erase: eraseProfile };
+    Object.assign(window, { deadhand: game, deadhandProfiles: profiles });
+  }
 }
 
 boot().catch((err: unknown) => {
