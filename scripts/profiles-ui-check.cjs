@@ -75,7 +75,7 @@ function held(world, key = 'save') {
 
 const DAY = 86_400_000;
 const meta = (o) => ({ version: 3, characters: ['gunslinger'], contracts: [], seenVices: [], runs: 0, wins: 0, markers: 0, perks: {}, rooms: [], tutorialDone: true, history: [], ...o });
-const ONE = () => meta({ runs: 57, wins: 9, markers: 4321, characters: ['gunslinger', 'counter', 'widow', 'cheat', 'undertaker'], contracts: ['first_blood'], perks: { old_flame: 1 }, rooms: ['gunsmith'] });
+const ONE = () => meta({ runs: 57, wins: 9, markers: 4321, characters: ['gunslinger', 'counter', 'widow', 'cheat', 'undertaker'], contracts: ['first_blood', 'walkout'], perks: { old_flame: 1 }, rooms: ['gunsmith'] });
 const TWO = () => meta({ runs: 12, wins: 1, markers: 210, characters: ['gunslinger', 'counter'] });
 const THREE = () => meta({ runs: 3, wins: 0, markers: 40 });
 /** What to store for a profile: `n` is 1 or 2, `m` its career, `played` when a run was last played there. */
@@ -984,7 +984,7 @@ const JOURNEYS = {
       await d.press('Got it');
       ok(await d.profile().getAttribute('aria-label') === 'Profile 1. Choose a profile.', 'the button\'s name');
       await d.picker();
-      await d.says('12 runs, 1 win, 210 markers', '57 runs, 9 wins, 4351 markers', 'Run waiting: Card Counter, act 1, 0 rooms cleared', 'Play Profile 2');
+      await d.says('12 runs, 1 win, 210 markers', '57 runs, 9 wins, 4321 markers', 'Run waiting: Card Counter, act 1, 0 rooms cleared', 'Play Profile 2');
       await d.looks(`keep-both-${way}-picker`);
       const until = Date.now() + 10000;
       while (held(world, 'save.2')?.runs !== 57) {
