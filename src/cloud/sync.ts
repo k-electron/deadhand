@@ -299,7 +299,13 @@ export class CloudSync {
 
   /** Call now and then: does whatever was put off, once it may. */
   async tick(): Promise<void> {
-    if (this.load()?.pending) await this.sync('auto');
+    // The tab in the way may have done all there was, and left nothing put off.
+    if (this.load()?.pending || this.waitingForTab()) await this.sync('auto');
+  }
+
+  private waitingForTab(): boolean {
+    const now = this.status.value;
+    return now.state === 'waiting' && now.reason === 'tab';
   }
 
   /** The account's copies were deleted: what this profile remembers of `account`'s goes. */
@@ -530,7 +536,10 @@ export class CloudSync {
       if (st.pending === 'play' && (!this.d.idle() || busy)) return;
       if (!st.pending) {
         const here = this.local(st);
-        if (here && hash(keyOf(here)) === st.synced) return;
+        if (here && hash(keyOf(here)) === st.synced) {
+          if (this.waitingForTab()) this.status.value = { state: 'saved', at: st.at };
+          return;
+        }
         if (now >= st.wrote && now - st.wrote < SPACING) { this.wait(st, 'later'); return; }
       } else if (st.pending === 'do' && now >= st.wrote && now - st.wrote < SPACING && st.career && !st.empty && !st.wiped) return;
     }

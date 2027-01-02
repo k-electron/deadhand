@@ -430,6 +430,20 @@ describe('the audit journeys', () => {
     saved(other);
   });
 
+  it('a tab that met the other\'s turn says saved once that one has sent what there was, and asks nothing for it', async () => {
+    const { w, a } = await linked();
+    const other = w.tab(a, 'a2');
+    career(a, 1);
+    w.pass(3);
+    a.store.slow = 3;
+    await Promise.all([a.go(), other.go()]);
+    saved(a);
+    expect(other.status).toEqual({ state: 'waiting', reason: 'tab' });
+    const calls = other.store.calls.length;
+    await other.sync.tick();
+    expect([other.status, other.store.calls.length]).toEqual([a.status, calls]);
+  });
+
   it('journey 20: a save moved here by code while linked is asked about: replace the cloud', async () => {
     const { w, a, b } = await linked();
     const other = career(w.device('x'), 1);
