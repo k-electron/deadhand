@@ -59,7 +59,8 @@ If the release is taken back, Profile 1 is there as always. Profile 2 stays stor
 - A Profile 2 that has met no account yet counts as linked to the account Profile 1 is linked to. So it is not sent to
   another account without being asked about.
 - "Delete the cloud copy" removes all four keys and forgets both links.
-- After a first sign-in with nothing in the open profile and something in the other, the picker opens instead of a run.
+- After a sign-in on the title with nothing in the open profile and something in the other, the picker opens: from the first
+  button (instead of a run), from the title's card and from Cloud save.
 
 ## Keep both
 

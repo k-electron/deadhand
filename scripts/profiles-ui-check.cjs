@@ -316,7 +316,8 @@ class Device {
     await this.press('Cloud save');
     await this.page.locator('.modal.cloud .cloud-body').waitFor();
     await this.press('Sign in with Puter');
-    await this.page.locator('.modal.cloud .cloud-status.good').waitFor();
+    // The picker takes the sheet's place where only the other profile holds anything.
+    await this.page.locator('.modal.cloud .cloud-status.good, .modal.profiles').first().waitFor();
     await this.page.waitForTimeout(700);
     await this.reload();
     await this.page.locator('.cloud-sign.good').waitFor();
@@ -1167,6 +1168,25 @@ const JOURNEYS = {
     await d.loading(() => d.press('Play Profile 2'));
     await d.says('Runs 12');
     await d.done('sign in');
+  },
+
+  async 'signin: only Profile 2, through Settings or from the title card'(browser, dist) {
+    const world = puter();
+    await account(browser, dist, world, save(2, TWO()), ['save.2']);
+    const d = await device(browser, dist, world);
+    await d.press('Settings');
+    await d.press('Cloud save');
+    await d.press('Sign in with Puter');
+    await d.page.locator('.modal.profiles').waitFor();
+    await d.says('12 runs, 1 win, 210 markers', 'Play Profile 2', 'Nothing here yet.');
+    ok(await d.page.locator('.modal.settings, .modal.cloud').count() === 0, 'over the title, as from the first button');
+    await d.done('sign in through Settings');
+    // An empty Profile 1 is open beside a Profile 2 in use on this device: the card's button ends there too.
+    const c = await device(browser, dist, puter(), { keys: { ...save(2, TWO()), ...HINTS } });
+    await c.press('Move to the cloud');
+    await c.page.locator('.modal.profiles').waitFor();
+    await c.says('Play Profile 2', 'Nothing here yet.');
+    await c.done('Move to the cloud');
   },
 
   /** Every sentence that names a profile, with one in use and with both. */

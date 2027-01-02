@@ -4,6 +4,7 @@ import './profiles.css';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useMemo, useRef, useState } from 'preact/hooks';
+import type { Status } from '../cloud/sync';
 import type { GameController } from '../game/contracts';
 import { characterById } from '../run/characters';
 import {
@@ -59,6 +60,17 @@ export const profiled = (runs: number): boolean => lasting && (runs > 0 || inUse
 export function showProfiles(ui: Ui): void {
   refreshOther();
   ui.open({ id: 'profiles' });
+}
+
+/** Whether a sign-in has ended in a copy. */
+export const copied = (status: Status | undefined): boolean =>
+  status?.state === 'saved' || (status?.state === 'waiting' && status.reason === 'later');
+
+/** Nothing in the open profile and something in the other: after a sign-in, that is to be seen. */
+export function onlyTheOther(game: GameController): boolean {
+  if (anything(game.meta.peek(), game.hasSavedRun.peek())) return false;
+  refreshOther();
+  return inUse(other.peek());
 }
 
 /** A word of the title's sign, as it reads inside a sentence. */

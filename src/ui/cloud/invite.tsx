@@ -11,7 +11,7 @@ import { cloudOn } from '../../run/reset';
 import { useUi, type Ui } from '../context';
 import { Cut } from '../glyphs';
 import { focusFirst, topLayer } from '../nav';
-import { other, otherId, refreshOther, showProfiles } from '../profiles';
+import { copied, onlyTheOther, other, otherId, showProfiles } from '../profiles';
 import { Button, Modal } from '../widgets';
 import { chunk, failed, held, launch, load } from './gate';
 import styles from './invite.css?inline';
@@ -124,13 +124,10 @@ function signInAndPlay(ui: Ui, then: () => void, signed?: () => void): void {
     signed: () => { since = Date.now(); arriving.value = true; signed?.(); },
     settled: () => {
       arriving.value = false;
-      const status = chunk.peek()?.live?.sync.status.peek();
-      const copied = status?.state === 'saved' || (status?.state === 'waiting' && status.reason === 'later');
-      if (!copied || pressing || Date.now() - since > ARRIVE_MS) return;
+      if (!copied(chunk.peek()?.live?.sync.status.peek()) || pressing || Date.now() - since > ARRIVE_MS) return;
       if (game.screen.peek().id !== 'title' || ui.overlays.peek().length || anything(game.meta.peek(), game.hasSavedRun.peek())) return;
       // Nothing came down for the open profile and something for the other: that is to be seen, not a run.
-      refreshOther();
-      if (inUse(other.peek())) showProfiles(ui);
+      if (onlyTheOther(game)) showProfiles(ui);
       else then();
     },
   });
@@ -296,6 +293,12 @@ function useTrouble(): string {
   return tried ? c!.TRIED[tried] : '';
 }
 
+/** A sign-in from the title's card ends at the picker where only the other profile holds anything. */
+function arrived(ui: Ui): void {
+  if (!copied(chunk.peek()?.live?.sync.status.peek()) || ui.game.screen.peek().id !== 'title' || ui.overlays.peek().length) return;
+  if (onlyTheOther(ui.game)) showProfiles(ui);
+}
+
 function CardButtons({ action }: { action: string }) {
   const ui = useUi();
   const c = chunk.value;
@@ -304,7 +307,7 @@ function CardButtons({ action }: { action: string }) {
     <div class="invite-buttons">
       <Button
         kind="primary" class="invite-go" off={!c || offline()}
-        onClick={() => { if (signing) c?.pressSignIn(); else signInThen(ui); }}
+        onClick={() => { if (signing) c?.pressSignIn(); else signInThen(ui, { settled: () => arrived(ui) }); }}
       >
         {signing ? 'Show the window' : action}
       </Button>

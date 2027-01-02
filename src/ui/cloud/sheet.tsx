@@ -3,7 +3,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { inUse } from '../../run/profiles';
 import { useUi } from '../context';
-import { lower, other as beside, otherId, useBoth } from '../profiles';
+import { copied, lower, onlyTheOther, other as beside, otherId, showProfiles, useBoth } from '../profiles';
 import { Button, Modal } from '../widgets';
 import {
   cancelSignIn, changed, deleteCopy, leave, leftSheet, live, pressSignIn, removal, signedIn, signing, stored, syncNow, tried, turnOff, turnOn, wanted,
@@ -63,9 +63,22 @@ function Signing() {
   );
 }
 
+/** Signing in from this sheet ends as from the first button: at the picker, where only the other profile holds anything. */
+function useArrival(): () => void {
+  const ui = useUi();
+  return () => {
+    // Not over something the player has since gone on to.
+    if (!copied(live!.sync.status.peek()) || ui.game.screen.peek().id !== 'title' || ui.overlays.peek().at(-1)?.id !== 'cloud') return;
+    if (!onlyTheOther(ui.game)) return;
+    ui.closeAll();
+    showProfiles(ui);
+  };
+}
+
 function Off({ token }: { token: boolean }) {
   const { open } = useUi();
   const two = useBoth();
+  const arrived = useArrival();
   const gone = removal.value;
   const linked = stored().linked;
   // Once a try has been made this has been read, and what came of it needs the room.
@@ -89,7 +102,7 @@ function Off({ token }: { token: boolean }) {
       )}
       <Kept />
       <Tried />
-      <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn() : () => pressSignIn()}>
+      <Button kind={another() ? undefined : 'primary'} autofocus={!another()} onClick={token ? () => void turnOn().then(arrived) : () => pressSignIn({ settled: arrived })}>
         {token ? 'Turn on cloud save' : 'Sign in with Puter'}
       </Button>
       <p class="cloud-note">
@@ -109,6 +122,7 @@ function Off({ token }: { token: boolean }) {
 function On({ token }: { token: boolean }) {
   const { open } = useUi();
   const two = useBoth();
+  const arrived = useArrival();
   const sync = live!.sync;
   const status = sync.status.value;
   const other = live!.other.status.value;
@@ -141,7 +155,7 @@ function On({ token }: { token: boolean }) {
         <Button kind="primary" autofocus onClick={() => open({ id: 'choice' })}>Choose which save to keep</Button>
       )}
       {!token ? (
-        <Button kind="primary" autofocus={status.state !== 'ask'} onClick={() => pressSignIn()}>Sign in with Puter</Button>
+        <Button kind="primary" autofocus={status.state !== 'ask'} onClick={() => pressSignIn({ settled: arrived })}>Sign in with Puter</Button>
       ) : status.state !== 'ask' && (
         <Button kind="primary" autofocus off={busy} onClick={() => void syncNow()}>
           Sync now
