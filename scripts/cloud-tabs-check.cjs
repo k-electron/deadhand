@@ -97,6 +97,17 @@ const settled = async (page) => {
   await page.waitForFunction(() => window.sync.status.value.state !== 'working', null, { timeout: 10000 });
   return status(page);
 };
+/** No round of either profile under way on these pages: one would meet the next step's round half way. */
+const quiet = async (...pages) => {
+  for (let i = 0; i < 2; i++) {
+    for (const page of pages) {
+      // A round holds its turn from before it says "working" until after.
+      await page.waitForFunction(() => [window.clouds.first, window.clouds.second].every((e) => e.status.value.state !== 'working')
+        && !localStorage.getItem('deadhand.sync.lease') && !localStorage.getItem('deadhand2.sync.lease'), null, { timeout: 10000 });
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+};
 /** Minutes of the page's own time, half a minute at a jump, which is how often the sync looks. */
 async function pass(page, minutes) {
   for (let i = 0; i < minutes * 2; i++) {
@@ -247,6 +258,11 @@ const quit = (page) => page.evaluate(() => { window.deadhand.abandonRun(); windo
     await hide(b.page, false);
     await settled(b.page);
     await playing.evaluate(() => window.deadhand.continueRun());
+    // The title tab sends what the playing tab changed. That is to land before a plays: a would otherwise hold it until
+    // its own run is left, and send nothing of the room meanwhile.
+    await pass(b.page, 3);
+    await hide(a.page, false);
+    await settled(a.page);
     await room(a.page);
     await pass(a.page, 3);
     await hide(b.page, false);
@@ -325,6 +341,10 @@ const quit = (page) => page.evaluate(() => { window.deadhand.abandonRun(); windo
     await hide(two, true);
     await pass(c.page, 5);
     await settled(two);
+    // A round that met the other tab's looks again at the next tick.
+    await quiet(c.page, two);
+    await pass(c.page, 1);
+    await quiet(c.page, two);
     const [ones, twos] = [await seeds(c.page, cloud.doc), await seeds(c.page, cloud.second)];
     ok(ones.filter((x) => x.startsWith('ONE')).length === 3 && !ones.some((x) => x.startsWith('TWO')), '27: Profile 1\'s document has its own three runs and none of Profile 2\'s');
     ok(twos.length === 3 && twos.every((x) => x.startsWith('TWO')), '27: Profile 2\'s has its own three and no other');
@@ -345,9 +365,15 @@ const quit = (page) => page.evaluate(() => { window.deadhand.abandonRun(); windo
     const theirs = await open2(d);
     await settled(theirs);
     await two.evaluate(() => window.deadhand.continueRun());
+    // What that tab changed is sent before the other device ends the run: sent after, it would put the run back.
+    await pass(two, 3);
+    await quiet(two);
     await theirs.evaluate(() => { window.deadhand.continueRun(); window.deadhand.abandonRun(); window.deadhand.goto('title'); });
     await pass(theirs, 3);
     ok((await seeds(theirs, cloud.second)).length === 4, '16: another device ends the run of Profile 2');
+    // The playing tab hears of it first: its own round, woken by the title tab's writes, would otherwise meet that one.
+    await two.evaluate(() => window.clouds.second.sync('launch'));
+    await quiet(c.page, two);
     const held = await c.page.evaluate(() => localStorage.getItem('deadhand2.run'));
     await c.page.evaluate(() => window.clouds.second.sync('launch'));
     await settled(c.page);
