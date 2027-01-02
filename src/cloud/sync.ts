@@ -754,6 +754,11 @@ export class CloudSync {
     try { this.d.storage.setItem(KEY.learned, JSON.stringify(side.learned)); } catch { /* added again next round */ }
   }
 
+  /** Profile 2's engine names it: "your progress" there would sound like all of it. */
+  private wasReset(): string {
+    return `${this.d.first ? 'Profile 2' : 'Your progress'} was reset on another device.`;
+  }
+
   /**
    * A build from before the reset takes the clean save as any replacement, and keeps the old one for Undo. That goes,
    * once this build sees it. Such a build notes the epoch, which only a reset raises this far.
@@ -766,7 +771,7 @@ export class CloudSync {
     const before = storage.getItem(BEFORE);
     // A copy that holds the mark is from since the reset. With a move not yet asked about, it is not the old one.
     if (before === null || marks.some((m) => before.includes(m)) || st.moved !== this.kept()) return;
-    side.notes = side.notes.map((n) => (far(n.id) ? { ...n, text: 'Your progress was reset on another device.' } : n));
+    side.notes = side.notes.map((n) => (far(n.id) ? { ...n, text: this.wasReset() } : n));
     try {
       storage.removeItem(BEFORE);
       if (side.notes.length) storage.setItem(KEY.notes, JSON.stringify(side.notes));
@@ -962,7 +967,7 @@ export class CloudSync {
       ? {
         ...side,
         learned: [...new Set([...side.learned, ...marksOf(st.resets, doc.career)])],
-        notes: [...side.notes, { id: `wiped:${this.d.random()}`, local: true, text: 'Your progress was reset on another device.' }],
+        notes: [...side.notes, { id: `wiped:${this.d.random()}`, local: true, text: this.wasReset() }],
       }
       // Keeping both, what this device had to say goes with its save.
       : o.second ? {

@@ -1001,7 +1001,7 @@ describe('21. another device takes a reset of Profile 2 in the middle of a fight
     await b.at('title');
     await b.tick();
     expect(words(b.two.meta)).toEqual([]);
-    expect(notes(b.two).map((n) => n.text)).toContain('Your progress was reset on another device.');
+    expect(notes(b.two).map((n) => n.text)).toContain('Profile 2 was reset on another device.');
     expect(notes(b.one).filter((n) => n.id.startsWith('wiped:'))).toEqual([]);
     expect([words(b.one.meta), b.adopted]).toEqual([['a1'], 0]);
   });
