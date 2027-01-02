@@ -861,6 +861,9 @@ const JOURNEYS = {
     await d.shot('off-signed-in');
     await d.press('Turn on cloud save');
     await d.says('Saved to the cloud just now.');
+    // Profile 2's round comes after Profile 1's. Over before a copy of its own is put in the account, or it takes it.
+    for (let seen = -1; seen !== world.calls.length;) { seen = world.calls.length; await d.page.waitForTimeout(500); }
+    await d.page.waitForFunction(() => !localStorage.getItem('deadhand2.sync.lease'));
 
     // Every key the account can hold, Profile 2's as an earlier visit elsewhere would have left them.
     const keys = ['save', 'save.before', 'save.2', 'save.2.before'];
